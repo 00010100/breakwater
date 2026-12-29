@@ -107,6 +107,7 @@ export function startApp(root: HTMLElement): void {
     menu.show(place);
     hud.show(place === "race");
     viewed = profile.data.car;
+    menu.garage.picked = profile.data.front;
     if (place !== "race") {
       book.leave();
       audio.idle();
