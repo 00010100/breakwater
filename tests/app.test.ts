@@ -1,0 +1,164 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { FrameWatch } from "../src/app/quality";
+import { RESUME_SECONDS, Session } from "../src/app/session";
+import { loadSettings, saveSettings } from "../src/app/settings";
+import { pathData } from "../src/app/ui/minimap";
+import { SHERSHEN } from "../src/game/content/cars";
+import { assignPaints, PAINTS } from "../src/game/content/paints";
+import { PLAYER, RIVALS } from "../src/game/content/rivals";
+import { loadPhysics } from "../src/game/sim/sim";
+import { createCommands } from "../src/game/sim/types";
+import { newSim, track } from "./helpers";
+
+describe("что на экране", () => {
+  it("заезд идёт только на экране гонки без паузы и поворота", () => {
+    const s = new Session();
+    expect(s.running).toBe(false);
+    s.go("race");
+    expect(s.running).toBe(true);
+    s.pause();
+    expect(s.running).toBe(false);
+    s.go("garage");
+    expect(s.paused).toBe(false);
+    s.pause();
+    expect(s.paused).toBe(false);
+  });
+
+  it("после паузы посреди гонки машину отдают через отсчёт", () => {
+    const s = new Session();
+    s.go("race");
+    s.pause();
+    s.unpause(true);
+    expect(s.running).toBe(false);
+    s.tick(RESUME_SECONDS / 2);
+    expect(s.running).toBe(false);
+    s.tick(RESUME_SECONDS / 2);
+    expect(s.running).toBe(true);
+  });
+
+  it("до старта второй отсчёт не нужен", () => {
+    const s = new Session();
+    s.go("race");
+    s.pause();
+    s.unpause(false);
+    expect(s.running).toBe(true);
+  });
+
+  it("поворот телефона останавливает заезд и просит повернуть обратно", () => {
+    const s = new Session();
+    s.go("race");
+    s.setTall(true, true);
+    expect(s.turnScreen).toBe(true);
+    s.tick(10);
+    expect(s.running).toBe(false);
+    s.setTall(false, true);
+    expect(s.turnScreen).toBe(false);
+    expect(s.running).toBe(false);
+    s.tick(RESUME_SECONDS);
+    expect(s.running).toBe(true);
+  });
+
+  it("в меню телефон можно держать как угодно", () => {
+    const s = new Session();
+    s.setTall(true, false);
+    expect(s.turnScreen).toBe(false);
+  });
+});
+
+describe("автоматическое упрощение графики", () => {
+  const run = (watch: FrameWatch, fps: number, seconds: number) => {
+    let asked = 0;
+    for (let i = 0; i < fps * seconds; i++) if (watch.tick(1 / fps)) asked += 1;
+    return asked;
+  };
+
+  it("при 60 и 50 FPS ничего не меняет", () => {
+    expect(run(new FrameWatch(), 60, 30)).toBe(0);
+    expect(run(new FrameWatch(), 50, 30)).toBe(0);
+  });
+
+  it("при 30 FPS просит упростить один раз", () => {
+    expect(run(new FrameWatch(), 30, 30)).toBe(1);
+  });
+
+  it("одну заминку прощает", () => {
+    const watch = new FrameWatch();
+    expect(run(watch, 60, 5) + run(watch, 25, 2.5) + run(watch, 60, 20)).toBe(0);
+  });
+});
+
+describe("настройки", () => {
+  const store = (text: string | null) => {
+    const data = { text };
+    vi.stubGlobal("localStorage", {
+      getItem: () => data.text,
+      setItem: (_: string, value: string) => (data.text = value),
+    });
+    return data;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("запись прошлого этапа читается, новое получает значения по умолчанию", () => {
+    store('{"camera":"fixed","steering":"drag","debug":false,"trap":"mine","sound":false}');
+    expect(loadSettings()).toEqual({
+      camera: "fixed",
+      steering: "drag",
+      debug: false,
+      trap: "mine",
+      sound: false,
+      paint: "yellow",
+      quality: "auto",
+      races: 0,
+    });
+  });
+
+  it("испорченная запись не ломает запуск", () => {
+    for (const text of ["", "null", "[1", '{"paint":7,"races":"x","quality":"ultra","trap":"laser"}']) {
+      store(text);
+      expect(loadSettings()).toMatchObject({ paint: "yellow", races: 0, quality: "auto", trap: "oil" });
+    }
+  });
+
+  it("выбор цвета и ловушки переживает перезагрузку", () => {
+    store(null);
+    saveSettings({ ...loadSettings(), paint: "green", trap: "mine", races: 3 });
+    expect(loadSettings()).toMatchObject({ paint: "green", trap: "mine", races: 3 });
+  });
+});
+
+describe("цвета машин", () => {
+  it.each(PAINTS.map((p) => [p.name, p] as const))("%s у игрока: на трассе четыре разных цвета", (_, paint) => {
+    const teams = assignPaints([PLAYER, ...RIVALS], paint.id);
+    expect(teams[0].color).toBe(paint.color);
+    expect(new Set(teams.map((t) => t.color)).size).toBe(4);
+    expect(teams.map((t) => t.name)).toEqual([PLAYER, ...RIVALS].map((t) => t.name));
+  });
+});
+
+describe("мини-карта и гараж", () => {
+  beforeAll(loadPhysics);
+
+  it("линия карты повторяет трассу, север вверху", () => {
+    const d = pathData(track.main, true);
+    const points = d.slice(1, -1).split("L").map((p) => p.split(" ").map(Number));
+    expect(d.startsWith("M") && d.endsWith("Z")).toBe(true);
+    const start = track.main.at(0);
+    expect(points[0][0]).toBeCloseTo(start.x, 0);
+    expect(points[0][1]).toBeCloseTo(-start.y, 0);
+    let length = 0;
+    points.forEach((p, i) => {
+      const q = points[(i + 1) % points.length];
+      length += Math.hypot(q[0] - p[0], q[1] - p[1]);
+    });
+    expect(length / track.main.length).toBeGreaterThan(0.98);
+    expect(length / track.main.length).toBeLessThan(1.02);
+  });
+
+  it("разгон 0–80 в гараже совпадает с физикой: 3,2 с", () => {
+    const sim = newSim();
+    const cmd = createCommands();
+    while (Math.hypot(sim.car.vx, sim.car.vy) < 80 / 3.6 && sim.time < 10) sim.step(cmd);
+    expect(sim.time).toBeCloseTo(3.2, 1);
+    expect(Math.round(SHERSHEN.maxSpeed * 3.6)).toBe(112);
+  });
+});

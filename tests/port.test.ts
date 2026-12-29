@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildRoutes } from "../src/game/ai/route";
+import { buildCar } from "../src/game/render/carModel";
+import { buildLivery } from "../src/game/render/livery";
 import { PortMaterials } from "../src/game/render/materials";
 import { PortWorld } from "../src/game/render/portWorld";
 import type { Path } from "../src/game/sim/spline";
@@ -84,5 +86,33 @@ describe("порт вокруг трассы", () => {
       }
     }
     expect([...found]).toEqual([]);
+  });
+
+  it("весь порт укладывается в бюджет треугольников и отрисовок", () => {
+    const meshes = world.group.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
+    const triangles = meshes.reduce((sum, { geometry: g }) => sum + (g.index?.count ?? g.attributes.position.count) / 3, 0);
+    expect(triangles).toBeLessThan(100_000);
+    // Клетки карты: камера видит лишь несколько из них.
+    expect(meshes.length).toBeLessThan(110);
+  });
+
+  it("порт собирается одинаково при каждом запуске", () => {
+    const again = new PortWorld(track, buildRoutes(track), new PortMaterials());
+    const shape = (w: PortWorld) => w.group.children.map((m) => (m as THREE.Mesh).geometry.attributes.position.count);
+    expect(shape(again)).toEqual(shape(world));
+  });
+});
+
+describe("машина", () => {
+  const count = (g: THREE.BufferGeometry) => (g.index?.count ?? g.attributes.position.count) / 3;
+
+  it("для заезда лёгкая, для гаража подробная", () => {
+    const livery = buildLivery(256);
+    const race = buildCar(livery, "race");
+    const garage = buildCar(livery, "garage");
+    const body = (m: typeof race) => count(m.body.build()) + 4 * count(m.wheel.build());
+    expect(body(race)).toBeLessThan(6_000);
+    expect(body(garage)).toBeLessThan(30_000);
+    expect(body(garage)).toBeGreaterThan(body(race));
   });
 });
