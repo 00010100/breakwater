@@ -2,7 +2,7 @@ import { CAMERA_MODES, type CameraMode } from "../../game/render/camera";
 import type { SteeringMode } from "../platform/input";
 import type { Place, Session } from "../session";
 import type { Quality, Settings } from "../settings";
-import { button, el, icon, setText } from "./dom";
+import { button, el, icon, setText, sure } from "./dom";
 import { ICONS } from "./icons";
 
 export const CAMERA_NAME: Record<CameraMode, string> = {
@@ -26,6 +26,9 @@ export interface SheetActions {
   nextCamera(): void;
   nextQuality(): void;
   toggleDebug(): void;
+  /** Тестовый режим: всё открыто и ничего не стоит. */
+  toggleFree(): void;
+  resetProgress(): void;
 }
 
 /** Пауза и настройки, а ещё просьба повернуть экран. */
@@ -34,7 +37,7 @@ export class Sheet {
   private readonly title: HTMLElement;
   private readonly moves: HTMLElement;
   private readonly done: HTMLElement;
-  private readonly rows: Record<"sound" | "steering" | "camera" | "quality" | "debug", HTMLElement>;
+  private readonly rows: Record<"sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
 
   constructor(parent: HTMLElement, actions: SheetActions) {
@@ -58,7 +61,11 @@ export class Sheet {
       camera: row("Камера", actions.nextCamera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
+      free: row("Вільний вибір", actions.toggleFree),
+      wipe: row("Почати з нуля", sure(() => this.rows.wipe, "Скинути", "Стерти прогрес? Натисни ще раз", actions.resetProgress)),
     };
+    this.rows.free.parentElement!.title = "Усе відкрито і безкоштовно. Звичайний прогрес зберігається окремо.";
+    setText(this.rows.wipe, "Скинути");
     this.done = button("go", card, "Готово", actions.close);
 
     this.turn = el("div", "sheet turn", parent);
@@ -71,6 +78,7 @@ export class Sheet {
   }
 
   sync(s: Settings): void {
+    setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
     setText(this.rows.steering, STEERING[s.steering]);
     setText(this.rows.camera, `${CAMERA_NAME[s.camera]} ${CAMERA_MODES.indexOf(s.camera) + 1}/${CAMERA_MODES.length}`);
@@ -85,6 +93,8 @@ export class Sheet {
     this.root.classList.toggle("on", paused || (settings && place !== "race"));
     this.moves.classList.toggle("on", paused);
     this.done.classList.toggle("on", !paused);
+    // Посреди заезда профиль не меняется.
+    for (const row of [this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
     setText(this.title, paused ? "Пауза" : "Налаштування");
     this.turn.classList.toggle("on", session.turnScreen);
   }

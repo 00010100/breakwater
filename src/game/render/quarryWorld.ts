@@ -13,7 +13,7 @@ import { alongWall, CELL, everyMetres, PAINT, TILE, withWorldUv, World } from ".
 
 /** Шаг сетки рельефа и сколько его видно за дорогой, метры. */
 const GRID = 2.5;
-const MARGIN = 84;
+const MARGIN = 96;
 /** Уступы: ширина, высота и какую часть ширины занимает площадка перед стеной. */
 const BENCH = { run: 6.6, height: 5.1, shelf: 0.6 };
 /** Откуда за бортом земля начинает подниматься. */

@@ -4,8 +4,8 @@ import type { Slot } from "../../game/sim/types";
 import type { WeaponPads } from "../platform/input";
 import { el } from "./dom";
 import { ICONS } from "./icons";
+import { MODULE_NAME } from "./words";
 
-const LABEL = { rocket: "Ракета", oil: "Мастило", mine: "Міна" } as const;
 /** Делений на полосе брони. */
 const PLATES = 5;
 /** Сколько секунд кнопка трясётся, если модуль не сработал. */
@@ -98,8 +98,8 @@ export class WeaponHud {
     if (drawn.kind !== kind) {
       drawn.kind = kind;
       pad.icon.innerHTML = ICONS[kind];
-      root.setAttribute("aria-label", LABEL[kind]);
-      pad.label.textContent = LABEL[kind].toLowerCase();
+      root.setAttribute("aria-label", MODULE_NAME[kind]);
+      pad.label.textContent = MODULE_NAME[kind].toLowerCase();
     }
     if (drawn.state !== state) {
       drawn.state = state;

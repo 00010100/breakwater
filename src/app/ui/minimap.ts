@@ -25,7 +25,18 @@ export class MiniMap {
   private readonly dots: { node: SVGCircleElement; at: string }[] = [];
   private readonly svg: SVGSVGElement;
 
-  constructor(parent: HTMLElement, track: Track) {
+  constructor(parent: HTMLElement, track?: Track) {
+    this.svg = document.createElementNS(NS, "svg");
+    this.svg.setAttribute("class", "map");
+    this.svg.setAttribute("aria-hidden", "true");
+    parent.appendChild(this.svg);
+    if (track) this.setTrack(track);
+  }
+
+  /** Нарисовать другую трассу. Точки машин появятся с первым setCars. */
+  setTrack(track: Track): void {
+    this.svg.replaceChildren();
+    this.dots.length = 0;
     const all = [track.main, ...track.branches.map((b) => b.path)].flatMap((p) => p.samples);
     const xs = all.map((p) => p.x);
     const ys = all.map((p) => -p.y);
@@ -33,11 +44,7 @@ export class MiniMap {
     const y = Math.min(...ys) - PAD;
     const w = Math.max(...xs) + PAD - x;
     const h = Math.max(...ys) + PAD - y;
-    this.svg = document.createElementNS(NS, "svg");
     this.svg.setAttribute("viewBox", `${x.toFixed(0)} ${y.toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`);
-    this.svg.setAttribute("class", "map");
-    this.svg.setAttribute("aria-hidden", "true");
-    parent.appendChild(this.svg);
 
     const main = pathData(track.main, true);
     const lines = [...track.branches.map((b) => pathData(b.path, false)), main];

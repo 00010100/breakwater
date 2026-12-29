@@ -1,0 +1,56 @@
+import type { CarDef } from "../../game/content/cars";
+import { type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
+import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
+import type { IconName } from "./icons";
+
+// Названия и пояснения для гаража. Числа берутся из тех же данных, что и в заезде.
+
+export const MODULE_NAME: Record<ModuleId, string> = { rocket: "Ракета", shotgun: "Дробовик", oil: "Мастило", mine: "Міна" };
+
+export const MODULE_TEXT: Record<ModuleId, string> = {
+  rocket: `Летить прямо на ${ROCKET.range} м, знімає ${ROCKET.damage} броні.`,
+  shotgun: `${SHOTGUN.pellets} заряди віялом на ${SHOTGUN.range} м, по ${SHOTGUN.damage} броні кожен. Впритул сильніший.`,
+  oil: `Слизька пляма на ${TRAPS.oil.life} секунд. У повороті суперника зносить.`,
+  mine: `Чекає на дорозі ${TRAPS.mine.life} секунд. Вибух знімає ${TRAPS.mine.damage} броні.`,
+};
+
+/** Сменная настройка третьего уровня: название и чем она платит. */
+export const ALT: Record<ModuleId, { name: string; text: string }> = {
+  rocket: { name: "Далека", text: "60 м, але майже не довертає" },
+  shotgun: { name: "Купчаста", text: "18 м вузьким пучком" },
+  oil: { name: "Широка", text: "пляма 4,8 м, але лише 3 с" },
+  mine: { name: "Швидкий звід", text: "0,25 с, але чекає 6 с" },
+};
+
+export const PART_NAME: Record<PartId, string> = { engine: "Двигун", tyres: "Шини", hull: "Кузов" };
+export const PART_ICON: Record<PartId, IconName> = { engine: "engine", tyres: "tyres", hull: "shield" };
+
+const ROMAN = ["", "I", "II", "III"] as const;
+export const roman = (level: number): string => ROMAN[level];
+
+export const decimal = (x: number, digits = 1): string => x.toFixed(digits).replace(".", ",");
+
+const change = (name: string, now: string, next: string | null, unit: string): string =>
+  `${name} ${now}${next === null || next === now ? "" : ` → ${next}`}${unit}`;
+
+/** Что даёт деталь сейчас и что даст следующий шаг. */
+export function partEffect(def: CarDef, levels: CarLevels, part: PartId): string {
+  const now = tuneCar(def, levels);
+  const next = levels[part] < 3 ? tuneCar(def, { ...levels, [part]: levels[part] + 1 }) : null;
+  const of = (f: (d: CarDef) => string): [string, string | null] => [f(now), next && f(next)];
+  if (part === "engine") return change("0–80:", ...of((d) => decimal(sprintSeconds(d), 2)), " с");
+  if (part === "tyres") return change("Вихід із заносу", ...of((d) => decimal(recoverSeconds(d), 2)), " с");
+  return change("Броня", ...of((d) => String(d.armour)), "");
+}
+
+/** Что даёт модуль сейчас и что даст следующий шаг. */
+export function moduleEffect(id: ModuleId, level: Level): string {
+  const cooldown = (at: Level): string => {
+    const states = { [id]: { level: at, alt: false } };
+    const { front, rear } = loadoutOf(isFront(id) ? id : "rocket", isFront(id) ? "oil" : id, states);
+    return decimal((isFront(id) ? front : rear).cooldown, 2);
+  };
+  if (level === 1) return change("Перезарядка", cooldown(1), cooldown(2), " с");
+  if (level === 2) return `Далі: ${ALT[id].name.toLowerCase()}, ${ALT[id].text}`;
+  return `Перезарядка ${cooldown(3)} с`;
+}

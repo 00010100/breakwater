@@ -38,3 +38,28 @@ export const bars = (parent: HTMLElement): HTMLElement => {
   for (let i = 0; i < 3; i++) el("i", "", node);
   return node;
 };
+
+/** Сколько секунд кнопка ждёт второго нажатия. */
+const SURE_SECONDS = 4;
+
+/**
+ * Действие, которое не отменить, срабатывает со второго нажатия: первое могло
+ * быть случайным. label — где показать вопрос.
+ */
+export function sure(label: () => HTMLElement, text: string, ask: string, done: () => void): () => void {
+  let timer = 0;
+  const calm = () => {
+    window.clearTimeout(timer);
+    timer = 0;
+    setText(label(), text);
+  };
+  return () => {
+    if (timer !== 0) {
+      calm();
+      done();
+      return;
+    }
+    setText(label(), ask);
+    timer = window.setTimeout(calm, SURE_SECONDS * 1000);
+  };
+}

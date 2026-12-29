@@ -1,5 +1,5 @@
+import type { Loadout } from "../../game/content/weapons";
 import type { Match } from "../../game/match";
-import type { TrapId } from "../../game/content/weapons";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
 import type { Cause, SimEvent } from "../../game/sim/types";
@@ -9,13 +9,14 @@ import type { Settings } from "../settings";
 import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
-import { TRAP_NAME } from "./menu";
 import { MiniMap } from "./minimap";
 import { WeaponHud } from "./weapons";
+import { MODULE_NAME } from "./words";
 
 /** В нас попали. */
 const HURT: Record<Cause, string> = {
   rocket: "Влучила ракета",
+  shotgun: "Дістали з дробовика",
   mine: "Підірвалися на міні",
   oil: "Слизько!",
 };
@@ -55,27 +56,28 @@ export class Hud {
   private readonly lights: HTMLElement;
   private readonly stats: HTMLElement;
   private readonly keys: HTMLElement;
-  private readonly trapKey: HTMLElement;
+  /** Подписи под клавишами оружия: что стоит спереди и сзади. */
+  private readonly weaponKeys: { front: HTMLElement; rear: HTMLElement };
   private readonly pads: HTMLElement;
   private readonly steer: SteerPads;
   private readonly map: MiniMap;
   private readonly weapons: WeaponHud;
-  private readonly names: Map<string, string>;
+  private names = new Map<string, string>();
   private noteLeft = 0;
   private sinceMap = MAP_STEP;
   /** Подсказка по кнопкам на первых заездах. */
   private teach = false;
 
-  constructor(parent: HTMLElement, match: Match, onPause: () => void) {
+  constructor(parent: HTMLElement, cars: number, onPause: () => void) {
     const root = el("div", "race-hud", parent);
     this.root = root;
     const standing = el("div", "standing", root);
     const place = el("div", "place", standing);
     this.place = el("b", "", place);
-    el("span", "", place, `/${match.teams.length}`);
+    el("span", "", place, `/${cars}`);
     this.lap = el("div", "lap", standing);
     const table = el("div", "table", standing);
-    this.rows = match.teams.map(() => {
+    this.rows = Array.from({ length: cars }, () => {
       const row = el("div", "line", table);
       return {
         row,
@@ -86,7 +88,7 @@ export class Hud {
     });
 
     const corner = el("div", "corner", root);
-    this.map = new MiniMap(corner, match.sim.track);
+    this.map = new MiniMap(corner);
     const pause = button("pause", corner, "", onPause);
     pause.setAttribute("aria-label", "Пауза");
     icon(ICONS.pause, pause);
@@ -95,15 +97,14 @@ export class Hud {
 
     this.note = el("div", "note", root);
     this.lights = el("div", "lights", root);
-    this.names = new Map(match.teams.map((t) => [t.id, t.name]));
 
     this.keys = el("div", "keys", root);
-    for (const [key, name] of KEYS) {
+    const names = KEYS.map(([key, name]) => {
       const item = el("span", "item", this.keys);
       for (const k of key.split(" ")) el("kbd", "", item, k);
-      el("span", "", item, name);
-    }
-    this.trapKey = this.keys.lastElementChild!.lastElementChild as HTMLElement;
+      return el("span", "", item, name);
+    });
+    this.weaponKeys = { front: names[2], rear: names[3] };
     el("span", "item soft", this.keys, "газ автоматичний");
 
     this.stats = el("div", "stats", root);
@@ -127,6 +128,12 @@ export class Hud {
 
   get steerPads(): SteerPads {
     return this.steer;
+  }
+
+  /** Другая трасса: новая карта и названия команд. */
+  bind(match: Match): void {
+    this.map.setTrack(match.sim.track);
+    this.names = new Map(match.teams.map((t) => [t.id, t.name]));
   }
 
   show(on: boolean): void {
@@ -159,12 +166,13 @@ export class Hud {
   }
 
   /** Новый заезд: убрать сообщения прошлого. teach — показать подсказку по кнопкам. */
-  reset(teach: boolean, trap: TrapId): void {
+  reset(teach: boolean, { front, rear }: Loadout): void {
     this.teach = teach;
     this.noteLeft = 0;
     this.note.className = "note";
     this.sinceMap = MAP_STEP;
-    setText(this.trapKey, TRAP_NAME[trap].toLowerCase());
+    setText(this.weaponKeys.front, MODULE_NAME[front.kind].toLowerCase());
+    setText(this.weaponKeys.rear, MODULE_NAME[rear.kind].toLowerCase());
     this.weapons.reset();
   }
 

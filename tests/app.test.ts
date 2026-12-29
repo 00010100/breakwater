@@ -104,25 +104,24 @@ describe("настройки", () => {
       camera: "calm",
       steering: "drag",
       debug: false,
-      trap: "mine",
       sound: false,
-      paint: "yellow",
       quality: "auto",
       races: 0,
+      free: false,
     });
   });
 
   it("испорченная запись не ломает запуск", () => {
     for (const text of ["", "null", "[1", '{"paint":7,"races":"x","quality":"ultra","trap":"laser"}']) {
       store(text);
-      expect(loadSettings()).toMatchObject({ paint: "yellow", races: 0, quality: "auto", trap: "oil" });
+      expect(loadSettings()).toMatchObject({ races: 0, quality: "auto", free: false });
     }
   });
 
-  it("выбор цвета, ловушки и камеры переживает перезагрузку", () => {
+  it("настройки переживают перезагрузку", () => {
     store(null);
-    saveSettings({ ...loadSettings(), paint: "green", trap: "mine", races: 3, camera: "slow" });
-    expect(loadSettings()).toMatchObject({ paint: "green", trap: "mine", races: 3, camera: "slow" });
+    saveSettings({ ...loadSettings(), quality: "simple", free: true, races: 3, camera: "slow" });
+    expect(loadSettings()).toMatchObject({ quality: "simple", free: true, races: 3, camera: "slow" });
   });
 });
 

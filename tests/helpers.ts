@@ -6,7 +6,8 @@ import { SHERSHEN } from "../src/game/content/cars";
 import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
 import type { TrapId } from "../src/game/content/weapons";
-import { Match } from "../src/game/match";
+import { loadoutOf } from "../src/game/content/upgrades";
+import { Match, STARTER } from "../src/game/match";
 import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
@@ -120,9 +121,10 @@ export class Battle {
   private readonly cmd = createCommands();
 
   constructor(seed: number, trap: TrapId) {
-    this.match = new Match(track, seed, trap);
+    this.match = new Match(track, seed, { ...STARTER, loadout: loadoutOf("rocket", trap) });
     const skill = { pace: 0.75, line: 0.65, reaction: 0.15, mistakes: 0.5, longWay: 0 };
     const fight: BotFight = {
+      front: "rocket",
       trap,
       aim: 0.2,
       straightOnly: false,

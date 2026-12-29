@@ -260,19 +260,126 @@ button:focus-visible {
   clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
 }
 
+.home .pane {
+  flex: none;
+  margin-bottom: auto;
+}
+
 .track {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: auto;
-  padding: 10px 12px;
+  gap: 8px;
+  min-height: 118px;
+  padding: 8px 0;
   background: var(--tile);
 }
 
 .track .map {
   flex: none;
-  width: 88px;
-  height: 104px;
+  width: 92px;
+  height: 100px;
+}
+
+.about {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.facts.best {
+  color: var(--cyan);
+}
+
+/* Стрелки по бокам карточки: соседняя трасса или машина. */
+.step {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  color: var(--yellow);
+}
+
+.step:hover {
+  background: #363b45;
+}
+
+.steps {
+  display: flex;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.steps i {
+  width: 18px;
+  height: 4px;
+  background: var(--edge);
+}
+
+.steps i.on {
+  background: var(--yellow);
+}
+
+.cup {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 118px;
+  padding: 6px 12px 7px;
+  background: var(--tile);
+}
+
+.round,
+.score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 25px;
+  color: var(--muted);
+}
+
+.round b {
+  flex: none;
+  width: 22px;
+  background: var(--edge);
+  color: var(--text);
+  text-align: center;
+  font: italic 900 15px/20px var(--font);
+}
+
+.round em {
+  margin-left: auto;
+  font-style: normal;
+}
+
+.round.next {
+  color: var(--text);
+}
+
+.round.next b {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.round.next em {
+  color: var(--yellow);
+}
+
+.score {
+  justify-content: space-between;
+  color: var(--cyan);
+  font-size: 14px;
+}
+
+.link {
+  display: none;
+  height: 28px;
+  color: var(--muted);
+  text-decoration: underline;
+}
+
+.link.on {
+  display: block;
 }
 
 .title {
@@ -391,6 +498,23 @@ button:focus-visible {
   color: var(--text);
 }
 
+/* Кошелёк справа от вкладок. */
+.wallet {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-width: 70px;
+  justify-content: flex-end;
+  font: italic 900 21px/1 var(--font);
+}
+
+.wallet .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--yellow);
+}
+
 .pane {
   display: none;
   flex: 1 1 auto;
@@ -408,87 +532,199 @@ button:focus-visible {
   font-size: 14px;
 }
 
-.slot,
+/* Модули и ливреи: по два в ряд. */
+.modules {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
 .card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 56px;
+  padding: 6px 6px 0 46px;
+  border: 2px solid transparent;
   background: var(--tile);
   text-align: left;
 }
 
-.slot .icon,
-.card .icon {
-  width: 34px;
-  height: 34px;
-  color: var(--yellow);
-}
-
-.slot .title,
-.card .title {
-  font-size: 19px;
-}
-
-.slot .text,
-.card .text {
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* Значок слева, справа в две строки название и пояснение, в углу состояние. */
-.card {
-  position: relative;
-  display: block;
-  width: 100%;
-  min-height: 62px;
-  padding-left: 54px;
-  border: 2px solid transparent;
-}
-
 .card .icon {
   position: absolute;
-  top: 12px;
-  left: 8px;
+  top: 10px;
+  left: 7px;
+  width: 31px;
+  height: 31px;
   color: var(--muted);
 }
 
-.card .title,
-.card .text {
+.card .title {
   display: block;
+  overflow: hidden;
+  font-size: 18px;
+  white-space: nowrap;
 }
 
 .card .badge {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  padding: 3px 7px;
-  background: var(--edge);
-  color: var(--text);
-  font-size: 12px;
+  display: inline-block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
   line-height: 1.1;
 }
 
+.card .pips {
+  position: absolute;
+  right: 6px;
+  bottom: 7px;
+}
+
+.card.picked,
 .card:hover {
   border-color: var(--edge);
 }
 
-.card.on {
-  border-color: var(--yellow);
-}
-
-.card.on .icon {
+.card.on .icon,
+.card.on .badge {
   color: var(--yellow);
 }
 
-.card.on .badge {
+.card.on.picked {
+  border-color: var(--yellow);
+}
+
+.card.locked .icon,
+.card.locked .title {
+  opacity: 0.5;
+}
+
+.pips {
+  display: flex;
+  gap: 3px;
+}
+
+.pips i {
+  width: 9px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.pips i.on {
   background: var(--yellow);
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.detail,
+.part,
+.chassis {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--tile);
+}
+
+.detail {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+}
+
+.detail .text,
+.part .text,
+.chassis .text {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.detail .effect,
+.chassis .state {
+  margin-top: 3px;
+  color: var(--cyan);
+}
+
+.detail .side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.part {
+  min-height: 52px;
+  padding: 4px 8px 4px 10px;
+}
+
+.part > .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+
+.part .head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.part .title {
+  font-size: 18px;
+}
+
+.chassis {
+  min-height: 62px;
+  gap: 4px;
+}
+
+/* Цена: гайка и число. Когда покупать нечего, кнопки нет. */
+.price {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 82px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: italic 900 19px/1 var(--font);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.price.on {
+  display: flex;
+}
+
+.price .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.price b {
+  font-weight: 900;
+}
+
+.price.free .icon {
+  display: none;
+}
+
+.price.poor {
+  background: var(--edge);
+  color: var(--text);
+}
+
+.price.alt {
+  background: var(--edge);
+  color: var(--text);
+  font-size: 16px;
+}
+
+.price.alt.chosen {
+  background: var(--sky);
   color: var(--ink);
 }
 
@@ -511,37 +747,6 @@ button:focus-visible {
 
 .paint.on {
   color: var(--ink);
-}
-
-.stat {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-}
-
-.stat span {
-  flex: none;
-  width: 84px;
-  color: var(--muted);
-}
-
-.stat b {
-  flex: none;
-  width: 72px;
-  text-align: right;
-  font-weight: 600;
-}
-
-.stat .bar {
-  flex: 1 1 0;
-  height: 8px;
-  background: var(--edge);
-}
-
-.stat .fill {
-  height: 8px;
-  background: var(--yellow);
 }
 
 /* ─── Заезд ──────────────────────────────────────────────────────────── */
@@ -1140,6 +1345,118 @@ kbd {
   height: 58px;
 }
 
+.option.off {
+  display: none;
+}
+
+/* Таблица кубка рядом с таблицей гонки. */
+.results.with-cup .panel {
+  width: 640px;
+}
+
+.results .final {
+  flex: 1.5 1 0;
+}
+
+.results .standings {
+  display: none;
+}
+
+.results.with-cup .standings {
+  position: static;
+  display: block;
+  flex: 1 1 0;
+}
+
+.results.with-cup .line span {
+  width: 80px;
+}
+
+.results .standings .line span:nth-of-type(3) {
+  width: 44px;
+}
+
+.prize {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.prize .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--yellow);
+}
+
+.prize b {
+  color: var(--yellow);
+  font: italic 900 21px/1 var(--font);
+}
+
+.prize .news {
+  margin-left: auto;
+  color: var(--cyan);
+}
+
+.second small.offer {
+  color: var(--cyan);
+}
+
+/* ─── Сообщения и загрузка ───────────────────────────────────────────── */
+
+.toast {
+  position: absolute;
+  bottom: calc(22px + var(--bottom));
+  left: 50%;
+  max-width: 92%;
+  padding: 9px 22px;
+  background: var(--ink);
+  font-size: 17px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 0.15s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.toast.on {
+  opacity: 1;
+}
+
+.toast.good {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.toast.bad {
+  background: #d63a22;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--ink);
+}
+
+.veil.on {
+  display: flex;
+}
+
+.veil .logo {
+  background: none;
+  color: var(--yellow);
+}
+
 /* ─── Телефон ────────────────────────────────────────────────────────── */
 
 @media (pointer: coarse) {
@@ -1182,57 +1499,83 @@ kbd {
     gap: 16px;
   }
 
-  .garage .pane {
+  .garage .pane,
+  .modules {
     gap: 12px;
   }
 
   .garage .title {
-    font-size: 26px;
+    font-size: 23px;
   }
 
   .garage .text,
-  .garage .caption,
-  .garage .stat {
+  .garage .caption {
     font-size: 16px;
   }
 
-  .garage .slot .icon,
-  .garage .card .icon {
-    width: 60px;
-    height: 60px;
+  .garage .card {
+    height: 86px;
+    padding: 14px 10px 0 70px;
   }
 
-  .slot {
-    gap: 14px;
+  .garage .card .icon {
+    top: 18px;
+    left: 12px;
+    width: 46px;
+    height: 46px;
+  }
+
+  .garage .card .badge {
+    font-size: 15px;
+  }
+
+  .garage .card .pips {
+    right: 12px;
+    bottom: 13px;
+  }
+
+  .detail {
+    flex: none;
+    min-height: 136px;
     padding: 14px;
   }
 
-  .choices {
-    gap: 12px;
+  .part {
+    min-height: 78px;
+    padding: 8px 14px;
   }
 
-  .card {
-    min-height: 92px;
-    padding: 13px 14px 13px 86px;
+  .part > .icon {
+    width: 40px;
+    height: 40px;
   }
 
-  .card .icon {
-    top: 14px;
-    left: 12px;
+  .chassis {
+    min-height: 104px;
   }
 
-  .card .badge {
-    top: 14px;
-    right: 14px;
-    font-size: 14px;
+  .price {
+    height: 48px;
   }
 
   .paint {
     height: 72px;
   }
 
-  .stat {
-    height: 30px;
+  .track,
+  .cup {
+    min-height: 150px;
+  }
+
+  .track .map {
+    width: 124px;
+    height: 132px;
+  }
+
+  .round,
+  .score {
+    height: 32px;
+    font-size: 17px;
   }
 }
 
@@ -1265,19 +1608,32 @@ kbd {
     font-size: 26px;
   }
 
+  .track,
+  .cup {
+    min-height: 108px;
+    padding-block: 4px;
+  }
+
   .track .map {
-    height: 84px;
+    width: 84px;
+    height: 88px;
+  }
+
+  .round,
+  .score {
+    height: 24px;
   }
 
   .tab {
     height: 34px;
+    font-size: 18px;
+  }
+
+  .prize {
+    height: 28px;
   }
 
   .pane {
-    gap: 6px;
-  }
-
-  .choices {
     gap: 6px;
   }
 
@@ -1367,8 +1723,16 @@ kbd {
     padding: 14px calc(14px + var(--right)) calc(14px + var(--bottom)) calc(14px + var(--left));
   }
 
-  .track {
+  .home .pane {
     margin-bottom: 0;
+  }
+
+  .garage .pane {
+    min-height: 250px;
+  }
+
+  .results .standings {
+    margin-top: 6px;
   }
 
   .logo {

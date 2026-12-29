@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { SHERSHEN } from "../src/game/content/cars";
+import { BUKSYR, SHERSHEN } from "../src/game/content/cars";
+import { loadoutOf } from "../src/game/content/upgrades";
 import { COUNTDOWN_SECONDS, Match } from "../src/game/match";
 import { FixedStepLoop } from "../src/game/sim/loop";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
@@ -103,7 +104,7 @@ describe("реванш", () => {
     expect(match.sim.arsenal.rockets).toEqual([]);
     expect(match.sim.arsenal.traps).toEqual([]);
     for (const { race: r, car, ghost, fighter } of match.sim.racers) {
-      expect(fighter).toMatchObject({ energy: 2, armour: 100, breach: 0, immune: 0, slide: 0 });
+      expect(fighter).toMatchObject({ energy: 2, armour: fighter.maxArmour, breach: 0, immune: 0, slide: 0 });
       expect(fighter.cooldown).toEqual({ front: 0, rear: 0 });
       expect(r).toMatchObject({ lap: 0, laps: [], splits: [], finish: null, best: null, time: 0 });
       expect([car.vx, car.vy, ghost]).toEqual([0, 0, false]);
@@ -111,18 +112,17 @@ describe("реванш", () => {
   });
 });
 
-describe("выбор ловушки", () => {
-  it("до старта меняется сразу, в гонке — со следующего заезда", () => {
+describe("выбор машины и оружия", () => {
+  it("действует со следующего заезда, текущий не трогает", () => {
     const match = new Match(track, 1);
-    const trap = () => match.player.fighter.loadout.rear.kind;
-    expect(trap()).toBe("oil");
-    expect(match.chooseTrap("mine")).toBe(true);
-    expect(trap()).toBe("mine");
+    const setup = () => [match.player.def.id, match.player.fighter.loadout.front.kind, match.player.fighter.loadout.rear.kind];
+    expect(setup()).toEqual(["shershen", "rocket", "oil"]);
     for (let i = 0; i < COUNTDOWN_SECONDS * 60 + 30; i++) match.step(gas);
-    expect(match.chooseTrap("oil")).toBe(false);
-    expect(trap()).toBe("mine");
+    match.equip({ car: BUKSYR, loadout: loadoutOf("shotgun", "mine") });
+    expect(setup()).toEqual(["shershen", "rocket", "oil"]);
     match.restart();
-    expect(trap()).toBe("oil");
+    expect(setup()).toEqual(["buksyr", "shotgun", "mine"]);
+    expect(match.player.fighter.maxArmour).toBe(BUKSYR.armour);
   });
 });
 

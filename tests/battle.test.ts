@@ -27,7 +27,7 @@ describe("20 гонок с оружием", () => {
   const breaches: Breach[] = [];
   const warnings: number[] = [];
   const places: number[] = [];
-  const hits = { rocket: 0, mine: 0, oil: 0 };
+  const hits = { rocket: 0, shotgun: 0, mine: 0, oil: 0 };
   let shots = 0;
 
   it.each(races)("гонка %i, у игрока %s: все финишируют честно и на ходу", (seed, trap) => {
@@ -103,6 +103,7 @@ describe("20 гонок с оружием", () => {
   it("всё оружие стреляет и попадает", () => {
     expect(shots).toBeGreaterThan(200);
     expect(hits.rocket).toBeGreaterThan(60);
+    expect(hits.shotgun).toBeGreaterThan(20);
     expect(hits.mine).toBeGreaterThan(40);
     expect(hits.oil).toBeGreaterThan(40);
   });

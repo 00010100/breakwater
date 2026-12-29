@@ -1,0 +1,103 @@
+import { carOf } from "../game/content/cars";
+import { PLAYER } from "../game/content/rivals";
+import { type TrackId, trackInfo } from "../game/content/tracks";
+import { CUP_TRACKS, type CupRow } from "../game/cup";
+import type { Match } from "../game/match";
+import type { Offer, Profile } from "./profile";
+import type { Mode } from "./ui/home";
+import { MODULE_NAME, PART_NAME, roman } from "./ui/words";
+
+/** Что рассказать после финиша кроме таблицы гонки. */
+export interface Outcome {
+  /** null — в режиме свободного выбора наград нет. */
+  reward: number | null;
+  credits: number;
+  /** Что открылось: «Відкрито: Міна». */
+  news: string;
+  /** На что уже хватает денег. */
+  offer: string;
+  cup: { rows: readonly CupRow[]; race: number; races: number; verdict: string } | null;
+  /** Надпись на главной кнопке. */
+  onward: string;
+}
+
+export const CUP_WON = "Кубок твій!";
+
+const offerText = (profile: Profile, offer: Offer | null): string => {
+  if (!offer) return "";
+  if (offer.kind === "car") return `вистачає на «${carOf(offer.car).name}»`;
+  if (offer.kind === "part") return `вистачає на ${PART_NAME[offer.part].toLowerCase()} ${roman(profile.levels()[offer.part] + 1)}`;
+  const own = profile.module(offer.module);
+  return `вистачає на ${MODULE_NAME[offer.module].toLowerCase()}${own ? ` ${roman(own.level + 1)}` : ""}`;
+};
+
+/**
+ * Записывает итог заезда в профиль: награду один раз на финише игрока, а
+ * таблицу кубка — пока соперники доезжают и порядок ещё меняется.
+ */
+export class RaceBook {
+  outcome: Outcome | null = null;
+  private profile!: Profile;
+  private track: TrackId = "";
+  /** Номер гонки кубка. null — обычный заезд. */
+  private round: number | null = null;
+  private order = "";
+
+  /** Начался новый заезд. */
+  open(profile: Profile, mode: Mode, track: TrackId): void {
+    this.leave();
+    this.profile = profile;
+    this.track = track;
+    this.round = mode === "cup" ? profile.cupRace : null;
+  }
+
+  /** Гонка кубка: её результат окончательный, переиграть после финиша нельзя. */
+  get final(): boolean {
+    return this.outcome !== null && this.round !== null;
+  }
+
+  /** Вызывать после каждого кадра заезда. */
+  watch({ sim, player }: Match): void {
+    if (player.race.finish === null || !this.profile) return;
+    const { profile, round } = this;
+    if (!this.outcome) {
+      const { reward, mine } = profile.finishRace(sim.placeOf(player), this.track, player.race.best);
+      this.outcome = {
+        reward: profile.free ? null : reward,
+        credits: profile.data.credits,
+        news: mine ? `Відкрито: ${MODULE_NAME.mine}` : "",
+        offer: offerText(profile, profile.offer),
+        cup: null,
+        onward: "Реванш",
+      };
+    }
+    if (round === null) return;
+    const finished = sim.racers.every((r) => r.race.finish !== null);
+    const ids = sim.order.map((r) => r.id);
+    const order = `${ids.join()} ${finished}`;
+    if (order === this.order) return;
+    this.order = order;
+    profile.recordCup(round, ids);
+    const rows = profile.cupRows;
+    const races = CUP_TRACKS.length;
+    const last = round === races - 1;
+    const place = rows.findIndex((r) => r.id === PLAYER.id) + 1;
+    // Пока соперники едут, кубок ещё может перейти к другому.
+    const verdict = !last || !finished ? "" : place === 1 ? CUP_WON : `Кубок: ${place} місце`;
+    const first = verdict === CUP_WON && !profile.data.liveries.includes("port");
+    this.outcome = {
+      ...this.outcome,
+      news: first ? "Нова ліврея: Портова команда" : this.outcome.news,
+      cup: { rows, race: round + 1, races, verdict },
+      onward: last ? "До меню" : `Далі: ${trackInfo(CUP_TRACKS[round + 1]).name}`,
+    };
+  }
+
+  /** Игрок ушёл с итогов: пройденный кубок закрывается, победа даёт ливрею. */
+  leave(): void {
+    if (this.final) this.profile.settleCup();
+    this.outcome = null;
+    this.round = null;
+    this.order = "";
+  }
+}
