@@ -307,7 +307,7 @@ export class CombatMesh {
         k,
         1,
         k,
-        t.flying && beat > 0.5 ? 0xffd34d : COLORS.danger,
+        t.flying && beat > 0.6 ? 0xffb3a6 : COLORS.danger,
       );
     }
   }

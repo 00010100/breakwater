@@ -129,7 +129,7 @@ export class Bot {
       const next = this.pending.shift()!;
       this.follow = next.follow;
       // Пока бот нажимал, цель могла уйти или смениться на ту, что его не видела.
-      out.fire ||= next.fireAt !== null && self.aim?.target === next.fireAt;
+      out.fire ||= next.fireAt !== null && this.gunner!.locked(next.fireAt);
       out.trap ||= next.trap;
       if (next.lane !== this.lane) {
         this.lane = next.lane;

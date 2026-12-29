@@ -56,6 +56,11 @@ export class Gunner {
     this.target = target;
   }
 
+  /** Цель на прицеле без перерыва достаточно долго. */
+  locked(target: Racer): boolean {
+    return this.target === target && this.aimed >= this.fight.aim;
+  }
+
   /** Решение раз в dt секунд. bend — самый крутой изгиб дороги до цели. */
   think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, out: Commands): void {
     this.watchTail(self, dt, chasers);
@@ -81,7 +86,7 @@ export class Gunner {
   private wantsShot(self: Racer, bend: number): boolean {
     const { fight, target } = this;
     const { fighter } = self;
-    if (!target || this.aimed < fight.aim) return false;
+    if (!target || !this.locked(target)) return false;
     // Полная батарея всё равно больше не заряжается: беречь нечего.
     const spare = fighter.energy >= COMBAT.energy.max ? 0 : fight.reserve;
     if (fighter.energy - 1 < spare) return false;
