@@ -3,8 +3,10 @@
 export interface TrackPoint {
   x: number;
   y: number;
-  /** Полная ширина дороги в этой точке. */
+  /** Полная ширина от борта до борта в этой точке. */
   width: number;
+  /** Сколько из неё с каждого края занимает грунтовая обочина. По умолчанию её нет. */
+  verge?: number;
 }
 
 /** Вторая ветка развилки. Начало и конец лежат на центральной линии. */
@@ -61,8 +63,20 @@ export type PropDef = Placed &
     | { kind: "forklift" }
     /** Волнорез с маяком на дальнем конце. */
     | { kind: "mole"; length: number }
+    /** Сухой док: котлован с уступами, внутри судно на кильблоках. */
+    | { kind: "basin"; length: number; width: number; depth: number; ship: { length: number; beam: number; color: number; seed: number } | null }
     /** Жёлтая разметка на бетоне: рамка со штриховкой. */
     | { kind: "bay"; length: number; width: number }
+    // Карьер.
+    /** Дробилка: приёмный бункер, корпус и транспортёр. */
+    | { kind: "crusher" }
+    /** Наклонный транспортёр с кучей под верхним концом. */
+    | { kind: "conveyor"; length: number }
+    | { kind: "excavator" }
+    | { kind: "dumper"; loaded: boolean }
+    /** Штабель распиленного белого камня. */
+    | { kind: "blocks"; cols: number; rows: number; seed: number }
+    | { kind: "heap"; radius: number; color: number }
   );
 
 /** Место на стартовой решётке: метры от финиша (минус — до линии) и сдвиг вправо. */
@@ -74,6 +88,10 @@ export interface GridSlot {
 export interface TrackDef {
   id: string;
   name: string;
+  /** Покрытие для экрана выбора гонки. */
+  surface: string;
+  /** Из чего собрано окружение. */
+  theme: "port" | "quarry";
   /** Замкнутая центральная линия. Первая точка — линия финиша. */
   points: readonly TrackPoint[];
   branches: readonly BranchDef[];
@@ -85,8 +103,10 @@ export interface TrackDef {
   sections: readonly SectionDef[];
   /**
    * Участок, где справа от дороги вода: метры начала и конца, запас суши за
-   * бортом и точки берега дальше, где он уходит от трассы.
+   * бортом и точки берега дальше, где он уходит от трассы. Без него воды нет.
    */
-  shore: { from: number; to: number; margin: number; beyond: readonly { x: number; y: number }[] };
+  shore?: { from: number; to: number; margin: number; beyond: readonly { x: number; y: number }[] };
+  /** Метры главного пути, где на дороге нарисованы стрелки. */
+  arrows: readonly number[];
   props: readonly PropDef[];
 }

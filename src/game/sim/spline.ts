@@ -12,7 +12,10 @@ export interface PathSample extends Vec2 {
   ty: number;
   /** Кривизна, 1/м. Плюс — поворот вправо, минус — влево. */
   curvature: number;
+  /** От середины до борта. */
   halfWidth: number;
+  /** От середины до края покрытия: дальше до борта грунт. */
+  paved: number;
 }
 
 /** Шаг выборки пути, метры. */
@@ -120,7 +123,7 @@ export class Path {
     const my = ends ? clampedTangents(ys, h, ends.start.y, ends.end.y) : closedTangents(ys, h);
 
     // Густая выборка, чтобы измерить длину.
-    const dense: { x: number; y: number; w: number; s: number }[] = [];
+    const dense: { x: number; y: number; w: number; v: number; s: number }[] = [];
     let s = 0;
     for (let i = 0; i < spans; i++) {
       const j = (i + 1) % n;
@@ -135,9 +138,10 @@ export class Path {
         const x = h00 * xs[i] + h10 * mx[i] + h01 * xs[j] + h11 * mx[j];
         const y = h00 * ys[i] + h10 * my[i] + h01 * ys[j] + h11 * my[j];
         const w = lerp(points[i].width, points[j].width, smooth(t));
+        const v = lerp(points[i].verge ?? 0, points[j].verge ?? 0, smooth(t));
         const prev = dense[dense.length - 1];
         if (prev) s += Math.hypot(x - prev.x, y - prev.y);
-        dense.push({ x, y, w, s });
+        dense.push({ x, y, w, v, s });
       }
     }
     this.length = s;
@@ -145,7 +149,7 @@ export class Path {
     const count = Math.max(4, Math.round(s / SAMPLE_STEP));
     this.step = s / count;
     const total = this.closed ? count : count + 1;
-    const pos: { x: number; y: number; w: number }[] = [];
+    const pos: { x: number; y: number; w: number; v: number }[] = [];
     let k = 0;
     for (let i = 0; i < total; i++) {
       const at = Math.min(i * this.step, s);
@@ -153,7 +157,7 @@ export class Path {
       const p = dense[k];
       const q = dense[k + 1];
       const t = q.s > p.s ? (at - p.s) / (q.s - p.s) : 0;
-      pos.push({ x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t), w: lerp(p.w, q.w, t) });
+      pos.push({ x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t), w: lerp(p.w, q.w, t), v: lerp(p.v, q.v, t) });
     }
 
     const at = (i: number) =>
@@ -166,7 +170,7 @@ export class Path {
       if (ends && i === 0) ({ x: tx, y: ty } = ends.start);
       if (ends && i === total - 1) ({ x: tx, y: ty } = ends.end);
       const len = Math.hypot(tx, ty);
-      return { x: p.x, y: p.y, tx: tx / len, ty: ty / len, curvature: 0, halfWidth: p.w / 2 };
+      return { x: p.x, y: p.y, tx: tx / len, ty: ty / len, curvature: 0, halfWidth: p.w / 2, paved: p.w / 2 - p.v };
     });
     // Кривизна по изменению направления на отрезке ±3 м.
     const R = 3;
@@ -206,6 +210,7 @@ export class Path {
       ty: ty / len,
       curvature: lerp(a.curvature, b.curvature, t),
       halfWidth: lerp(a.halfWidth, b.halfWidth, t),
+      paved: lerp(a.paved, b.paved, t),
     };
   }
 

@@ -16,6 +16,13 @@ export const PAINTS: readonly PaintDef[] = [
 
 export type PaintId = string;
 
+/** Рисунок на кузове. Заводской есть сразу, командный дают за победу в кубке. */
+export type LiveryId = "factory" | "port";
+export const LIVERIES: readonly { id: LiveryId; name: string }[] = [
+  { id: "factory", name: "Заводська" },
+  { id: "port", name: "Портова команда" },
+];
+
 export const paintOf = (id: PaintId): PaintDef => PAINTS.find((p) => p.id === id) ?? PAINTS[0];
 
 /**

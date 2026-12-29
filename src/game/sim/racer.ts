@@ -3,10 +3,10 @@ import type { CarDef } from "../content/cars";
 import type { GridSlot } from "../content/types";
 import { COMBAT, type Loadout, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
-import { drive, localVelocity } from "./car";
+import { clamp, type Condition, drive, localVelocity } from "./car";
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
-import { locate, MAIN, pathOf, type Track, type TrackLocation } from "./track";
+import { locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
 import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
@@ -48,6 +48,8 @@ export class Racer {
   distance: number;
   /** События последнего такта. */
   events: SimEvent[] = [];
+  /** Насколько машина на грунте: 0 — вся на дороге, 1 — всеми колёсами на обочине. */
+  dirt = 0;
   /** Машина едет против движения. */
   wrongWay = false;
   /** После возврата машина прозрачна для соперников. */
@@ -134,6 +136,7 @@ export class Racer {
     this.stuckAt = { x, y };
     this.wrongWayTime = 0;
     this.wrongWay = false;
+    this.dirt = 0;
     return { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, touchingWall: false };
   }
 
@@ -180,11 +183,22 @@ export class Racer {
     this.from.x = this.car.x;
     this.from.y = this.car.y;
 
-    const forces = drive(this.def, this.car, cmd, dt, this.fighter.condition);
+    const forces = drive(this.def, this.car, cmd, dt, this.condition);
     const { mass } = this.def;
     this.body.applyImpulse({ x: forces.dvx * mass, y: forces.dvy * mass }, true);
     this.body.applyTorqueImpulse(-forces.dYaw * this.inertia, true);
     this.car.steer = forces.steer;
+  }
+
+  /** Бой и грунт под колёсами вместе. */
+  private get condition(): Condition {
+    const fight = this.fighter.condition;
+    if (this.dirt === 0) return fight;
+    const { dirt, maxSpeed } = this.def;
+    return {
+      grip: fight.grip * (1 - (1 - dirt.grip) * this.dirt),
+      topSpeed: Math.min(fight.topSpeed, maxSpeed * (1 - (1 - dirt.speed) * this.dirt)),
+    };
   }
 
   /** Касание стены началось или закончилось. */
@@ -206,6 +220,8 @@ export class Racer {
   finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
     this.updateContacts(dt);
     this.location = locate(this.track, this.car.x, this.car.y);
+    const off = offPavement(this.track, this.location, this.car.x, this.car.y);
+    this.dirt = clamp(off / this.def.width + 0.5, 0, 1);
     this.rules.update(this.from, this.car, this.location, dt, this.events);
     this.updateWrongWay(dt);
     this.updateSafePoint();

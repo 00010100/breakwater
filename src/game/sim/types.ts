@@ -20,7 +20,7 @@ export interface Commands {
 /** Модули: передний и задний. */
 export type Slot = "front" | "rear";
 /** Чем попали. */
-export type Cause = "rocket" | "mine" | "oil";
+export type Cause = "rocket" | "shotgun" | "mine" | "oil";
 /** Почему модуль не сработал. */
 export type Denial = "locked" | "energy" | "cooldown";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой. */
@@ -94,6 +94,8 @@ export type SimEvent =
 /** Событие в точке трассы: для эффектов и звука. */
 export type WorldEvent =
   | { type: "launch"; x: number; y: number; by: string }
+  /** Выстрел дробью: куда долетел каждый заряд и попал ли он в машину. */
+  | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
   | { type: "blast"; x: number; y: number; cause: "rocket" | "mine"; hit: boolean };
 

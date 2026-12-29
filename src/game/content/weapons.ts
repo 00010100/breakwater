@@ -13,6 +13,20 @@ export interface RocketDef {
   radius: number;
 }
 
+/** Передний модуль: три заряда дроби веером, попадают сразу. */
+export interface ShotgunDef {
+  kind: "shotgun";
+  cooldown: number;
+  /** Урон одного заряда дроби. */
+  damage: number;
+  pellets: number;
+  range: number;
+  /** Угол крайних зарядов от прямой. Чем ближе цель, тем больше их в неё попадёт. */
+  spread: number;
+  /** Половина толщины заряда при проверке попадания. */
+  radius: number;
+}
+
 /** Задний модуль: скользкое пятно вдоль дороги. */
 export interface OilDef {
   kind: "oil";
@@ -41,9 +55,11 @@ export interface MineDef {
   limit: number;
 }
 
-export type FrontDef = RocketDef;
+export type FrontDef = RocketDef | ShotgunDef;
 export type RearDef = OilDef | MineDef;
+export type FrontId = FrontDef["kind"];
 export type TrapId = RearDef["kind"];
+export type ModuleId = FrontId | TrapId;
 
 /** Модули на машине: один спереди, один сзади. Таймер у каждого свой, заряды общие. */
 export interface Loadout {
@@ -59,6 +75,21 @@ export const ROCKET: RocketDef = {
   range: 45,
   assist: (7 * Math.PI) / 180,
   radius: 0.25,
+};
+
+export const SHOTGUN: ShotgunDef = {
+  kind: "shotgun",
+  cooldown: 2,
+  damage: 12,
+  pellets: 3,
+  range: 13,
+  spread: (11 * Math.PI) / 180,
+  radius: 0.35,
+};
+
+export const FRONTS: { readonly rocket: RocketDef; readonly shotgun: ShotgunDef } = {
+  rocket: ROCKET,
+  shotgun: SHOTGUN,
 };
 
 export const TRAPS: { readonly oil: OilDef; readonly mine: MineDef } = {
@@ -89,3 +120,10 @@ export const COMBAT = {
 /** Полуширина, которую ловушка занимает поперёк дороги для кузова машины. */
 export const trapHalfWidth = (def: RearDef, carWidth: number): number =>
   def.kind === "oil" ? def.width / 2 : def.radius - carWidth / 2;
+
+export const MODULES: Readonly<Record<ModuleId, FrontDef | RearDef>> = { ...FRONTS, ...TRAPS };
+export const FRONT_IDS: readonly FrontId[] = ["rocket", "shotgun"];
+export const TRAP_IDS: readonly TrapId[] = ["oil", "mine"];
+export const MODULE_IDS: readonly ModuleId[] = [...FRONT_IDS, ...TRAP_IDS];
+
+export const isFront = (id: ModuleId): id is FrontId => id === "rocket" || id === "shotgun";

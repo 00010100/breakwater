@@ -30,6 +30,8 @@ export interface CarDef {
   /** Как быстро кузов набирает угловую скорость, рад/с². */
   yawAccel: number;
   armour: number;
+  /** Что остаётся на грунтовой обочине: доля максимальной скорости и бокового сцепления. */
+  dirt: { speed: number; grip: number };
 }
 
 /** Хэтчбек «Шершень»: 112 км/ч, 0–80 км/ч за 3,2 с. */
@@ -55,4 +57,43 @@ export const SHERSHEN: CarDef = {
   cornerDrag: 0.3,
   yawAccel: 16,
   armour: 100,
+  dirt: { speed: 0.68, grip: 0.82 },
 };
+
+/** Низкое купе «Скат»: 124 км/ч, 0–80 км/ч за 4,0 с. Лёгкое, в контакте отлетает дальше. */
+export const SKAT: CarDef = {
+  ...SHERSHEN,
+  id: "skat",
+  name: "Скат",
+  length: 4.3,
+  mass: 900,
+  maxSpeed: 124 / 3.6,
+  engineAccel: 6.6,
+  grip: 13.7,
+  cornerDrag: 0.25,
+  armour: 80,
+  dirt: { speed: 0.6, grip: 0.74 },
+};
+
+/** Пикап «Буксир»: 105 км/ч, 0–80 км/ч за 3,7 с. Тяжёлый, по обочине едет почти как по дороге. */
+export const BUKSYR: CarDef = {
+  ...SHERSHEN,
+  id: "buksyr",
+  name: "Буксир",
+  length: 4.5,
+  width: 2,
+  mass: 1600,
+  maxSpeed: 105 / 3.6,
+  engineAccel: 7.9,
+  wheelBase: 2.8,
+  grip: 15,
+  slideGrip: 12.5,
+  cornerDrag: 0.28,
+  armour: 130,
+  dirt: { speed: 0.86, grip: 0.93 },
+};
+
+export const CARS: readonly CarDef[] = [SHERSHEN, SKAT, BUKSYR];
+export type CarId = string;
+
+export const carOf = (id: CarId): CarDef => CARS.find((c) => c.id === id) ?? SHERSHEN;

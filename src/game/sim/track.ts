@@ -1,5 +1,5 @@
-import type { ChargeStripDef, TrackDef } from "../content/types";
-import { Path, type Vec2 } from "./spline";
+import type { ChargeStripDef, TrackDef, TrackPoint } from "../content/types";
+import { Path, type PathSample, type Vec2 } from "./spline";
 
 export const MAIN = "main";
 
@@ -137,6 +137,14 @@ function gateSegment(path: Path, s: number): GateSegment {
   };
 }
 
+/** Начало или конец ветки: та же дорога, что и у главного пути. */
+const joint = (p: PathSample): TrackPoint => ({
+  x: p.x,
+  y: p.y,
+  width: p.halfWidth * 2,
+  verge: p.halfWidth - p.paved,
+});
+
 export function buildTrack(def: TrackDef): Track {
   const main = new Path(def.points);
 
@@ -145,9 +153,9 @@ export function buildTrack(def: TrackDef): Track {
     const end = main.at(b.to);
     const path = new Path(
       [
-        { x: start.x, y: start.y, width: start.halfWidth * 2 },
+        joint(start),
         ...b.points,
-        { x: end.x, y: end.y, width: end.halfWidth * 2 },
+        joint(end),
       ],
       { start: { x: start.tx, y: start.ty }, end: { x: end.tx, y: end.ty } },
     );
@@ -251,6 +259,23 @@ export function locate(track: Track, x: number, y: number): TrackLocation {
     }
   }
   return best;
+}
+
+/**
+ * На сколько метров точка сошла с покрытия на грунт. Минус — ещё на дороге,
+ * минус бесконечность — обочины здесь нет. У развилки дороги перекрываются,
+ * поэтому считается ближайшая.
+ */
+export function offPavement(track: Track, at: TrackLocation, x: number, y: number): number {
+  const p = pathOf(track, at.path).at(at.s);
+  if (p.halfWidth === p.paved) return -Infinity;
+  let off = Math.abs(at.offset) - p.paved;
+  if (off <= 0) return off;
+  for (const path of [track.main, ...track.branches.map((b) => b.path)]) {
+    const q = path.project(x, y);
+    off = Math.min(off, q.distance - path.at(q.s).paved);
+  }
+  return off;
 }
 
 /**

@@ -4,6 +4,8 @@ import { MAIN, type Track, type TrackBranch, type TrackLocation } from "../sim/t
 
 /** Ближе к борту середину машины не вести, метры. */
 const WALL_MARGIN = 1.9;
+/** А к краю дороги, за которым грунтовая обочина, можно ближе. */
+const VERGE_MARGIN = 1.1;
 /** Шаг узлов, по которым подбирается линия, метры. */
 const KNOT_STEP = 6;
 const RELAX_STEPS = 3000;
@@ -77,7 +79,8 @@ export class Route {
 
   /** Самый большой сдвиг от центра, при котором машина не цепляет борт. */
   limit(r: number): number {
-    return Math.max(0, this.center(r).halfWidth - WALL_MARGIN);
+    const { halfWidth, paved } = this.center(r);
+    return Math.max(0, Math.min(halfWidth - WALL_MARGIN, paved === halfWidth ? Infinity : paved - VERGE_MARGIN));
   }
 
   /** Сдвиг гоночной линии вправо от центра. */

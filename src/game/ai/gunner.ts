@@ -90,7 +90,10 @@ export class Gunner {
     // Полная батарея всё равно больше не заряжается: беречь нечего.
     const spare = fighter.energy >= COMBAT.energy.max ? 0 : fight.reserve;
     if (fighter.energy - 1 < spare) return false;
-    if (fight.straightOnly && bend > STRAIGHT) return false;
+    // Дробь вблизи бьёт втрое сильнее: ради одного заряда из трёх не стрелять.
+    if (fighter.loadout.front.kind === "shotgun") {
+      if ((self.aim?.pellets ?? 0) < 2) return false;
+    } else if (fight.straightOnly && bend > STRAIGHT) return false;
     // Под защитой цель мигает, стрелять в неё незачем.
     return target.fighter.immune === 0;
   }

@@ -52,7 +52,7 @@ function spotOn(path: Path, trap: Vec2 & { halfWidth: number }): Spot | null {
 function widest(path: Path, from: number, spots: readonly Spot[]): number {
   const { length } = COMBAT.passage;
   let half = Infinity;
-  for (let d = 0; d <= length; d += 2) half = Math.min(half, path.at(from + d).halfWidth);
+  for (let d = 0; d <= length; d += 2) half = Math.min(half, path.at(from + d).paved);
   const row = spots
     .filter((q) => {
       const d = along(path, from, q.s);
@@ -91,7 +91,7 @@ export function layTrap(
   const spot = locate(track, drop.x, drop.y);
   const path = pathOf(track, spot.path);
   const p = path.at(spot.s);
-  const room = p.halfWidth - EDGE[drop.def.kind];
+  const room = p.paved - EDGE[drop.def.kind];
   const wanted = clamp(spot.offset, -room, room);
   const halfWidth = trapHalfWidth(drop.def, drop.carWidth);
 

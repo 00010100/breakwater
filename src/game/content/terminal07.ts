@@ -8,6 +8,8 @@ import type { TrackDef } from "./types";
 export const TERMINAL_07: TrackDef = {
   id: "terminal-07",
   name: "Термінал 07",
+  surface: "асфальт",
+  theme: "port",
   points: [
     // Прямая вдоль причала.
     { x: 0.0, y: 0.0, width: 16 },
@@ -87,5 +89,6 @@ export const TERMINAL_07: TrackDef = {
     { name: "Дуга до фінішу", from: 585, to: 707 },
   ],
   shore: { from: 505, to: 912, margin: 9, beyond: [{ x: 150, y: 77 }, { x: 175, y: 80 }] },
+  arrows: [24, 100, 232, 300, 545, 610, 660],
   props: TERMINAL_07_PORT,
 };

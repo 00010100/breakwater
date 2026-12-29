@@ -1,10 +1,11 @@
 import { Bot } from "./ai/bot";
 import { seeded } from "./ai/random";
 import { buildRoutes, type Route } from "./ai/route";
-import { SHERSHEN } from "./content/cars";
+import { type CarDef, carOf, SHERSHEN } from "./content/cars";
 import { assignPaints, type PaintId } from "./content/paints";
 import { AUTOPILOT, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
-import { type Loadout, ROCKET, type TrapId, TRAPS } from "./content/weapons";
+import { loadoutOf } from "./content/upgrades";
+import type { Loadout } from "./content/weapons";
 import type { Racer, RacerEntry } from "./sim/racer";
 import { Simulation } from "./sim/sim";
 import type { Track } from "./sim/track";
@@ -13,7 +14,14 @@ import { type Commands, createCommands } from "./sim/types";
 export const LAPS = 3;
 export const COUNTDOWN_SECONDS = 3;
 
-const withTrap = (trap: TrapId): Loadout => ({ front: ROCKET, rear: TRAPS[trap] });
+/** На чём и с чем выезжает игрок: уже с купленными улучшениями. */
+export interface Setup {
+  car: CarDef;
+  loadout: Loadout;
+}
+
+/** Стартовый комплект: «Шершень», ракета и масло. */
+export const STARTER: Setup = { car: SHERSHEN, loadout: loadoutOf("rocket", "oil") };
 
 /**
  * Гонка целиком: игрок и три бота, старт с решётки, три круга, реванш.
@@ -30,12 +38,12 @@ export class Match {
   private autopilot!: Bot;
   private seed: number;
   /** Что игрок возьмёт на следующий заезд. */
-  private nextTrap: TrapId;
+  private setup: Setup;
 
-  constructor(track: Track, seed: number, trap: TrapId = "oil") {
+  constructor(track: Track, seed: number, setup: Setup = STARTER, routes: readonly Route[] = buildRoutes(track)) {
     this.seed = seed;
-    this.nextTrap = trap;
-    this.routes = buildRoutes(track);
+    this.setup = setup;
+    this.routes = routes;
     this.sim = new Simulation(track, this.lineUp(track), {
       laps: LAPS,
       countdown: COUNTDOWN_SECONDS,
@@ -46,15 +54,9 @@ export class Match {
     return this.sim.racers[0];
   }
 
-  /**
-   * Сменить ловушку игрока. До зелёного сигнала она меняется сразу, иначе со
-   * следующего заезда. Возвращает, сменилась ли она сейчас.
-   */
-  chooseTrap(trap: TrapId): boolean {
-    this.nextTrap = trap;
-    if (this.sim.countdown === 0) return false;
-    this.player.fighter.loadout = withTrap(trap);
-    return true;
+  /** Машина и модули игрока на следующий заезд. */
+  equip(setup: Setup): void {
+    this.setup = setup;
   }
 
   /** Цвет игрока. Соперник с таким же цветом перекрашивается. */
@@ -74,12 +76,12 @@ export class Match {
     this.bots = RIVALS.map((r) => new Bot(this.routes, r.skill, random, r.fight));
     this.autopilot = new Bot(this.routes, AUTOPILOT, random);
     return [
-      { id: PLAYER.id, def: SHERSHEN, grid: grid[RIVALS.length], loadout: withTrap(this.nextTrap) },
+      { id: PLAYER.id, def: this.setup.car, grid: grid[RIVALS.length], loadout: this.setup.loadout },
       ...RIVALS.map((r, i) => ({
         id: r.id,
-        def: SHERSHEN,
+        def: carOf(r.car),
         grid: slots[i],
-        loadout: withTrap(r.fight.trap),
+        loadout: loadoutOf(r.fight.front, r.fight.trap),
       })),
     ];
   }

@@ -41,7 +41,8 @@ export function validateTrack(track: Track): string[] {
     const path = pathOf(track, id);
     path.samples.forEach((p, i) => {
       const free = Math.min(...walls.map((w) => distanceToSegment(p, w)));
-      if (free < p.halfWidth - 0.4) {
+      // Покрытие свободно целиком, а грунтовую обочину нос острова может немного срезать.
+      if (free < Math.min(p.halfWidth - 0.4, p.paved === p.halfWidth ? Infinity : p.paved + 0.5)) {
         errors.push(`${id}, метр ${(i * path.step).toFixed(0)}: до стены ${free.toFixed(1)} м`);
       }
     });
@@ -63,7 +64,7 @@ export function validateTrack(track: Track): string[] {
     if (strip.path !== MAIN && path === main) errors.push(`полоса ${strip.id}: нет пути ${strip.path}`);
     if (strip.from >= strip.to || strip.to > path.length) errors.push(`полоса ${strip.id}: границы`);
     for (let s = strip.from; s <= strip.to; s += 5) {
-      if (Math.abs(strip.offset) + strip.width / 2 > path.at(s).halfWidth) {
+      if (Math.abs(strip.offset) + strip.width / 2 > path.at(s).paved) {
         errors.push(`полоса ${strip.id} выходит за дорогу на метре ${s}`);
         break;
       }
@@ -72,7 +73,7 @@ export function validateTrack(track: Track): string[] {
 
   def.grid.forEach((slot, i) => {
     if (slot.at >= -3) errors.push(`место ${i + 1} на решётке заходит за линию старта`);
-    if (Math.abs(slot.offset) > main.at(slot.at).halfWidth - 1.5) {
+    if (Math.abs(slot.offset) > main.at(slot.at).paved - 1.5) {
       errors.push(`место ${i + 1} на решётке слишком близко к борту`);
     }
     for (const other of def.grid.slice(0, i)) {

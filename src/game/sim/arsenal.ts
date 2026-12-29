@@ -1,4 +1,4 @@
-import type { RocketDef } from "../content/weapons";
+import type { RocketDef, ShotgunDef } from "../content/weapons";
 import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
 import { firstWall, type Track } from "./track";
@@ -43,7 +43,11 @@ export class Arsenal {
   /** Пуск и сброс по командам машин. */
   use(commands: readonly Commands[], events: WorldEvent[]): void {
     this.racers.forEach((racer, i) => {
-      if (commands[i].fire && this.spend(racer, "front")) this.launch(racer, events);
+      if (commands[i].fire && this.spend(racer, "front")) {
+        const def = racer.fighter.loadout.front;
+        if (def.kind === "rocket") this.launch(racer, def, events);
+        else this.shoot(racer, def, events);
+      }
       if (commands[i].trap && this.spend(racer, "rear")) this.drop(racer, events);
     });
   }
@@ -59,9 +63,20 @@ export class Arsenal {
     return true;
   }
 
-  private launch(racer: Racer, events: WorldEvent[]): void {
+  /** Дробь долетает в тот же миг. Сколько бы зарядов ни попало, удар по цели один. */
+  private shoot(racer: Racer, def: ShotgunDef, events: WorldEvent[]): void {
+    const { x, y, heading } = racer.car;
+    const shots = pelletsOf(this.track, racer, def, this.racers);
+    events.push({ type: "shot", x, y, heading, by: racer.id, ends: shots.map((s) => ({ ...s.end, hit: s.victim !== null })) });
+    for (const victim of new Set(shots.map((s) => s.victim))) {
+      if (!victim) continue;
+      const hits = shots.filter((s) => s.victim === victim).length;
+      this.strike(racer.id, victim, "shotgun", def.damage * hits);
+    }
+  }
+
+  private launch(racer: Racer, def: RocketDef, events: WorldEvent[]): void {
     const { car } = racer;
-    const def = racer.fighter.loadout.front;
     // Ракета начинает путь от середины машины: цель вплотную к бамперу тоже считается.
     this.rockets.push({
       id: this.nextId++,
@@ -192,17 +207,59 @@ export class Arsenal {
 export interface Aim {
   target: Racer;
   heading: number;
-  /** Сколько метров пролетит ракета до встречи. */
+  /** Сколько метров до встречи. */
   distance: number;
+  /** Сколько зарядов дроби попадёт. */
+  pellets?: number;
+}
+
+/** Куда долетит каждый заряд дроби, если выстрелить сейчас: до машины, стены или предела дальности. */
+export function pelletsOf(
+  track: Track,
+  shooter: Racer,
+  def: ShotgunDef,
+  racers: readonly Racer[],
+): { end: Vec2; victim: Racer | null; distance: number }[] {
+  const { x, y, heading } = shooter.car;
+  const reach = def.range + shooter.def.length / 2;
+  return Array.from({ length: def.pellets }, (_, i) => {
+    const a = heading + def.spread * ((2 * i) / (def.pellets - 1) - 1);
+    const to = { x: x + Math.sin(a) * reach, y: y + Math.cos(a) * reach };
+    let at = firstWall(track, { x, y }, to) ?? 1;
+    let victim: Racer | null = null;
+    for (const racer of racers) {
+      if (racer === shooter || racer.ghost) continue;
+      const t = enterStill(racer, { x, y }, to, def.radius);
+      if (t !== null && t < at) {
+        at = t;
+        victim = racer;
+      }
+    }
+    return { end: { x: x + (to.x - x) * at, y: y + (to.y - y) * at }, victim, distance: at * reach };
+  });
+}
+
+/** Для дроби доворота нет: на прицеле ближайшая машина, в которую попадёт хотя бы один заряд. */
+function pickClose(track: Track, shooter: Racer, def: ShotgunDef, racers: readonly Racer[]): Aim | null {
+  let best: Aim | null = null;
+  const shots = pelletsOf(track, shooter, def, racers);
+  for (const { victim, distance } of shots) {
+    if (!victim || victim.race.finish !== null || (best && distance >= best.distance)) continue;
+    const pellets = shots.filter((s) => s.victim === victim).length;
+    best = { target: victim, heading: shooter.car.heading, distance, pellets };
+  }
+  return best;
 }
 
 /**
- * Ближайшая цель, в которую ракета попадёт, если та не свернёт: встреча
- * в пределах дальности, доворот в пределах конуса, стен на пути нет.
+ * Ближайшая цель, в которую передний модуль попадёт, если та не свернёт. Для
+ * ракеты: встреча в пределах дальности, доворот в пределах конуса, стен на пути нет.
  */
 export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[]): Aim | null {
   const { car } = shooter;
-  const { speed, range, assist } = shooter.fighter.loadout.front;
+  const { front } = shooter.fighter.loadout;
+  if (front.kind === "shotgun") return pickClose(track, shooter, front, racers);
+  const { speed, range, assist } = front;
   let best: Aim | null = null;
   for (const target of racers) {
     if (target === shooter || target.ghost || target.race.finish !== null) continue;
@@ -230,8 +287,15 @@ export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[
  * Где отрезок from → to входит в кузов: доля 0–1 или null. Считается относительно
  * машины, которая за этот такт тоже сдвинулась.
  */
-export function enterCar(racer: Racer, from: Vec2, to: Vec2, radius: number): number | null {
-  const { car, def, from: was } = racer;
+export const enterCar = (racer: Racer, from: Vec2, to: Vec2, radius: number): number | null =>
+  enterBox(racer, racer.from, from, to, radius);
+
+/** То же для мгновенного выстрела: машина стоит там, где она сейчас. */
+const enterStill = (racer: Racer, from: Vec2, to: Vec2, radius: number): number | null =>
+  enterBox(racer, racer.car, from, to, radius);
+
+/** was — где середина машины была в начале отрезка. */
+function enterBox({ car, def }: Racer, was: Vec2, from: Vec2, to: Vec2, radius: number): number | null {
   const fx = Math.sin(car.heading);
   const fy = Math.cos(car.heading);
   const local = (x: number, y: number) => [x * fy - y * fx, x * fx + y * fy];
