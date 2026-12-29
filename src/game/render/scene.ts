@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CarState } from "../sim/types";
+import { CameraRig } from "./camera";
 
 // Сим x/y → мир x/-z. Нос машины при heading = 0 смотрит в -z.
 const toWorld = (x: number, y: number, out: THREE.Vector3) => out.set(x, 0, -y);
@@ -22,20 +23,11 @@ const COLORS = {
 
 export const ARENA_HALF_SIZE = 150;
 
-/** Высота видимой области ортокамеры, метры. */
-const VIEW_HEIGHT = 48;
-/** Наклон камеры вниз от горизонта, тестировать 60–70°. */
-const CAMERA_PITCH = THREE.MathUtils.degToRad(65);
-/** Упреждение по скорости, секунды. */
-const LOOKAHEAD_SECONDS = 0.45;
-
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+  private readonly rig = new CameraRig();
   private readonly car: THREE.Group;
-  private readonly cameraTarget = new THREE.Vector3();
-  private readonly tmp = new THREE.Vector3();
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -129,12 +121,7 @@ export class GameRenderer {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
-    const aspect = w / Math.max(1, h);
-    this.camera.top = VIEW_HEIGHT / 2;
-    this.camera.bottom = -VIEW_HEIGHT / 2;
-    this.camera.left = (-VIEW_HEIGHT / 2) * aspect;
-    this.camera.right = (VIEW_HEIGHT / 2) * aspect;
-    this.camera.updateProjectionMatrix();
+    this.rig.setAspect(w / Math.max(1, h));
   }
 
   /** Рисует кадр, интерполируя между предыдущим и текущим тактом. */
@@ -146,27 +133,11 @@ export class GameRenderer {
     toWorld(x, y, this.car.position);
     this.car.rotation.y = -heading;
 
-    // Фиксированный азимут, упреждение по скорости, машина чуть ниже центра.
-    toWorld(
-      x + curr.vx * LOOKAHEAD_SECONDS,
-      y + curr.vy * LOOKAHEAD_SECONDS + VIEW_HEIGHT * 0.12,
-      this.tmp,
-    );
-    const follow = 1 - Math.exp(-6 * frameSeconds);
-    this.cameraTarget.lerp(this.tmp, follow);
-
-    const distance = 100;
-    this.camera.position.set(
-      this.cameraTarget.x,
-      this.cameraTarget.y + Math.sin(CAMERA_PITCH) * distance,
-      this.cameraTarget.z + Math.cos(CAMERA_PITCH) * distance,
-    );
-    this.camera.lookAt(this.cameraTarget);
-
-    this.renderer.render(this.scene, this.camera);
+    this.rig.update({ x, y, vx: curr.vx, vy: curr.vy }, frameSeconds);
+    this.renderer.render(this.scene, this.rig.camera);
   }
 
   snapCamera(car: CarState): void {
-    toWorld(car.x, car.y, this.cameraTarget);
+    this.rig.snap(car);
   }
 }
