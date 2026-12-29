@@ -25,27 +25,154 @@ body {
 
 .hud {
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
   left: calc(8px + env(safe-area-inset-left));
   padding: 6px 10px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(20, 22, 26, 0.6);
   font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre;
   pointer-events: none;
 }
 
-.hint {
-  position: absolute;
+.race {
+  top: calc(8px + env(safe-area-inset-top));
+}
+
+.race .lap {
+  color: #f2c230;
+  font: 700 18px/1.2 system-ui, sans-serif;
+}
+
+.race .time {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.race .best {
+  color: #27d3f5;
+}
+
+.stats {
   bottom: calc(8px + env(safe-area-inset-bottom));
+}
+
+.note {
+  position: absolute;
+  top: 18%;
   left: 50%;
   transform: translateX(-50%);
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(20, 22, 26, 0.7);
+  font-size: 18px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.15s;
   pointer-events: none;
-  text-align: center;
+}
+
+.note.on {
+  opacity: 1;
+}
+
+.note.warn {
+  background: #d6322b;
+}
+
+.menu {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.menu button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(20, 22, 26, 0.6);
+  color: inherit;
+  font: 12px/1.3 system-ui, sans-serif;
+  text-align: right;
+  cursor: pointer;
+}
+
+/* Подсказки зон касания. Сами касания ловит canvas под ними. */
+.pads {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .pads {
+    display: block;
+  }
+
+  .stats {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+.pad {
+  position: absolute;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(20, 22, 26, 0.4);
+  font-size: 28px;
+  pointer-events: none;
+}
+
+.pad.left {
+  left: 12.5%;
+  transform: translateX(-50%);
+}
+
+.pad.left::after {
+  content: "◀";
+}
+
+.pad.right {
+  left: 37.5%;
+  transform: translateX(-50%);
+}
+
+.pad.right::after {
+  content: "▶";
+}
+
+.pad.drag {
+  left: 25%;
+  width: 160px;
+  border-radius: 38px;
+  transform: translateX(-50%);
+}
+
+.pad.drag::after {
+  content: "◀  ▶";
+}
+
+.pad.brake {
+  right: calc(24px + env(safe-area-inset-right));
+}
+
+.pad.brake::after {
+  content: "гальмо";
+  font-size: 14px;
+}
+
+.pads[data-mode="buttons"] .drag,
+.pads[data-mode="drag"] .left,
+.pads[data-mode="drag"] .right {
+  display: none;
 }
 
 .fatal {

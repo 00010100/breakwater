@@ -1,0 +1,238 @@
+import type { ChargeStripDef, TrackDef } from "../content/types";
+import { Path, type Vec2 } from "./spline";
+
+export const MAIN = "main";
+
+/** Стена. Дорога всегда справа по ходу точек. */
+export interface Wall {
+  id: string;
+  points: Vec2[];
+  closed: boolean;
+}
+
+/** Отрезок ворот поперёк дороги и направление, в котором их нужно пройти. */
+export interface GateSegment {
+  a: Vec2;
+  b: Vec2;
+  tx: number;
+  ty: number;
+}
+
+export interface Gate {
+  at: number;
+  /** Один отрезок на главном пути или по отрезку на каждой ветке. */
+  segments: GateSegment[];
+}
+
+export interface TrackBranch {
+  id: string;
+  from: number;
+  to: number;
+  path: Path;
+  /** 1 — ветка справа от главного пути, -1 — слева. */
+  side: 1 | -1;
+}
+
+export interface TrackLocation {
+  /** "main" или id ветки. */
+  path: string;
+  /** Метры по этому пути. */
+  s: number;
+  /** Сдвиг вправо от центра пути. */
+  offset: number;
+  /** Прогресс по кругу в метрах главного пути. Обе ветки приведены к одному отрезку. */
+  progress: number;
+}
+
+export interface Track {
+  def: TrackDef;
+  main: Path;
+  branches: TrackBranch[];
+  walls: Wall[];
+  gates: Gate[];
+  strips: ChargeStripDef[];
+}
+
+/** Шаг точек стены, метры. */
+const WALL_STEP = 2;
+/** Ширина носа острова между ветками. */
+const ISLAND_NOSE = 2.6;
+
+/** Точка на краю дороги. side: 1 — правый край, -1 — левый. */
+const edgePoint = (path: Path, s: number, side: number): Vec2 =>
+  path.offsetPoint(s, side * path.at(s).halfWidth);
+
+/** Точки края дороги от from до to. side: 1 — правый край, -1 — левый. */
+function edge(path: Path, from: number, to: number, side: number): Vec2[] {
+  const n = Math.max(1, Math.round(Math.abs(to - from) / WALL_STEP));
+  const out: Vec2[] = [];
+  for (let i = 0; i <= n; i++) out.push(edgePoint(path, from + ((to - from) * i) / n, side));
+  return out;
+}
+
+const signedArea = (pts: Vec2[]) =>
+  pts.reduce((sum, p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    return sum + (p.x * q.y - q.x * p.y) / 2;
+  }, 0);
+
+/** Полукруг от a к b, выпуклый в сторону dir. */
+function nose(a: Vec2, b: Vec2, dir: Vec2): Vec2[] {
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2;
+  const r = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+  const ux = (a.x - cx) / r;
+  const uy = (a.y - cy) / r;
+  const out: Vec2[] = [];
+  for (let i = 1; i < 6; i++) {
+    const t = (Math.PI * i) / 6;
+    out.push({
+      x: cx + (ux * Math.cos(t) + dir.x * Math.sin(t)) * r,
+      y: cy + (uy * Math.cos(t) + dir.y * Math.sin(t)) * r,
+    });
+  }
+  return out;
+}
+
+/** Остров между главным путём и веткой: там, где дороги уже разошлись. */
+function island(main: Path, branch: TrackBranch): Vec2[] {
+  const { path, side } = branch;
+  const inner: { s: number; at: number; p: Vec2 }[] = [];
+  const n = Math.round(path.length / WALL_STEP);
+  for (let i = 0; i <= n; i++) {
+    const s = (path.length * i) / n;
+    const p = edgePoint(path, s, -side);
+    const on = main.project(p.x, p.y);
+    const gap = side * on.offset - main.at(on.s).halfWidth;
+    if (gap >= ISLAND_NOSE) inner.push({ s, at: on.s, p });
+  }
+  if (inner.length < 3) return [];
+  const first = inner[0];
+  const last = inner[inner.length - 1];
+  const branchEdge = inner.map((q) => q.p);
+  const mainEdge = edge(main, last.at, first.at, side);
+  const back = main.at(first.at);
+  const ahead = main.at(last.at);
+  const pts = [
+    ...branchEdge,
+    ...nose(branchEdge[branchEdge.length - 1], mainEdge[0], { x: ahead.tx, y: ahead.ty }),
+    ...mainEdge,
+    ...nose(mainEdge[mainEdge.length - 1], branchEdge[0], { x: -back.tx, y: -back.ty }),
+  ];
+  // Против часовой стрелки: дорога снаружи, то есть справа по ходу точек.
+  return signedArea(pts) > 0 ? pts : pts.reverse();
+}
+
+function gateSegment(path: Path, s: number): GateSegment {
+  const p = path.at(s);
+  // Ворота немного шире дороги, чтобы их нельзя было обойти вдоль стены.
+  const w = p.halfWidth + 0.5;
+  return {
+    a: path.offsetPoint(s, -w),
+    b: path.offsetPoint(s, w),
+    tx: p.tx,
+    ty: p.ty,
+  };
+}
+
+export function buildTrack(def: TrackDef): Track {
+  const main = new Path(def.points);
+
+  const branches: TrackBranch[] = def.branches.map((b) => {
+    const start = main.at(b.from);
+    const end = main.at(b.to);
+    const path = new Path(
+      [
+        { x: start.x, y: start.y, width: start.halfWidth * 2 },
+        ...b.points,
+        { x: end.x, y: end.y, width: end.halfWidth * 2 },
+      ],
+      { start: { x: start.tx, y: start.ty }, end: { x: end.tx, y: end.ty } },
+    );
+    const mid = path.at(path.length / 2);
+    const side = main.project(mid.x, mid.y).offset >= 0 ? 1 : -1;
+    return { id: b.id, from: b.from, to: b.to, path, side };
+  });
+
+  // Внешние стены. На развилке край со стороны ветки проходит по самой ветке.
+  const outline = (side: 1 | -1): Vec2[] => {
+    const own = branches.filter((b) => b.side === side).sort((a, b) => a.from - b.from);
+    const pts: Vec2[] = [];
+    let s = 0;
+    for (const b of own) {
+      pts.push(...edge(main, s, b.from, side).slice(0, -1));
+      pts.push(...edge(b.path, 0, b.path.length, side).slice(0, -1));
+      s = b.to;
+    }
+    pts.push(...edge(main, s, main.length, side).slice(0, -1));
+    return pts;
+  };
+  const walls: Wall[] = [
+    { id: "left", points: outline(-1), closed: true },
+    { id: "right", points: outline(1).reverse(), closed: true },
+  ];
+  for (const b of branches) {
+    const pts = island(main, b);
+    if (pts.length > 0) walls.push({ id: `island-${b.id}`, points: pts, closed: true });
+  }
+
+  const gates: Gate[] = def.gates.map((at) => {
+    const segments = [gateSegment(main, at)];
+    for (const b of branches) {
+      if (at > b.from && at < b.to) {
+        const t = (at - b.from) / (b.to - b.from);
+        segments.push(gateSegment(b.path, t * b.path.length));
+      }
+    }
+    return { at, segments };
+  });
+
+  return { def, main, branches, walls, gates, strips: [...def.strips] };
+}
+
+export const pathOf = (track: Track, id: string): Path =>
+  track.branches.find((b) => b.id === id)?.path ?? track.main;
+
+/** Где находится точка: ближайший путь, метры по нему и общий прогресс. */
+export function locate(track: Track, x: number, y: number): TrackLocation {
+  const m = track.main.project(x, y);
+  let best: TrackLocation = { path: MAIN, s: m.s, offset: m.offset, progress: m.s };
+  let bestK = m.distance / track.main.at(m.s).halfWidth;
+  for (const b of track.branches) {
+    const p = b.path.project(x, y);
+    const k = p.distance / b.path.at(p.s).halfWidth;
+    // У начала и конца пути совпадают, там главный путь важнее.
+    if (k < bestK - 0.05) {
+      bestK = k;
+      best = {
+        path: b.id,
+        s: p.s,
+        offset: p.offset,
+        progress: b.from + (p.s / b.path.length) * (b.to - b.from),
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Пересечение ворот за такт. Возвращает долю такта (0–1), если ворота
+ * пройдены в правильном направлении, иначе null.
+ */
+export function crossGate(gate: Gate, from: Vec2, to: Vec2): number | null {
+  for (const { a, b, tx, ty } of gate.segments) {
+    // Сторона линии для одной и той же точки всегда одинакова, поэтому точка
+    // ровно на линии засчитывается один раз: ни пропуска, ни двойного счёта.
+    const before = (from.x - a.x) * tx + (from.y - a.y) * ty;
+    const after = (to.x - a.x) * tx + (to.y - a.y) * ty;
+    if (before >= 0 || after < 0) continue;
+    const t = before / (before - after);
+    const px = from.x + (to.x - from.x) * t;
+    const py = from.y + (to.y - from.y) * t;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const u = ((px - a.x) * ex + (py - a.y) * ey) / (ex * ex + ey * ey);
+    if (u >= 0 && u <= 1) return t;
+  }
+  return null;
+}

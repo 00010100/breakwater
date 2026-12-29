@@ -1,24 +1,42 @@
 import type { Commands } from "../../game/sim/types";
 
 /**
+ * buttons — левая четверть экрана влево, вторая четверть вправо.
+ * drag — палец в левой половине: руль поворачивается настолько, насколько он сдвинут.
+ */
+export type SteeringMode = "buttons" | "drag";
+
+/** Сдвиг пальца для полного руля, CSS px. */
+const DRAG_RANGE = 60;
+
+interface Pointer {
+  zone: "left" | "right" | "drag" | "brake";
+  /** Откуда считается сдвиг в режиме drag. */
+  anchor: number;
+  x: number;
+}
+
+/**
  * Ввод браузера → буфер команд.
- * ПК: A/D или стрелки — руль, S или ↓ — тормоз, R — вернуть машину.
- * Телефон: левая четверть экрана — влево, вторая четверть — вправо,
- * правая половина — тормоз. Каждый палец отслеживается по своему pointerId.
+ * ПК: A/D или стрелки — руль, S или ↓ — тормоз, R — вернуться на трассу.
+ * Телефон: левая половина экрана — руль, правая — тормоз.
+ * Каждый палец отслеживается по своему pointerId.
  */
 export class BrowserInput {
+  mode: SteeringMode;
   private readonly keys = new Set<string>();
-  private readonly pointers = new Map<number, "left" | "right" | "brake">();
+  private readonly pointers = new Map<number, Pointer>();
   private resetRequested = false;
   private readonly target: HTMLElement;
 
-  constructor(target: HTMLElement) {
+  constructor(target: HTMLElement, mode: SteeringMode) {
     this.target = target;
+    this.mode = mode;
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.clear);
-    target.addEventListener("pointerdown", this.onPointer);
-    target.addEventListener("pointermove", this.onPointer);
+    target.addEventListener("pointerdown", this.onPointerDown);
+    target.addEventListener("pointermove", this.onPointerMove);
     target.addEventListener("pointerup", this.onPointerEnd);
     target.addEventListener("pointercancel", this.onPointerEnd);
     target.addEventListener("pointerleave", this.onPointerEnd);
@@ -26,7 +44,7 @@ export class BrowserInput {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.code === "KeyR") this.resetRequested = true;
+    if (e.code === "KeyR" && !e.repeat) this.requestReset();
     this.keys.add(e.code);
     if (e.code.startsWith("Arrow")) e.preventDefault();
   };
@@ -35,23 +53,46 @@ export class BrowserInput {
     this.keys.delete(e.code);
   };
 
-  private onPointer = (e: PointerEvent) => {
-    if (e.type === "pointermove" && !this.pointers.has(e.pointerId)) return;
+  /** Положение по ширине экрана, 0–1. */
+  private across(clientX: number): number {
     const rect = this.target.getBoundingClientRect();
-    const u = (e.clientX - rect.left) / Math.max(1, rect.width);
-    const zone = u < 0.25 ? "left" : u < 0.5 ? "right" : "brake";
-    this.pointers.set(e.pointerId, zone);
+    return (clientX - rect.left) / Math.max(1, rect.width);
+  }
+
+  private onPointerDown = (e: PointerEvent) => {
+    const u = this.across(e.clientX);
+    const zone =
+      u >= 0.5 ? "brake" : this.mode === "drag" ? "drag" : u < 0.25 ? "left" : "right";
+    this.pointers.set(e.pointerId, { zone, anchor: e.clientX, x: e.clientX });
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    const p = this.pointers.get(e.pointerId);
+    if (!p) return;
+    p.x = e.clientX;
+    if (p.zone === "drag") {
+      // Точка отсчёта тянется за пальцем: обратный ход сразу поворачивает руль назад.
+      p.anchor = Math.min(p.x + DRAG_RANGE, Math.max(p.x - DRAG_RANGE, p.anchor));
+    } else if (p.zone !== "brake") {
+      // Большой палец может скользить с одной кнопки руля на другую.
+      p.zone = this.across(e.clientX) < 0.25 ? "left" : "right";
+    }
   };
 
   private onPointerEnd = (e: PointerEvent) => {
     this.pointers.delete(e.pointerId);
   };
 
-  /** Сброс ввода: blur, пауза, возврат из фона. */
+  /** Сброс ввода: blur, пауза, возврат из фона, смена режима руля. */
   clear = () => {
     this.keys.clear();
     this.pointers.clear();
   };
+
+  /** Попросить вернуть машину на трассу в следующем такте. */
+  requestReset(): void {
+    this.resetRequested = true;
+  }
 
   /** Заполняет команды текущего такта. */
   read(out: Commands): void {
@@ -60,18 +101,15 @@ export class BrowserInput {
     if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
     let brake = k.has("KeyS") || k.has("ArrowDown");
-    for (const zone of this.pointers.values()) {
-      if (zone === "left") steer -= 1;
-      else if (zone === "right") steer += 1;
+    for (const p of this.pointers.values()) {
+      if (p.zone === "left") steer -= 1;
+      else if (p.zone === "right") steer += 1;
+      else if (p.zone === "drag") steer += (p.x - p.anchor) / DRAG_RANGE;
       else brake = true;
     }
     out.steer = Math.max(-1, Math.min(1, steer));
     out.brake = brake;
-  }
-
-  consumeReset(): boolean {
-    const r = this.resetRequested;
+    out.reset = this.resetRequested;
     this.resetRequested = false;
-    return r;
   }
 }

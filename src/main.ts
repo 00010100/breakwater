@@ -1,57 +1,95 @@
 import { FpsCounter } from "./app/fps";
 import { BrowserInput } from "./app/platform/input";
 import { hasWebGL2 } from "./app/platform/webgl";
-import { ARENA_HALF_SIZE, GameRenderer } from "./game/render/scene";
+import { loadSettings, saveSettings } from "./app/settings";
+import { Hud } from "./app/ui/hud";
+import { SHERSHEN } from "./game/content/cars";
+import { TERMINAL_07 } from "./game/content/terminal07";
+import { GameRenderer } from "./game/render/scene";
 import { FixedStepLoop } from "./game/sim/loop";
-import { cloneCar, createSimState, localVelocity, resetCar, step } from "./game/sim/sim";
+import { cloneCar, loadPhysics, Simulation } from "./game/sim/sim";
+import { buildTrack } from "./game/sim/track";
 import { createCommands } from "./game/sim/types";
 
 const app = document.getElementById("app")!;
 
-if (!hasWebGL2()) {
+function fatal(text: string): void {
   const msg = document.createElement("div");
   msg.className = "fatal";
-  msg.textContent =
-    "Цей браузер не підтримує WebGL2. Відкрийте гру в Chrome або Safari.";
+  msg.textContent = text;
   app.appendChild(msg);
-} else {
+}
+
+async function boot(): Promise<void> {
+  if (!hasWebGL2()) {
+    fatal("Цей браузер не підтримує WebGL2. Відкрийте гру в Chrome або Safari.");
+    return;
+  }
+  try {
+    await loadPhysics();
+  } catch (error) {
+    console.error(error);
+    fatal("Не вдалося запустити фізику (WebAssembly). Оновіть браузер або відкрийте гру в Chrome чи Safari.");
+    return;
+  }
   start();
 }
 
 function start(): void {
-  const renderer = new GameRenderer(app);
-  const input = new BrowserInput(renderer.renderer.domElement);
+  const settings = loadSettings();
+  const sim = new Simulation(buildTrack(TERMINAL_07), SHERSHEN);
+  const renderer = new GameRenderer(app, sim, settings.camera);
+  const input = new BrowserInput(renderer.renderer.domElement, settings.steering);
   const commands = createCommands();
-  const state = createSimState();
-  let prevCar = cloneCar(state.car);
+  let prevCar = cloneCar(sim.car);
+
+  const actions = {
+    toggleCamera(): void {
+      settings.camera = settings.camera === "track" ? "fixed" : "track";
+      renderer.setCameraMode(settings.camera);
+      applySettings();
+    },
+    toggleSteering(): void {
+      settings.steering = settings.steering === "buttons" ? "drag" : "buttons";
+      input.clear();
+      input.mode = settings.steering;
+      applySettings();
+    },
+    toggleDebug(): void {
+      settings.debug = !settings.debug;
+      applySettings();
+    },
+    reset: () => input.requestReset(),
+  };
+  const hud = new Hud(app, actions);
+
+  function applySettings(): void {
+    renderer.debug.group.visible = settings.debug;
+    hud.showSettings(settings);
+    saveSettings(settings);
+  }
+  applySettings();
 
   const loop = new FixedStepLoop(() => {
-    prevCar = cloneCar(state.car);
+    prevCar = cloneCar(sim.car);
     input.read(commands);
-    if (input.consumeReset() || outOfArena()) {
-      resetCar(state);
-      prevCar = cloneCar(state.car);
-      renderer.snapCamera(state.car);
+    sim.step(commands);
+    renderer.debug.record(sim.car);
+    if (sim.events.some((e) => e.type === "return")) {
+      // Машину переставили: не тянуть кадр и камеру через полтрассы.
+      prevCar = cloneCar(sim.car);
+      renderer.debug.clear();
+      renderer.snapCamera();
     }
-    step(state, commands);
+    hud.onEvents(sim.events);
   });
 
-  function outOfArena(): boolean {
-    const { x, y } = state.car;
-    return Math.abs(x) > ARENA_HALF_SIZE || Math.abs(y) > ARENA_HALF_SIZE;
-  }
-
-  const hud = document.createElement("div");
-  hud.className = "hud";
-  app.appendChild(hud);
-
-  const hint = document.createElement("div");
-  hint.className = "hint";
-  const touch = matchMedia("(pointer: coarse)").matches;
-  hint.textContent = touch
-    ? "Ліва чверть — вліво, друга чверть — вправо, права половина — гальмо"
-    : "A/D або ←/→ — кермо, S або ↓ — гальмо, R — повернути авто";
-  app.appendChild(hint);
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    if (e.code === "KeyC") actions.toggleCamera();
+    if (e.code === "KeyV") actions.toggleSteering();
+    if (e.code === "KeyF") actions.toggleDebug();
+  });
 
   const fps = new FpsCounter();
   let last = performance.now();
@@ -64,22 +102,18 @@ function start(): void {
     last = performance.now();
   });
 
-  renderer.snapCamera(state.car);
+  hud.slow(sim, fps, settings.debug);
 
   function frame(now: number): void {
-    const frameSeconds = Math.min(0.25, (now - last) / 1000);
+    const frameSeconds = Math.min(0.25, Math.max(0, now - last) / 1000);
     last = now;
     const alpha = loop.advance(frameSeconds);
-    renderer.render(prevCar, state.car, alpha, frameSeconds);
-
-    if (fps.tick(frameSeconds)) {
-      const { forward, lateral } = localVelocity(state.car);
-      const slip = (Math.atan2(lateral, Math.max(0.1, Math.abs(forward))) * 180) / Math.PI;
-      hud.textContent =
-        `FPS ${fps.fps.toFixed(0)}  худший кадр ${fps.worstMs.toFixed(1)} мс\n` +
-        `скорость ${(forward * 3.6).toFixed(0)} км/ч  занос ${slip.toFixed(1)}°`;
-    }
+    renderer.render(prevCar, alpha, frameSeconds);
+    hud.frame(sim, frameSeconds);
+    if (fps.tick(frameSeconds)) hud.slow(sim, fps, settings.debug);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
+
+void boot();
