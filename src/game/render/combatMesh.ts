@@ -103,7 +103,8 @@ export class CombatMesh {
     this.waves = new Batch(ring(0.7), glass, 8);
     this.puffs = new Batch(new THREE.IcosahedronGeometry(1, 0), plain, MAX_PUFFS);
     this.wedges = new Batch(wedge(), overlay, 6);
-    this.marker = new Batch(brackets(car.width + 1.6, car.length + 1.6), overlay, 1);
+    // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
+    this.marker = new Batch(brackets(car.width + 1.6, car.length + 1.6), plain, 1);
     this.wedges.mesh.renderOrder = 2;
     this.batches = [
       this.oil,
