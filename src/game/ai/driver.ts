@@ -1,5 +1,6 @@
 import type { CarDef } from "../content/cars";
 import { clamp, localVelocity, maxYawRate } from "../sim/car";
+import { atan2, cos, hypot, sin } from "../sim/math";
 import type { Vec2 } from "../sim/spline";
 import { MAIN, pathOf, type Track, type TrackLocation } from "../sim/track";
 import type { CarState, Commands } from "../sim/types";
@@ -23,11 +24,11 @@ export const reachFor = (def: CarDef, speed: number): number =>
 export function steerTo(def: CarDef, car: CarState, speed: number, goal: Vec2): number {
   const dx = goal.x - car.x;
   const dy = goal.y - car.y;
-  let angle = Math.atan2(dx, dy) - car.heading;
-  angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+  let angle = atan2(dx, dy) - car.heading;
+  angle = atan2(sin(angle), cos(angle));
   if (Math.abs(angle) > Math.PI / 2) return Math.sign(angle);
   const v = Math.max(speed, 3);
-  const wanted = (2 * Math.sin(angle) * v) / Math.hypot(dx, dy);
+  const wanted = (2 * sin(angle) * v) / hypot(dx, dy);
   return clamp(wanted / Math.max(0.1, maxYawRate(def, v, false)), -1, 1);
 }
 

@@ -1,4 +1,5 @@
 import type { CarDef } from "../content/cars";
+import { cos, sin, tan } from "./math";
 import type { CarState, Commands } from "./types";
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -13,8 +14,8 @@ const smoothstep = (a: number, b: number, v: number) => {
 
 /** Продольная и поперечная (вправо) составляющие скорости относительно носа машины. */
 export const localVelocity = (car: CarState) => {
-  const fx = Math.sin(car.heading);
-  const fy = Math.cos(car.heading);
+  const fx = sin(car.heading);
+  const fy = cos(car.heading);
   return {
     forward: car.vx * fx + car.vy * fy,
     lateral: car.vx * fy - car.vy * fx,
@@ -24,7 +25,7 @@ export const localVelocity = (car: CarState) => {
 /** Предел угловой скорости: на малой скорости его задаёт угол колёс, на большой — сцепление. */
 export function maxYawRate(def: CarDef, speed: number, brake: boolean): number {
   const v = Math.abs(speed);
-  const geometry = (v / def.wheelBase) * Math.tan(def.maxSteer);
+  const geometry = (v / def.wheelBase) * tan(def.maxSteer);
   const tyres = ((brake ? def.brakeTurnIn : def.turnIn) * def.grip) / Math.max(1, v);
   return Math.min(geometry, tyres);
 }
@@ -88,8 +89,8 @@ export function drive(
   const yawAccel = def.yawAccel * (car.touchingWall ? 0.35 : 1);
   const dYaw = clamp(targetYaw - car.yawRate, -yawAccel * dt, yawAccel * dt);
 
-  const fx = Math.sin(car.heading);
-  const fy = Math.cos(car.heading);
+  const fx = sin(car.heading);
+  const fy = cos(car.heading);
   const df = f - forward;
   const dl = l - lateral;
   return { steer, dvx: fx * df + fy * dl, dvy: fy * df - fx * dl, dYaw };

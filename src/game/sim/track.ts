@@ -1,4 +1,5 @@
 import type { ChargeStripDef, TrackDef, TrackPoint } from "../content/types";
+import { cos, hypot, sin } from "./math";
 import { Path, type PathSample, type Vec2 } from "./spline";
 
 export const MAIN = "main";
@@ -82,15 +83,15 @@ const signedArea = (pts: Vec2[]) =>
 function nose(a: Vec2, b: Vec2, dir: Vec2): Vec2[] {
   const cx = (a.x + b.x) / 2;
   const cy = (a.y + b.y) / 2;
-  const r = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+  const r = hypot(b.x - a.x, b.y - a.y) / 2;
   const ux = (a.x - cx) / r;
   const uy = (a.y - cy) / r;
   const out: Vec2[] = [];
   for (let i = 1; i < 6; i++) {
     const t = (Math.PI * i) / 6;
     out.push({
-      x: cx + (ux * Math.cos(t) + dir.x * Math.sin(t)) * r,
-      y: cy + (uy * Math.cos(t) + dir.y * Math.sin(t)) * r,
+      x: cx + (ux * cos(t) + dir.x * sin(t)) * r,
+      y: cy + (uy * cos(t) + dir.y * sin(t)) * r,
     });
   }
   return out;

@@ -1,4 +1,5 @@
 import type { RocketDef, ShotgunDef } from "../content/weapons";
+import { atan2, cos, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
 import { firstWall, type Track } from "./track";
@@ -106,8 +107,8 @@ export class Arsenal {
       def,
       owner: id,
       carWidth: racer.def.width,
-      x: car.x - Math.sin(car.heading) * back,
-      y: car.y - Math.cos(car.heading) * back,
+      x: car.x - sin(car.heading) * back,
+      y: car.y - cos(car.heading) * back,
     });
     this.remove(removed);
     this.traps.push(trap);
@@ -130,8 +131,8 @@ export class Arsenal {
     const run = Math.min(def.speed * dt, rocket.left);
     const from = { x: rocket.x, y: rocket.y };
     const to = {
-      x: from.x + Math.sin(rocket.heading) * run,
-      y: from.y + Math.cos(rocket.heading) * run,
+      x: from.x + sin(rocket.heading) * run,
+      y: from.y + cos(rocket.heading) * run,
     };
     let at = firstWall(this.track, from, to);
     let victim: Racer | null = null;
@@ -224,7 +225,7 @@ export function pelletsOf(
   const reach = def.range + shooter.def.length / 2;
   return Array.from({ length: def.pellets }, (_, i) => {
     const a = heading + def.spread * ((2 * i) / (def.pellets - 1) - 1);
-    const to = { x: x + Math.sin(a) * reach, y: y + Math.cos(a) * reach };
+    const to = { x: x + sin(a) * reach, y: y + cos(a) * reach };
     let at = firstWall(track, { x, y }, to) ?? 1;
     let victim: Racer | null = null;
     for (const racer of racers) {
@@ -274,9 +275,9 @@ export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[
     if (distance > range + shooter.def.length / 2) continue;
     if (best && distance >= best.distance) continue;
     const meet = { x: target.car.x + vx * t, y: target.car.y + vy * t };
-    const heading = Math.atan2(meet.x - car.x, meet.y - car.y);
+    const heading = atan2(meet.x - car.x, meet.y - car.y);
     const turn = heading - car.heading;
-    if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > assist) continue;
+    if (Math.abs(atan2(sin(turn), cos(turn))) > assist) continue;
     if (firstWall(track, car, target.car) !== null || firstWall(track, car, meet) !== null) continue;
     best = { target, heading, distance };
   }
@@ -296,8 +297,8 @@ const enterStill = (racer: Racer, from: Vec2, to: Vec2, radius: number): number 
 
 /** was — где середина машины была в начале отрезка. */
 function enterBox({ car, def }: Racer, was: Vec2, from: Vec2, to: Vec2, radius: number): number | null {
-  const fx = Math.sin(car.heading);
-  const fy = Math.cos(car.heading);
+  const fx = sin(car.heading);
+  const fy = cos(car.heading);
   const local = (x: number, y: number) => [x * fy - y * fx, x * fx + y * fy];
   const [ax, ay] = local(from.x - was.x, from.y - was.y);
   const [bx, by] = local(to.x - car.x, to.y - car.y);

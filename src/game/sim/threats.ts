@@ -1,3 +1,4 @@
+import { cos, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Simulation } from "./sim";
 
@@ -21,8 +22,8 @@ export function threatsTo(sim: Simulation, me: Racer): Threat[] {
     if (rocket.owner === me) continue;
     const dx = me.car.x - rocket.x;
     const dy = me.car.y - rocket.y;
-    const along = dx * Math.sin(rocket.heading) + dy * Math.cos(rocket.heading);
-    const aside = Math.abs(dx * Math.cos(rocket.heading) - dy * Math.sin(rocket.heading));
+    const along = dx * sin(rocket.heading) + dy * cos(rocket.heading);
+    const aside = Math.abs(dx * cos(rocket.heading) - dy * sin(rocket.heading));
     if (along > 0 && along < rocket.left + 5 && aside < 5) {
       out.push({ x: rocket.x, y: rocket.y, flying: true });
     }

@@ -1,5 +1,6 @@
 import { COMBAT, type RearDef, trapHalfWidth } from "../content/weapons";
 import { clamp } from "./car";
+import { atan2, cos, hypot, sin } from "./math";
 import type { Path, Vec2 } from "./spline";
 import { locate, pathOf, type Track, type TrackLocation } from "./track";
 import type { CarState } from "./types";
@@ -97,7 +98,7 @@ export function layTrap(
 
   // Мешать могут только ловушки, которые попадают с новой в один отрезок.
   const reach = 2 * COMBAT.passage.length + 2 * p.halfWidth;
-  let others = traps.filter((t) => Math.hypot(t.x - drop.x, t.y - drop.y) <= reach);
+  let others = traps.filter((t) => hypot(t.x - drop.x, t.y - drop.y) <= reach);
   const find = (): Vec2 | null => {
     for (let d = 0; d <= NUDGE_LIMIT; d += NUDGE) {
       // Сначала к ближнему краю, потом к дальнему.
@@ -127,7 +128,7 @@ export function layTrap(
     owner: drop.owner,
     x,
     y,
-    heading: Math.atan2(p.tx, p.ty),
+    heading: atan2(p.tx, p.ty),
     location: locate(track, x, y),
     halfWidth,
     age: 0,
@@ -139,7 +140,7 @@ export const armed = (trap: Trap): boolean => trap.def.kind === "oil" || trap.ag
 
 /** Машина в зоне мины. */
 export const inBlast = (trap: Trap, radius: number, car: CarState): boolean =>
-  Math.hypot(car.x - trap.x, car.y - trap.y) <= radius;
+  hypot(car.x - trap.x, car.y - trap.y) <= radius;
 
 /** Хотя бы одно колесо в масле. */
 export function wheelsInOil(
@@ -148,10 +149,10 @@ export function wheelsInOil(
   car: CarState,
   body: { width: number; length: number },
 ): boolean {
-  const fx = Math.sin(car.heading);
-  const fy = Math.cos(car.heading);
-  const tx = Math.sin(trap.heading);
-  const ty = Math.cos(trap.heading);
+  const fx = sin(car.heading);
+  const fy = cos(car.heading);
+  const tx = sin(trap.heading);
+  const ty = cos(trap.heading);
   for (const side of [-0.42, 0.42]) {
     for (const end of [-0.31, 0.31]) {
       const dx = car.x + fy * side * body.width + fx * end * body.length - trap.x;

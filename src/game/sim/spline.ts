@@ -1,4 +1,5 @@
 import type { TrackPoint } from "../content/types";
+import { atan2, hypot } from "./math";
 
 export interface Vec2 {
   x: number;
@@ -115,7 +116,7 @@ export class Path {
     for (let i = 0; i < spans; i++) {
       const p = points[i];
       const q = points[(i + 1) % n];
-      h.push(Math.hypot(q.x - p.x, q.y - p.y));
+      h.push(hypot(q.x - p.x, q.y - p.y));
     }
     const xs = points.map((p) => p.x);
     const ys = points.map((p) => p.y);
@@ -140,7 +141,7 @@ export class Path {
         const w = lerp(points[i].width, points[j].width, smooth(t));
         const v = lerp(points[i].verge ?? 0, points[j].verge ?? 0, smooth(t));
         const prev = dense[dense.length - 1];
-        if (prev) s += Math.hypot(x - prev.x, y - prev.y);
+        if (prev) s += hypot(x - prev.x, y - prev.y);
         dense.push({ x, y, w, v, s });
       }
     }
@@ -169,7 +170,7 @@ export class Path {
       let ty = b.y - a.y;
       if (ends && i === 0) ({ x: tx, y: ty } = ends.start);
       if (ends && i === total - 1) ({ x: tx, y: ty } = ends.end);
-      const len = Math.hypot(tx, ty);
+      const len = hypot(tx, ty);
       return { x: p.x, y: p.y, tx: tx / len, ty: ty / len, curvature: 0, halfWidth: p.w / 2, paved: p.w / 2 - p.v };
     });
     // Кривизна по изменению направления на отрезке ±3 м.
@@ -177,7 +178,7 @@ export class Path {
     this.samples.forEach((sample, i) => {
       const a = this.sampleAt(i - R);
       const b = this.sampleAt(i + R);
-      const turn = Math.atan2(a.ty * b.tx - a.tx * b.ty, a.tx * b.tx + a.ty * b.ty);
+      const turn = atan2(a.ty * b.tx - a.tx * b.ty, a.tx * b.tx + a.ty * b.ty);
       sample.curvature = turn / (2 * R * this.step);
     });
   }
@@ -202,7 +203,7 @@ export class Path {
     const b = this.sampleAt(i + 1);
     const tx = lerp(a.tx, b.tx, t);
     const ty = lerp(a.ty, b.ty, t);
-    const len = Math.hypot(tx, ty) || 1;
+    const len = hypot(tx, ty) || 1;
     return {
       x: lerp(a.x, b.x, t),
       y: lerp(a.y, b.y, t),
@@ -226,7 +227,9 @@ export class Path {
     let bestD = Infinity;
     for (let i = 0; i < this.samples.length; i++) {
       const p = this.samples[i];
-      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      const px = p.x - x;
+      const py = p.y - y;
+      const d = px * px + py * py;
       if (d < bestD) {
         bestD = d;
         best = i;

@@ -1,3 +1,4 @@
+import { atan2, cos, hypot, sin } from "./math";
 import RAPIER from "@dimforge/rapier2d-compat";
 import type { CarDef } from "../content/cars";
 import type { GridSlot } from "../content/types";
@@ -126,7 +127,7 @@ export class Racer {
     const path = pathOf(this.track, pathId);
     const p = path.at(s);
     const { x, y } = path.offsetPoint(s, offset);
-    const heading = Math.atan2(p.tx, p.ty);
+    const heading = atan2(p.tx, p.ty);
     this.body.setTranslation({ x, y }, true);
     this.body.setRotation(-heading, true);
     this.body.setLinvel({ x: 0, y: 0 }, true);
@@ -158,8 +159,8 @@ export class Racer {
 
   /** Толчок сбоку, м/с. Плюс — вправо. Для отладки и тестов бокового удара. */
   shove(speed: number): void {
-    const fx = Math.sin(this.car.heading);
-    const fy = Math.cos(this.car.heading);
+    const fx = sin(this.car.heading);
+    const fy = cos(this.car.heading);
     const j = this.def.mass * speed;
     this.body.applyImpulse({ x: fy * j, y: -fx * j }, true);
     this.readBody();
@@ -168,7 +169,7 @@ export class Racer {
   /** Попадание: броня, потеря скорости, пробой. */
   takeHit(damage: number): HitResult {
     const { vx, vy } = this.car;
-    const { result, keep } = this.fighter.hit(damage, Math.hypot(vx, vy));
+    const { result, keep } = this.fighter.hit(damage, hypot(vx, vy));
     if (keep < 1) {
       const j = this.def.mass * (keep - 1);
       this.body.applyImpulse({ x: vx * j, y: vy * j }, true);
@@ -272,14 +273,14 @@ export class Racer {
     const p = path.at(location.s);
     if (Math.abs(location.offset) > p.halfWidth - 1.5) return;
     if (localVelocity(car).forward < 5) return;
-    if (car.vx * p.tx + car.vy * p.ty < 0.8 * Math.hypot(car.vx, car.vy)) return;
+    if (car.vx * p.tx + car.vy * p.ty < 0.8 * hypot(car.vx, car.vy)) return;
     if (!this.rules.allows(location.progress)) return;
     this.safe = { path: location.path, s: location.s };
   }
 
   private updateStuck(cmd: Commands, dt: number): void {
     const { x, y } = this.car;
-    if (Math.hypot(x - this.stuckAt.x, y - this.stuckAt.y) > STUCK_DISTANCE) {
+    if (hypot(x - this.stuckAt.x, y - this.stuckAt.y) > STUCK_DISTANCE) {
       this.stuckAt = { x, y };
       this.stuckTime = 0;
     } else if (!cmd.brake) {
@@ -296,7 +297,7 @@ export class Racer {
     if (this.ghostTime > 0) return;
     const { x, y } = this.car;
     const near = others.some(
-      (o) => o !== this && Math.hypot(o.car.x - x, o.car.y - y) < GHOST_CLEARANCE,
+      (o) => o !== this && hypot(o.car.x - x, o.car.y - y) < GHOST_CLEARANCE,
     );
     if (!near) this.setGhost(false);
   }

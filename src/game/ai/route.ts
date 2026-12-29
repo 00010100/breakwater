@@ -1,4 +1,5 @@
 import type { ChargeStripDef } from "../content/types";
+import { atan2, hypot } from "../sim/math";
 import type { PathSample, Vec2 } from "../sim/spline";
 import { MAIN, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
 
@@ -180,11 +181,11 @@ export class Route {
       const a = points[(i - w + n) % n];
       const p = points[i];
       const b = points[(i + w) % n];
-      const turn = Math.atan2(
+      const turn = atan2(
         (p.y - a.y) * (b.x - p.x) - (p.x - a.x) * (b.y - p.y),
         (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y),
       );
-      const run = (Math.hypot(p.x - a.x, p.y - a.y) + Math.hypot(b.x - p.x, b.y - p.y)) / 2;
+      const run = (hypot(p.x - a.x, p.y - a.y) + hypot(b.x - p.x, b.y - p.y)) / 2;
       return { offset, curvature: turn / run };
     });
   }
