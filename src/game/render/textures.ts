@@ -324,6 +324,22 @@ export function asphaltTile(size = 512): THREE.DataTexture {
   return pic.texture({ repeat: true });
 }
 
+/** Утрамбованный грунт с мелкими камешками, клетка 9 × 9 м. */
+export function dirtTile(size = 512): THREE.DataTexture {
+  const pic = new Picture(size);
+  pic.paint(0, 0, size, size, (u, v) => {
+    const grain = lattice[(Math.floor(u * size) * 31 + Math.floor(v * size) * 57) % lattice.length];
+    let c = 0.93 + (grain - 0.5) * 0.1;
+    c *= mix(0.84, 1.08, fbm(u * 6, v * 6, 5, 6, 111));
+    // Светлые камешки с тенью снизу.
+    const stone = noise(u * 40, v * 40, 40, 113);
+    if (stone > 0.83) c *= 1.12;
+    else if (noise(u * 40, v * 40 - 0.35, 40, 113) > 0.83) c *= 0.82;
+    return grey(c);
+  });
+  return pic.texture({ repeat: true });
+}
+
 /** Рябь: два разных узора в каналах r и g, мелкий в b. */
 export function waterNoise(size = 256): THREE.DataTexture {
   const pic = new Picture(size);

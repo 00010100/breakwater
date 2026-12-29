@@ -8,6 +8,8 @@ const SOUNDS = {
   engine: synth.engine,
   skid: synth.skid,
   launch: synth.launch,
+  shot: synth.shot,
+  coin: synth.coin,
   blast: synth.blast,
   clank: synth.clank,
   breach: synth.breach,
@@ -150,6 +152,7 @@ export class GameAudio {
     for (const e of world) {
       const volume = loudness(Math.hypot(e.x - me.x, e.y - me.y));
       if (e.type === "launch") this.play("launch", 0.8 * volume);
+      if (e.type === "shot") this.play("shot", 0.9 * volume);
       if (e.type === "drop") this.play("drop", 0.8 * volume);
       if (e.type === "blast") this.play("blast", volume, e.cause === "mine" ? 0.85 : 1.15);
     }

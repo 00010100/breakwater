@@ -61,6 +61,11 @@ export class Model {
     this.project = project;
   }
 
+  /** Пустой предмет с тем же рисунком. */
+  fresh(): Model {
+    return new Model(this.plain, this.project);
+  }
+
   get triangles(): number {
     return this.pos.length / 9;
   }

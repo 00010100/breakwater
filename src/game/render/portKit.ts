@@ -19,6 +19,8 @@ export const PORT_COLORS = {
   bollard: 0xe9a917,
 };
 
+/** Высота палубы над ватерлинией. */
+const DECK = 4.4;
 const CONTAINER = { length: 12.2, height: 2.6, width: 2.44 };
 
 export class PortKit {
@@ -231,12 +233,11 @@ export class PortKit {
     return out;
   }
 
-  /** Контейнеровоз. Нос к +x, ватерлиния на y = 0. */
-  ship(length: number, beam: number, hull: Tint, seed: number): Model {
+  /** Корпус судна с надстройкой, палуба пустая. Нос к +x, ватерлиния на y = 0. */
+  private hull(length: number, beam: number, hull: Tint, seed = 0): Model {
     const out = this.model();
-    const random = seeded(seed);
-    const { white, dark, crane } = PORT_COLORS;
-    const deck = 4.4;
+    const { white, crane } = PORT_COLORS;
+    const deck = DECK;
     const X = length / 2;
     const B = beam / 2;
     // Обводы: половина ширины по длине на палубе и у воды.
@@ -292,9 +293,29 @@ export class PortKit {
     out.cylinder(1.06, 1.02, 0.6, 10, crane, [hx - 1.4, deck + 12.4, 0]);
     out.beam([hx + 1.6, deck + 10, 0], [hx + 1.6, deck + 14.6, 0], 0.2, 0.2, white);
     out.beam([hx + 1.6, deck + 13, -1.6], [hx + 1.6, deck + 13, 1.6], 0.14, 0.14, white);
+    if (seed > 0) {
+      // В ремонте: пятна грунтовки на борту, люки и ящики на палубе.
+      const random = seeded(seed);
+      for (let i = 0; i < 9; i++) {
+        const x = X * (random() * 1.1 - 0.7);
+        const l = 3 + random() * 5;
+        for (const s of [-1, 1]) out.box(l, 1 + random(), 0.06, i % 3 ? 0xb4552f : 0x9aa0a3, [x, 2.4 + random(), s * (B + 0.02)]);
+      }
+      for (let i = 0; i < 4; i++) out.box(9, 1.1, beam * 0.62, 0x5d6a70, [-X * 0.42 + i * 11, deck + 0.55, 0], 0.1);
+    }
+    return out;
+  }
 
+  /** Контейнеровоз. Нос к +x, ватерлиния на y = 0. */
+  ship(length: number, beam: number, hull: Tint, seed: number): Model {
+    const random = seeded(seed);
+    const out = this.hull(length, beam, hull);
+    const { dark, crane } = PORT_COLORS;
+    const deck = DECK;
+    const X = length / 2;
+    const B = beam / 2;
     // Контейнеры поперёк палубы стоят рядами вдоль борта.
-    const from = hx + 5.4;
+    const from = -X * 0.78 + 5.4;
     const step = CONTAINER.length + 1.1;
     const cols = Math.floor((X * 0.66 - from) / step);
     const rows = Math.floor((beam - 1.4) / (CONTAINER.width + 0.12));
@@ -316,6 +337,71 @@ export class PortKit {
     // Мачта и лебёдки на баке.
     out.beam([X * 0.8, deck, 0], [X * 0.8, deck + 6, 0], 0.35, 0.35, crane);
     for (const s of [-1, 1]) out.cylinder(0.5, 0.5, 1.4, 8, crane, [X * 0.74, deck + 0.8, s * 1.8], "z");
+    return out;
+  }
+
+  /** Сухой док: стены уступами, дно, ворота на торце и судно на кильблоках. Верх на y = 0. */
+  basin(length: number, width: number, depth: number, ship: { length: number; beam: number; color: number; seed: number } | null): Model {
+    const { concrete, dark, crane, steel } = PORT_COLORS;
+    const out = this.model();
+    const X = length / 2;
+    const Z = width / 2;
+    const D = -depth;
+    const steps = 3;
+    const tread = 1.1;
+    // Стены уступами: у каждого уступа своя подступь и полка.
+    for (let i = 0; i < steps; i++) {
+      const y0 = (D * (i + 1)) / steps;
+      const y1 = (D * i) / steps;
+      const x = X - i * tread * 0.4;
+      const z = Z - i * tread;
+      const wall = i % 2 ? 0x9d9486 : 0xaba191;
+      out.quad([-x, y0, -z], [x, y0, -z], [x, y1, -z], [-x, y1, -z], wall);
+      out.quad([x, y0, z], [-x, y0, z], [-x, y1, z], [x, y1, z], wall);
+      out.quad([-x, y0, z], [-x, y0, -z], [-x, y1, -z], [-x, y1, z], wall);
+      out.quad([x, y0, -z], [x, y0, z], [x, y1, z], [x, y1, -z], wall);
+      if (i + 1 === steps) continue;
+      const nx = x - tread * 0.4;
+      const nz = z - tread;
+      out.quad([-x, y0, -nz], [x, y0, -nz], [x, y0, -z], [-x, y0, -z], concrete);
+      out.quad([-x, y0, z], [x, y0, z], [x, y0, nz], [-x, y0, nz], concrete);
+      out.quad([-x, y0, z], [-nx, y0, z], [-nx, y0, -z], [-x, y0, -z], concrete);
+      out.quad([nx, y0, z], [x, y0, z], [x, y0, -z], [nx, y0, -z], concrete);
+    }
+    const fx = X - (steps - 1) * tread * 0.4;
+    const fz = Z - (steps - 1) * tread;
+    for (let x = -fx; x < fx - 0.1; x += 12) {
+      const to = Math.min(fx, x + 12);
+      out.quad([x, D, fz], [to, D, fz], [to, D, -fz], [x, D, -fz], 0x7f786d);
+    }
+    // Бортик, перила и жёлтая кромка по краю.
+    for (const s of [-1, 1]) {
+      out.box(length + 1.6, 0.28, 0.8, 0xe0a61e, [0, 0.14, s * (Z + 0.4)], 0.04);
+      out.box(0.8, 0.28, width + 0.2, 0xe0a61e, [s * (X + 0.4), 0.14, 0], 0.04);
+      for (let x = -X; x <= X + 0.1; x += length / Math.round(length / 5)) out.box(0.1, 1.1, 0.1, steel, [x, 0.8, s * (Z + 0.4)]);
+      out.box(length, 0.07, 0.07, steel, [0, 1.32, s * (Z + 0.4)]).box(length, 0.05, 0.05, steel, [0, 0.86, s * (Z + 0.4)]);
+      // Трап вниз.
+      out.beam([s * X * 0.8, 0.1, -s * (Z - 0.3)], [s * X * 0.55, D, -s * (fz - 0.5)], 0.9, 0.14, crane);
+    }
+    // Ворота дока с рёбрами.
+    out.box(1.1, depth, width - 1.4, 0x3f6f73, [X - 0.7, D / 2, 0]);
+    for (let z = -Z + 1.6; z < Z - 1; z += 2.4) out.box(0.4, depth - 0.4, 0.3, 0x2f5559, [X - 1.4, D / 2, z]);
+    if (!ship) {
+      for (let x = -X * 0.7; x < X * 0.7; x += 4) out.box(1.2, 0.9, 1.6, 0x6b5a44, [x, D + 0.45, 0], 0.05);
+      return out;
+    }
+    const keel = 1.4;
+    for (let x = -ship.length * 0.42; x < ship.length * 0.36; x += 4.6) {
+      out.box(1.3, keel, 2, 0x6b5a44, [x, D + keel / 2, 0], 0.05);
+      for (const s of [-1, 1]) out.beam([x, D + 0.2, s * (fz - 0.4)], [x, D + 4.4, s * (ship.beam / 2 - 0.3)], 0.3, 0.3, 0x8a7350);
+    }
+    // Корпус стоит на блоках: ватерлиния выше дна на осадку.
+    out.merge(this.hull(ship.length, ship.beam, ship.color, ship.seed), new THREE.Matrix4().makeTranslation(-2, D + keel + 1.5, 0));
+    for (const s of [-1, 1]) {
+      // Леса вдоль борта.
+      for (let x = -ship.length * 0.3; x < ship.length * 0.3; x += 3.2) out.beam([x, D, s * (ship.beam / 2 + 1)], [x, D + 7.6, s * (ship.beam / 2 + 1)], 0.12, 0.12, dark);
+      for (const y of [2.6, 5, 7.4]) out.box(ship.length * 0.6, 0.1, 0.9, 0xb08a55, [0, D + y, s * (ship.beam / 2 + 1)]);
+    }
     return out;
   }
 

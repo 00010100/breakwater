@@ -1,7 +1,10 @@
 import * as THREE from "three";
-import type { TrapId } from "../content/weapons";
-import { buildCar, type CarModels, repaint, WHEEL } from "./carModel";
-import { buildLivery } from "./livery";
+import type { CarId } from "../content/cars";
+import type { FrontId, ModuleId, TrapId } from "../content/weapons";
+import { buildCar, type CarModels, repaint } from "./carModel";
+import type { CarLook } from "./carFleet";
+import { shapeOf } from "./carShapes";
+import { buildLivery, vertexPaint } from "./livery";
 import type { PortMaterials } from "./materials";
 import { PORT_COLORS, PortKit } from "./portKit";
 import { Model, type Tint, type V3 } from "./shapes";
@@ -27,6 +30,18 @@ const SHOTS: Record<GarageShot, Shot> = {
   rear: { yaw: 0.66, look: [0, 1.3, 0], half: [2.75, 1.84], pitch: 0.22 },
 };
 
+/** Одно шасси в гараже: собирается, когда игрок впервые на него посмотрел. */
+interface Rig {
+  models: CarModels;
+  group: THREE.Group;
+  body: THREE.Mesh;
+  fronts: Record<FrontId, THREE.Mesh>;
+  traps: Record<TrapId, THREE.Mesh>;
+  material: THREE.MeshStandardMaterial;
+  /** Заводская раскраска: командная рисуется под выбранный цвет и меняется. */
+  factory: THREE.Texture;
+}
+
 const FOV = 36;
 const EASE = 4.2;
 const WALL_Z = -6.4;
@@ -47,9 +62,7 @@ export class GarageView {
   /** Карту теней нужно пересчитать: машина повернулась или сменила модуль. */
   shadowsDirty = true;
   private readonly car = new THREE.Group();
-  private readonly models: CarModels;
-  private readonly body: THREE.Mesh;
-  private readonly traps: Record<TrapId, THREE.Mesh>;
+  private readonly rigs = new Map<CarId, Rig>();
   private readonly time: { value: number };
   private shot: GarageShot = "home";
   private yaw = SHOTS.home.yaw;
@@ -59,8 +72,9 @@ export class GarageView {
   /** Насколько игрок довернул машину пальцем. */
   private dragged = 0;
   private spin = 0;
-  private color = -1;
-  private trap: TrapId = "oil";
+  private dressed: CarLook = { car: "", design: "factory", color: 0, front: "rocket", trap: "oil" };
+  /** Модуль, который сейчас опускается на место. */
+  private fresh: ModuleId | null = null;
   /** Секунды с установки модуля. */
   private fitted = 1;
   private size = { w: 1, h: 1, right: 0, bottom: 0 };
@@ -92,44 +106,81 @@ export class GarageView {
     this.buildSunbeams();
     this.buildRoofFrame();
 
-    const livery = buildLivery(1024);
-    this.models = buildCar(livery, "garage");
-    const paint = new THREE.MeshStandardMaterial({ map: livery.texture, vertexColors: true, roughness: 0.46, metalness: 0.12 });
-    const add = (g: THREE.BufferGeometry, parent: THREE.Object3D = this.car): THREE.Mesh => {
-      const mesh = new THREE.Mesh(g, paint);
+    scene.add(this.car);
+  }
+
+  private rig(id: CarId): Rig {
+    const known = this.rigs.get(id);
+    if (known) return known;
+    const livery = buildLivery(1024, false, { car: id, design: "factory", color: 0xffffff });
+    const models = buildCar(livery, "garage", id);
+    const material = new THREE.MeshStandardMaterial({ map: livery.texture, vertexColors: true, roughness: 0.46, metalness: 0.12 });
+    const group = new THREE.Group();
+    const add = (g: THREE.BufferGeometry): THREE.Mesh => {
+      const mesh = new THREE.Mesh(g, material);
       mesh.castShadow = mesh.receiveShadow = true;
-      parent.add(mesh);
+      group.add(mesh);
       return mesh;
     };
-    const { body, traps, wheel } = this.models;
-    this.body = add(body.build());
-    this.traps = { oil: add(traps.oil.build()), mine: add(traps.mine.build()) };
-    const tyre = wheel.build();
+    const { fronts, traps } = models;
+    const { wheel } = shapeOf(id);
+    const tyre = models.wheel.build();
     for (const z of [-1, 1]) {
       for (const x of [-1, 1]) {
         const mesh = add(tyre);
-        mesh.position.set(x * WHEEL.x, WHEEL.radius, z * WHEEL.z);
+        mesh.position.set(x * wheel.x, wheel.radius, z * wheel.z);
         // Передние чуть вывернуты: видно диск и резину.
         mesh.rotation.y = (x < 0 ? Math.PI : 0) + (z < 0 ? -0.3 : 0);
       }
     }
-    scene.add(this.car);
-    this.setCar(0xffffff, "oil");
+    const rig: Rig = {
+      models,
+      group,
+      material,
+      factory: livery.texture,
+      body: add(models.body.build()),
+      fronts: { rocket: add(fronts.rocket.build()), shotgun: add(fronts.shotgun.build()) },
+      traps: { oil: add(traps.oil.build()), mine: add(traps.mine.build()) },
+    };
+    this.car.add(group);
+    this.rigs.set(id, rig);
+    return rig;
   }
 
-  /** Цвет и задний модуль машины. */
-  setCar(color: number, trap: TrapId): void {
-    if (color !== this.color) {
-      this.color = color;
-      const attr = this.body.geometry.attributes.color as THREE.BufferAttribute;
-      attr.copyArray(repaint(this.models.body, color));
-      attr.needsUpdate = true;
+  /** Показать машину: шасси, цвет, рисунок и оба модуля. */
+  setCar(look: CarLook): void {
+    const was = this.dressed;
+    const same = (Object.keys(look) as (keyof CarLook)[]).every((k) => look[k] === was[k]);
+    if (same) return;
+    const rig = this.rig(look.car);
+    for (const r of this.rigs.values()) r.group.visible = r === rig;
+    const { color } = rig.body.geometry.attributes;
+    (color as THREE.BufferAttribute).copyArray(repaint(rig.models.body, vertexPaint(look)));
+    color.needsUpdate = true;
+
+    const { material, factory } = rig;
+    if (material.map !== factory) material.map?.dispose();
+    material.map = look.design === "factory" ? factory : buildLivery(1024, false, look).texture;
+
+    if (was.car === look.car) {
+      if (was.front !== look.front) this.drop(look.front);
+      if (was.trap !== look.trap) this.drop(look.trap);
     }
-    if (trap !== this.trap) this.fitted = 0;
-    this.trap = trap;
-    this.traps.oil.visible = trap === "oil";
-    this.traps.mine.visible = trap === "mine";
+    for (const id of ["rocket", "shotgun"] as const) rig.fronts[id].visible = id === look.front;
+    for (const id of ["oil", "mine"] as const) rig.traps[id].visible = id === look.trap;
+    this.dressed = { ...look };
     this.shadowsDirty = true;
+  }
+
+  /** Модуль сменился: пусть встанет на место на глазах. */
+  private drop(id: ModuleId): void {
+    this.settle();
+    this.fresh = id;
+    this.fitted = 0;
+  }
+
+  private settle(): void {
+    for (const { fronts, traps } of this.rigs.values()) for (const m of [...Object.values(fronts), ...Object.values(traps)]) m.position.y = 0;
   }
 
   show(shot: GarageShot): void {
@@ -181,11 +232,12 @@ export class GarageView {
     }
     this.car.rotation.y = this.yaw + this.dragged;
 
-    // Модуль опускается на раму и чуть пружинит.
-    if (this.fitted < 1) {
+    // Модуль опускается на место и чуть пружинит.
+    if (this.fresh && this.fitted < 1) {
       this.fitted = Math.min(1, this.fitted + frameSeconds * 2.6);
       const t = this.fitted;
-      const mesh = this.traps[this.trap];
+      const { fronts, traps } = this.rig(this.dressed.car);
+      const mesh = { ...fronts, ...traps }[this.fresh];
       mesh.position.y = (1 - t) ** 2 * 0.9 + Math.sin(t * Math.PI * 2.5) * 0.05 * (1 - t);
       this.shadowsDirty = true;
     }

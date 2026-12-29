@@ -174,3 +174,27 @@ export const count = () => finish(notes([[440, 0]], 0.22, 14), 0.5);
 export const go = () => finish(notes([[880, 0], [1320, 0]], 0.6, 6), 0.6);
 export const fanfare = () =>
   finish(notes([[523, 0], [659, 0.13], [784, 0.26], [1046, 0.4]], 1.4, 3.5), 0.7);
+
+/** Дробовик: резкий хлопок, низкий толчок и лязг затвора. */
+export function shot(): Float32Array {
+  const crack = noise(61, () => 500, (t) => 700 + 7500 * Math.exp(-t * 38));
+  const boom = tone((t) => 46 + 120 * Math.exp(-t * 26));
+  const bolt = noise(67, () => 1800, () => 5200);
+  return finish(
+    render(0.42, (t) => {
+      const rack = [0.2, 0.29].reduce((v, at) => v + (t > at ? Math.exp(-(t - at) * 90) : 0), 0);
+      return 3.2 * crack(t) * Math.exp(-t * 17) + 0.9 * boom(t) * Math.exp(-t * 15) + 0.8 * bolt(t) * rack;
+    }),
+    0.95,
+  );
+}
+
+/** Покупка в гараже: две звонкие ноты. */
+export function coin(): Float32Array {
+  const low = tone(() => 988);
+  const high = tone(() => 1319);
+  return finish(
+    render(0.4, (t) => low(t) * Math.exp(-t * 26) + (t > 0.07 ? high(t) * Math.exp(-(t - 0.07) * 11) : 0)),
+    0.55,
+  );
+}

@@ -1,7 +1,7 @@
 import type { Simulation } from "../sim/sim";
 import type { SimEvent } from "../sim/types";
 import type { CarPose } from "./carFleet";
-import { WHEEL } from "./carModel";
+import { shapeOf } from "./carShapes";
 import { type Particles, type SkidMarks, SPRITE } from "./particles";
 
 /** Боковая скорость, с которой шины начинают дымить и чертить, м/с. */
@@ -55,6 +55,8 @@ export class DriveEffects {
     skids.tick(dt);
     if (dt <= 0) return;
     poses.forEach((c, i) => {
+      const { car, location, dirt, def } = sim.racers[i];
+      const { wheel: tyre } = shapeOf(def.id);
       const s = Math.sin(c.heading);
       const k = Math.cos(c.heading);
       const forward = c.vx * s + c.vy * k;
@@ -66,26 +68,29 @@ export class DriveEffects {
       const force = c.ghost ? 0 : Math.max(slide, locked);
       const wheel = (across: number, along: number) => ({ x: c.x + k * across + s * along, y: c.y - s * across + k * along });
       for (const q of [-1, 1]) {
-        const at = wheel(q * WHEEL.x, -WHEEL.z);
-        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, force);
+        const at = wheel(q * tyre.x, -tyre.z);
+        // На грунте чёрных следов нет, там пыль.
+        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, dirt > 0.4 ? 0 : force);
       }
 
       // Дым копится по времени: при любой частоте кадров его одинаково.
-      const rate = force > 0.05 ? 16 + force * 26 : this.dust && forward > 9 && !c.ghost ? 9 : 0;
+      const dusty = dirt > 0.15 && forward > 5 && !c.ghost ? dirt : 0;
+      const rate = dusty > 0 ? 14 + dusty * 22 : force > 0.05 ? 16 + force * 26 : this.dust && forward > 9 && !c.ghost ? 9 : 0;
       let due = (this.smoke[i] ?? 0) + rate * dt;
       while (due >= 1) {
         due -= 1;
-        const at = wheel(p.random() < 0.5 ? -WHEEL.x : WHEEL.x, -WHEEL.z - 0.35);
+        const at = wheel(p.random() < 0.5 ? -tyre.x : tyre.x, -tyre.z - 0.35);
         const drift = { vx: c.vx * 0.22 + (p.random() - 0.5) * 1.4, vy: c.vy * 0.22 + (p.random() - 0.5) * 1.4 };
-        if (force > 0.05) p.spawn({ ...at, h: 0.25, ...drift, vh: 0.7, life: 0.7 + p.random() * 0.5, from: 0.7, to: 2.3 + force, sprite: SPRITE.smoke, color: 0xe6e0d8, fade: 0xc7c0b6, alpha: 0.24 + force * 0.26, drag: 2.4, rise: 0.15 });
+        if (dusty > 0) p.spawn({ ...at, h: 0.3, ...drift, vh: 1, life: 0.8 + p.random() * 0.7, from: 0.8, to: 3 + dusty * 1.4, sprite: SPRITE.smoke, color: 0xe2bf86, fade: 0xd9c4a0, alpha: 0.26 + dusty * 0.3, drag: 1.8, rise: 0.12 });
+        else if (force > 0.05) p.spawn({ ...at, h: 0.25, ...drift, vh: 0.7, life: 0.7 + p.random() * 0.5, from: 0.7, to: 2.3 + force, sprite: SPRITE.smoke, color: 0xe6e0d8, fade: 0xc7c0b6, alpha: 0.24 + force * 0.26, drag: 2.4, rise: 0.15 });
         else p.spawn({ ...at, h: 0.2, ...drift, vh: 0.4, life: 0.45 + p.random() * 0.25, from: 0.45, to: 1.4, sprite: SPRITE.smoke, color: 0xcfc4b4, alpha: 0.2, drag: 2, rise: 0.2 });
       }
       this.smoke[i] = due;
 
       // Борт с той стороны, куда машина сдвинута от середины дороги.
-      const { car, location } = sim.racers[i];
       if (car.touchingWall && forward > 5 && p.random() < dt * 40) {
-        const at = wheel(location.offset > 0 ? 0.98 : -0.98, (p.random() - 0.5) * 3);
+        const edge = def.width / 2 + 0.03;
+        const at = wheel(location.offset > 0 ? edge : -edge, (p.random() - 0.5) * 3);
         this.sparks(at.x, at.y, 0.6, 2, 5);
       }
     });

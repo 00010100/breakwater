@@ -4,6 +4,7 @@ import type { CameraMode } from "./camera";
 import { GarageView } from "./garageView";
 import { PortMaterials } from "./materials";
 import { RaceView } from "./raceView";
+import type { World } from "./world";
 
 /** Предел плотности пикселей для полной и простой графики. */
 const PIXEL_RATIO = { full: 1.5, simple: 1 };
@@ -12,7 +13,7 @@ const PIXEL_RATIO = { full: 1.5, simple: 1 };
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly garage: GarageView;
-  private readonly materials: PortMaterials;
+  readonly materials: PortMaterials;
   private built: RaceView | null = null;
   private simple = false;
   /** Сколько пикселей справа и снизу занимают панели меню. */
@@ -41,17 +42,13 @@ export class GameRenderer {
     this.resize();
   }
 
-  /** Собрать сцену заезда. Делается один раз, пока игрок смотрит на меню. */
-  buildRace(match: Match, mode: CameraMode): RaceView {
-    this.built = new RaceView(match, this.materials, mode);
+  /** Поставить трассу. Первая собирает и сцену заезда, дальше меняется только окружение. */
+  loadRace(match: Match, world: World, mode: CameraMode): RaceView {
+    this.built ??= new RaceView(match.sim.racers.length, this.materials, mode);
     this.built.setSimple(this.simple);
+    this.built.load(match, world);
     this.resize();
     this.renderer.compile(this.built.scene, this.built.camera);
-    return this.built;
-  }
-
-  get race(): RaceView {
-    if (!this.built) throw new Error("сцена заезда ещё не собрана");
     return this.built;
   }
 

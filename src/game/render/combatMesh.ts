@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SHERSHEN } from "../content/cars";
 import { TRAPS } from "../content/weapons";
 import type { Racer } from "../sim/racer";
 import type { Simulation } from "../sim/sim";
@@ -46,12 +47,14 @@ export class CombatMesh {
   private readonly marker: Batch;
   private readonly batches: readonly Batch[];
   private readonly particles: Particles;
+  /** Под какую машину сделаны уголки: для остальных они растягиваются. */
+  private readonly markerFor = SHERSHEN;
   private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number }[] = [];
   private clock = 0;
   /** Где за каждой ракетой лёг последний клуб дыма. */
   private readonly trails = new Map<object, { x: number; y: number }>();
 
-  constructor(car: { width: number; length: number }, particles: Particles) {
+  constructor(particles: Particles) {
     this.particles = particles;
     const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
     const plain = new THREE.MeshBasicMaterial();
@@ -96,7 +99,7 @@ export class CombatMesh {
     this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 24);
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
-    this.marker = new Batch(brackets(car.width + 1.6, car.length + 1.6), plain, 1);
+    this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 1);
     this.wedges.mesh.renderOrder = 8;
     this.oil.mesh.renderOrder = 3;
     this.rings.mesh.renderOrder = 5;
@@ -113,6 +116,7 @@ export class CombatMesh {
   onEvents(events: readonly WorldEvent[]): void {
     for (const e of events) {
       if (e.type === "launch") this.launch(e.x, e.y);
+      if (e.type === "shot") this.shot(e);
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
@@ -125,6 +129,32 @@ export class CombatMesh {
       const a = p.random() * Math.PI * 2;
       const v = 1.5 + p.random() * 3;
       p.spawn({ x, y, h: ROCKET_HEIGHT, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.6, life: 0.6 + p.random() * 0.4, from: 0.6, to: 1.9, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.55, drag: 3 });
+    }
+  }
+
+  /** Дробь: вспышка у стволов, светлые росчерки до целей и искры там, куда прилетело. */
+  private shot({ x, y, heading, ends }: Extract<WorldEvent, { type: "shot" }>): void {
+    const { particles: p } = this;
+    const muzzle = { x: x + Math.sin(heading) * 1.1, y: y + Math.cos(heading) * 1.1 };
+    p.spawn({ ...muzzle, h: ROCKET_HEIGHT, life: 0.1, from: 3.4, to: 1.4, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+    p.spawn({ ...muzzle, h: 0.1, life: 0.12, from: 7, to: 4, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.6, glow: 1, flat: true, rise: 0 });
+    for (const end of ends) {
+      const run = Math.hypot(end.x - muzzle.x, end.y - muzzle.y);
+      const ux = (end.x - muzzle.x) / (run || 1);
+      const uy = (end.y - muzzle.y) / (run || 1);
+      for (let d = 0.6; d < run; d += 0.55) {
+        const h = ROCKET_HEIGHT + (0.8 - ROCKET_HEIGHT) * (d / run);
+        p.spawn({ x: muzzle.x + ux * d, y: muzzle.y + uy * d, h, vx: ux * 9, vy: uy * 9, life: 0.08 + (d / run) * 0.12, from: 0.5, to: 0.16, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+      }
+      if (end.hit) {
+        this.sparks(end.x, end.y, 0.9, 7, 8);
+        p.spawn({ x: end.x, y: end.y, h: 1, life: 0.12, from: 2.2, to: 0.8, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+      } else p.spawn({ x: end.x, y: end.y, h: 0.2, vh: 0.8, life: 0.5, from: 0.5, to: 1.6, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.4 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = heading + (p.random() - 0.5) * 0.9;
+      const v = 4 + p.random() * 5;
+      p.spawn({ ...muzzle, h: ROCKET_HEIGHT, vx: Math.sin(a) * v, vy: Math.cos(a) * v, vh: 0.5, life: 0.5 + p.random() * 0.4, from: 0.7, to: 2.2, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.5, drag: 3.5 });
     }
   }
 
@@ -216,7 +246,8 @@ export class CombatMesh {
       // Появляется быстро, перед исчезновением сжимается.
       const k = Math.min(1, 0.3 + t.age * 5, left * 2);
       if (t.def.kind === "oil") {
-        this.oil.add(t.x, t.y, 0.066, t.heading, k, 1, k, 0xffffff);
+        const { width, length } = TRAPS.oil;
+        this.oil.add(t.x, t.y, 0.066, t.heading, (k * t.def.width) / width, 1, (k * t.def.length) / length, 0xffffff);
         continue;
       }
       const mine = t.owner === player.id;
@@ -281,10 +312,13 @@ export class CombatMesh {
     cars: readonly { x: number; y: number; heading: number }[],
   ): void {
     if (!player.aim) return;
-    const { x, y, heading } = cars[sim.racers.indexOf(player.aim.target)];
+    const { target } = player.aim;
+    const { x, y, heading } = cars[sim.racers.indexOf(target)];
     const ready = player.fighter.denial("front") === null;
     const k = ready ? 1 + 0.05 * Math.sin(this.clock * 12) : 1;
-    this.marker.add(x, y, 0.1, heading, k, 1, k, ready ? COLORS.target : COLORS.targetIdle);
+    const w = (target.def.width + 1.6) / (this.markerFor.width + 1.6);
+    const l = (target.def.length + 1.6) / (this.markerFor.length + 1.6);
+    this.marker.add(x, y, 0.1, heading, k * w, 1, k * l, ready ? COLORS.target : COLORS.targetIdle);
   }
 
   private drawThreats(
