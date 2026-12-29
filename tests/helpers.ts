@@ -1,12 +1,50 @@
 import { Driver, type DriverOptions } from "../src/game/ai/driver";
 import { SHERSHEN } from "../src/game/content/cars";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
+import { Match } from "../src/game/match";
+import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
 import { type Commands, createCommands } from "../src/game/sim/types";
 
 export const track = buildTrack(TERMINAL_07);
-export const newSim = () => new Simulation(track, SHERSHEN);
+
+/** Одна машина на пустой трассе, без отсчёта и финиша: для проверок вождения. */
+export class Solo {
+  readonly sim = new Simulation(track, [
+    { id: "solo", def: SHERSHEN, grid: { at: -14, offset: 0 } },
+  ]);
+  readonly racer: Racer = this.sim.racers[0];
+
+  get car() {
+    return this.racer.car;
+  }
+  get location() {
+    return this.racer.location;
+  }
+  get race() {
+    return this.racer.race;
+  }
+  get events() {
+    return this.racer.events;
+  }
+  get wrongWay() {
+    return this.racer.wrongWay;
+  }
+  get tick() {
+    return this.sim.tick;
+  }
+  get time() {
+    return this.sim.time;
+  }
+  shove(speed: number): void {
+    this.racer.shove(speed);
+  }
+  step(cmd: Commands): void {
+    this.sim.step([cmd]);
+  }
+}
+export const newSim = () => new Solo();
 
 /**
  * Водитель с кнопками: руль только «влево / прямо / вправо», команды
@@ -25,8 +63,8 @@ export function driveLaps(
   laps: number,
   options: Partial<DriverOptions> = {},
   filter: (cmd: Commands) => Commands = (c) => c,
-  onStep?: (sim: Simulation) => void,
-): Simulation {
+  onStep?: (sim: Solo) => void,
+): Solo {
   const sim = newSim();
   const driver = new Driver(track, SHERSHEN, options);
   const cmd = createCommands();
@@ -36,4 +74,34 @@ export function driveLaps(
     onStep?.(sim);
   }
   return sim;
+}
+
+/** Гонка с тремя ботами, где за игрока едет автопилот первого этапа. */
+export class AutoRace {
+  readonly match: Match;
+  private driver = new Driver(track, SHERSHEN);
+  private readonly cmd = createCommands();
+
+  constructor(seed: number) {
+    this.match = new Match(track, seed);
+  }
+  get racers() {
+    return this.match.sim.racers;
+  }
+  get finished(): boolean {
+    return this.racers.every((r) => r.race.finish !== null);
+  }
+  step(): void {
+    const { player } = this.match;
+    this.driver.drive(player.car, player.location, this.cmd);
+    this.match.step(this.cmd);
+  }
+  /** Ехать, пока не выполнится условие, но не дольше limit секунд. */
+  run(until: () => boolean, limit = 180, onStep?: () => void): this {
+    while (!until() && this.match.sim.time < limit) {
+      this.step();
+      onStep?.();
+    }
+    return this;
+  }
 }

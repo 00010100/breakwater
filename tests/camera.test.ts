@@ -25,7 +25,7 @@ describe.each(modes)("камера %s", (mode) => {
       let worst = { edge: 0, at: 0 };
       let started = false;
       driveLaps(2, { route }, undefined, (sim) => {
-        const subject = cameraSubject(sim);
+        const subject = cameraSubject(track, sim);
         if (!started) rig.snap(subject);
         started = true;
         rig.update(subject, 1 / 60);

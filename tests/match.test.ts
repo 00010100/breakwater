@@ -1,0 +1,154 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { SHERSHEN } from "../src/game/content/cars";
+import { COUNTDOWN_SECONDS, Match } from "../src/game/match";
+import { FixedStepLoop } from "../src/game/sim/loop";
+import { loadPhysics, Simulation } from "../src/game/sim/sim";
+import { createCommands } from "../src/game/sim/types";
+import { AutoRace, track } from "./helpers";
+
+beforeAll(loadPhysics);
+
+const gas = createCommands();
+/** Всё, что видно снаружи: машины, круги, места, время. */
+const snapshot = ({ sim }: Match) => ({
+  tick: sim.tick,
+  order: sim.order.map((r) => r.id),
+  racers: sim.racers.map((r) => ({
+    id: r.id,
+    car: { ...r.car },
+    race: structuredClone(r.race),
+    distance: r.distance,
+    ghost: r.ghost,
+  })),
+});
+
+describe("старт", () => {
+  it("на отсчёте машины стоят, после него трогаются все", () => {
+    const match = new Match(track, 1);
+    const before = snapshot(match).racers.map((r) => r.car);
+    for (let i = 0; i < COUNTDOWN_SECONDS * 60; i++) match.step({ ...gas, steer: 1 });
+    expect(match.sim.countdown).toBe(0);
+    expect(match.sim.racers.map((r) => r.car)).toEqual(before);
+    expect(match.player.race.time).toBe(0);
+    for (let i = 0; i < 90; i++) match.step(gas);
+    for (const r of match.sim.racers) expect(r.car.vx).toBeGreaterThan(5);
+  });
+
+  it("игрок стартует последним, соперники каждый раз в разном порядке", () => {
+    const orders = new Set<string>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const { sim, player } = new Match(track, seed);
+      expect(sim.placeOf(player)).toBe(4);
+      orders.add(sim.order.map((r) => r.id).join());
+    }
+    expect(orders.size).toBeGreaterThan(2);
+  });
+});
+
+describe("финиш", () => {
+  it("место игрока фиксируется сразу и больше не меняется, машина едет дальше", () => {
+    const race = new AutoRace(4);
+    const { match } = race;
+    race.run(() => match.player.race.finish !== null);
+    const { finish } = match.player.race;
+    const place = match.sim.placeOf(match.player);
+    expect(match.player.events.some((e) => e.type === "finish")).toBe(true);
+    for (let i = 0; i < 60 * 20; i++) {
+      race.step();
+      expect(match.sim.placeOf(match.player)).toBe(place);
+    }
+    expect(match.player.race.finish).toBe(finish);
+    expect(match.player.race.laps).toHaveLength(3);
+    expect(Math.hypot(match.player.car.vx, match.player.car.vy)).toBeGreaterThan(8);
+  });
+});
+
+describe("реванш", () => {
+  it("посреди гонки даёт чистый старт: заезд совпадает с новым до последнего знака", () => {
+    const old = new AutoRace(3).run(() => false, 50);
+    old.match.restart(9);
+    const fresh = new Match(track, 9);
+    expect(snapshot(old.match)).toEqual(snapshot(fresh));
+    for (let i = 0; i < 60 * 40; i++) {
+      const cmd = { steer: Math.sin(i / 40), brake: i % 90 < 10, reset: i === 1500 };
+      old.match.step(cmd);
+      fresh.step(cmd);
+    }
+    expect(snapshot(old.match)).toEqual(snapshot(fresh));
+  });
+
+  it("после финиша обнуляет круги, места и отсчёт, трасса остаётся та же", () => {
+    const race = new AutoRace(2);
+    race.run(() => race.finished);
+    const { match } = race;
+    const { track: before } = match.sim;
+    match.restart();
+    expect(match.sim.track).toBe(before);
+    expect(match.sim.countdown).toBeCloseTo(COUNTDOWN_SECONDS, 6);
+    expect(match.sim.placeOf(match.player)).toBe(4);
+    for (const { race: r, car, ghost } of match.sim.racers) {
+      expect(r).toMatchObject({ lap: 0, laps: [], splits: [], finish: null, best: null, time: 0 });
+      expect([car.vx, car.vy, ghost]).toEqual([0, 0, false]);
+    }
+  });
+});
+
+describe("фиксированный шаг", () => {
+  it("вся гонка одинакова при 30, 60 и 120 кадрах в секунду", () => {
+    const run = (fps: number) => {
+      const race = new AutoRace(5);
+      const loop = new FixedStepLoop(() => {
+        if (race.match.sim.tick < 60 * 100) race.step();
+      });
+      for (let i = 0; i < fps * 101; i++) loop.advance(1 / fps);
+      return snapshot(race.match);
+    };
+    const base = run(60);
+    expect(base.tick).toBe(6000);
+    expect(base.racers[0].race.finish).not.toBeNull();
+    expect(run(30)).toEqual(base);
+    expect(run(120)).toEqual(base);
+  });
+});
+
+describe("столкновения машин", () => {
+  const pair = (gap: number, offset = 0) =>
+    new Simulation(track, [
+      { id: "front", def: SHERSHEN, grid: { at: 40 + gap, offset } },
+      { id: "back", def: SHERSHEN, grid: { at: 40, offset: 0 } },
+    ]);
+  const stop = { steer: 0, brake: true, reset: false };
+  const between = ({ racers: [a, b] }: Simulation) =>
+    Math.hypot(a.car.x - b.car.x, a.car.y - b.car.y);
+
+  it("удар сзади толкает переднюю машину, кузова не проходят друг через друга", () => {
+    const sim = pair(20);
+    let bumps = 0;
+    let closest = Infinity;
+    for (let i = 0; i < 240; i++) {
+      sim.step([stop, gas]);
+      closest = Math.min(closest, between(sim));
+      bumps += sim.racers[0].events.filter((e) => e.type === "bump").length;
+    }
+    expect(bumps).toBeGreaterThan(0);
+    expect(closest).toBeGreaterThan(SHERSHEN.length - 0.3);
+    expect(sim.racers[0].location.s).toBeGreaterThan(61);
+    // Касание соперника не считается касанием стены.
+    expect(sim.racers.map((r) => r.race.touches)).toEqual([0, 0]);
+  });
+
+  it("после возврата машина прозрачна, пока рядом кто-то есть, потом снова твёрдая", () => {
+    const sim = pair(8);
+    sim.step([{ ...stop, reset: true }, stop]);
+    const [front] = sim.racers;
+    expect(front.ghost).toBe(true);
+    let through = false;
+    for (let i = 0; i < 90; i++) {
+      sim.step([stop, gas]);
+      through ||= between(sim) < 1.5;
+    }
+    expect(through).toBe(true);
+    for (let i = 0; i < 60; i++) sim.step([stop, gas]);
+    expect(front.ghost).toBe(false);
+  });
+});

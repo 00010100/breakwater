@@ -3,18 +3,18 @@ import { Driver } from "../src/game/ai/driver";
 import { SHERSHEN } from "../src/game/content/cars";
 import { clamp, localVelocity } from "../src/game/sim/car";
 import { FixedStepLoop } from "../src/game/sim/loop";
-import { loadPhysics, type Simulation } from "../src/game/sim/sim";
+import { loadPhysics } from "../src/game/sim/sim";
 import { MAIN, pathOf } from "../src/game/sim/track";
 import { createCommands } from "../src/game/sim/types";
-import { driveLaps, newSim, throughButtons, track } from "./helpers";
+import { driveLaps, newSim, type Solo, throughButtons, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
 const cmd = (steer = 0, brake = false) => ({ steer, brake, reset: false });
 const routes = [MAIN, ...track.branches.map((b) => b.id)];
-const returns = (sim: Simulation) => sim.race.laps.reduce((n, l) => n + l.returns, 0);
-const touches = (sim: Simulation) => sim.race.laps.reduce((n, l) => n + l.touches, 0);
-const kmh = (sim: Simulation) => localVelocity(sim.car).forward * 3.6;
+const returns = (sim: Solo) => sim.race.laps.reduce((n, l) => n + l.returns, 0);
+const touches = (sim: Solo) => sim.race.laps.reduce((n, l) => n + l.touches, 0);
+const kmh = (sim: Solo) => localVelocity(sim.car).forward * 3.6;
 
 describe("машина", () => {
   it("разгоняется до 80 км/ч примерно за 3,2 с и не быстрее 112 км/ч", () => {
