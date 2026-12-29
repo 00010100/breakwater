@@ -2,6 +2,7 @@ import { Bot } from "./ai/bot";
 import { seeded } from "./ai/random";
 import { buildRoutes, type Route } from "./ai/route";
 import { SHERSHEN } from "./content/cars";
+import { assignPaints, type PaintId } from "./content/paints";
 import { AUTOPILOT, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
 import { type Loadout, ROCKET, type TrapId, TRAPS } from "./content/weapons";
 import type { Racer, RacerEntry } from "./sim/racer";
@@ -21,7 +22,7 @@ const withTrap = (trap: TrapId): Loadout => ({ front: ROCKET, rear: TRAPS[trap] 
 export class Match {
   readonly sim: Simulation;
   /** Команды по номерам машин. Игрок всегда первый. */
-  readonly teams: readonly TeamDef[] = [PLAYER, ...RIVALS];
+  teams: readonly TeamDef[] = [PLAYER, ...RIVALS];
   /** Маршруты трассы с гоночными линиями: по ним едут боты и накатан асфальт. */
   readonly routes: readonly Route[];
   private readonly commands: Commands[] = this.teams.map(createCommands);
@@ -54,6 +55,11 @@ export class Match {
     if (this.sim.countdown === 0) return false;
     this.player.fighter.loadout = withTrap(trap);
     return true;
+  }
+
+  /** Цвет игрока. Соперник с таким же цветом перекрашивается. */
+  choosePaint(paint: PaintId): void {
+    this.teams = assignPaints([PLAYER, ...RIVALS], paint);
   }
 
   /** Расставить машины и посадить новых водителей. Игрок стартует последним. */

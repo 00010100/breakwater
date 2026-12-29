@@ -1,3 +1,4 @@
+import { PAINTS, type PaintId, paintOf } from "../game/content/paints";
 import type { TrapId } from "../game/content/weapons";
 import type { CameraMode } from "../game/render/camera";
 import type { SteeringMode } from "./platform/input";
@@ -9,7 +10,15 @@ export interface Settings {
   /** Что стоит сзади. */
   trap: TrapId;
   sound: boolean;
+  /** Цвет кузова. */
+  paint: PaintId;
+  /** auto упрощает графику сама, если кадров мало. */
+  quality: Quality;
+  /** Сколько заездов начато: первые два идут с подсказками по кнопкам. */
+  races: number;
 }
+
+export type Quality = "auto" | "simple" | "full";
 
 const KEY = "breakwater.settings";
 const DEFAULTS: Settings = {
@@ -18,6 +27,9 @@ const DEFAULTS: Settings = {
   debug: false,
   trap: "oil",
   sound: true,
+  paint: PAINTS[0].id,
+  quality: "auto",
+  races: 0,
 };
 
 /** Настройки живут в браузере. Если хранилище недоступно, работают до перезагрузки. */
@@ -30,6 +42,9 @@ export function loadSettings(): Settings {
       debug: saved.debug === true,
       trap: saved.trap === "mine" ? "mine" : DEFAULTS.trap,
       sound: saved.sound !== false,
+      paint: paintOf(String(saved.paint)).id,
+      quality: saved.quality === "simple" || saved.quality === "full" ? saved.quality : DEFAULTS.quality,
+      races: Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0,
     };
   } catch {
     return { ...DEFAULTS };

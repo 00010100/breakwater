@@ -42,7 +42,7 @@ export interface RivalDef extends TeamDef {
   fight: BotFight;
 }
 
-export const PLAYER: TeamDef = { id: "player", name: "Ти", color: 0xf2c230 };
+export const PLAYER: TeamDef = { id: "player", name: "Ти", color: 0xf5b70a };
 
 /** Соперники от сильного к слабому. */
 export const RIVALS: readonly RivalDef[] = [

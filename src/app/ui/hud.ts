@@ -1,26 +1,18 @@
 import type { Match } from "../../game/match";
-import type { CameraMode } from "../../game/render/camera";
-import { localVelocity } from "../../game/sim/car";
 import type { TrapId } from "../../game/content/weapons";
+import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
 import type { Cause, SimEvent } from "../../game/sim/types";
-import type { WeaponPads } from "../platform/input";
 import type { FpsCounter } from "../fps";
-import type { SteeringMode } from "../platform/input";
+import type { SteerPads, WeaponPads } from "../platform/input";
 import type { Settings } from "../settings";
-import { el } from "./dom";
+import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
+import { ICONS } from "./icons";
+import { TRAP_NAME } from "./menu";
+import { MiniMap } from "./minimap";
 import { WeaponHud } from "./weapons";
 
-const CAMERA_LABEL: Record<CameraMode, string> = {
-  track: "за трасою",
-  fixed: "нерухома",
-};
-const STEERING_LABEL: Record<SteeringMode, string> = {
-  buttons: "кнопки",
-  drag: "слайд",
-};
-export const TRAP_LABEL: Record<TrapId, string> = { oil: "олива", mine: "міна" };
 /** В нас попали. */
 const HURT: Record<Cause, string> = {
   rocket: "Влучила ракета",
@@ -32,16 +24,17 @@ const HURT: Record<Cause, string> = {
 const NOTE_SECONDS = 1.4;
 /** Сколько секунд после старта видно «Старт!». */
 const GO_SECONDS = 0.8;
+/** Сколько секунд гонки держится подсказка по кнопкам. */
+const KEYS_SECONDS = 9;
+/** Мини-карта обновляется 15 раз в секунду: чаще глаз не заметит. */
+const MAP_STEP = 1 / 15;
 
-export interface HudActions {
-  toggleCamera(): void;
-  toggleSteering(): void;
-  toggleTrap(): void;
-  toggleSound(): void;
-  toggleDebug(): void;
-  reset(): void;
-  restart(): void;
-}
+const KEYS: readonly [string, string][] = [
+  ["A D", "кермо"],
+  ["S", "гальмо"],
+  ["Пробіл", "ракета"],
+  ["Shift", "пастка"],
+];
 
 interface Row {
   row: HTMLElement;
@@ -50,12 +43,9 @@ interface Row {
   gap: HTMLElement;
 }
 
-const setText = (node: HTMLElement, text: string): void => {
-  if (node.textContent !== text) node.textContent = text;
-};
-
 /** Экран заезда поверх canvas. Обновляет только изменившийся текст. */
 export class Hud {
+  private readonly root: HTMLElement;
   private readonly place: HTMLElement;
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
@@ -64,26 +54,29 @@ export class Hud {
   private readonly note: HTMLElement;
   private readonly lights: HTMLElement;
   private readonly stats: HTMLElement;
-  private readonly camera: HTMLElement;
-  private readonly steering: HTMLElement;
-  private readonly trap: HTMLElement;
-  private readonly sound: HTMLElement;
-  private readonly debug: HTMLElement;
+  private readonly keys: HTMLElement;
+  private readonly trapKey: HTMLElement;
   private readonly pads: HTMLElement;
+  private readonly steer: SteerPads;
+  private readonly map: MiniMap;
   private readonly weapons: WeaponHud;
   private readonly names: Map<string, string>;
   private noteLeft = 0;
+  private sinceMap = MAP_STEP;
+  /** Подсказка по кнопкам на первых заездах. */
+  private teach = false;
 
-  constructor(root: HTMLElement, match: Match, actions: HudActions) {
-    const race = el("div", "hud race", root);
-    const top = el("div", "top", race);
-    this.place = el("div", "place", top);
-    this.lap = el("div", "lap", top);
-    this.time = el("div", "time", race);
-    this.best = el("div", "best", race);
-    const table = el("div", "table", race);
+  constructor(parent: HTMLElement, match: Match, onPause: () => void) {
+    const root = el("div", "race-hud", parent);
+    this.root = root;
+    const standing = el("div", "standing", root);
+    const place = el("div", "place", standing);
+    this.place = el("b", "", place);
+    el("span", "", place, `/${match.teams.length}`);
+    this.lap = el("div", "lap", standing);
+    const table = el("div", "table", standing);
     this.rows = match.teams.map(() => {
-      const row = el("div", "row", table);
+      const row = el("div", "line", table);
       return {
         row,
         dot: el("i", "dot", row),
@@ -91,37 +84,40 @@ export class Hud {
         gap: el("span", "gap", row),
       };
     });
+
+    const corner = el("div", "corner", root);
+    this.map = new MiniMap(corner, match.sim.track);
+    const pause = button("pause", corner, "", onPause);
+    pause.setAttribute("aria-label", "Пауза");
+    icon(ICONS.pause, pause);
+    this.time = el("div", "time", corner);
+    this.best = el("div", "best", corner);
+
     this.note = el("div", "note", root);
     this.lights = el("div", "lights", root);
-
     this.names = new Map(match.teams.map((t) => [t.id, t.name]));
 
-    // На телефоне меню свёрнуто в одну кнопку: место справа нужно оружию.
-    const menu = el("div", "menu", root);
-    const button = (onClick: () => void, text = "", closes = false) => {
-      const b = el("button", "", menu);
-      b.textContent = text;
-      b.addEventListener("click", () => {
-        onClick();
-        if (closes) menu.classList.remove("open");
-        // Иначе пробел и Enter снова нажмут кнопку во время заезда.
-        b.blur();
-      });
-      return b;
-    };
-    button(() => menu.classList.toggle("open"), "☰ Меню").classList.add("fold");
-    this.camera = button(actions.toggleCamera);
-    this.steering = button(actions.toggleSteering);
-    this.trap = button(actions.toggleTrap);
-    this.sound = button(actions.toggleSound);
-    this.debug = button(actions.toggleDebug);
-    button(actions.reset, "На трасу [R]", true);
-    button(actions.restart, "Заново [T]", true);
+    this.keys = el("div", "keys", root);
+    for (const [key, name] of KEYS) {
+      const item = el("span", "item", this.keys);
+      for (const k of key.split(" ")) el("kbd", "", item, k);
+      el("span", "", item, name);
+    }
+    this.trapKey = this.keys.lastElementChild!.lastElementChild as HTMLElement;
+    el("span", "item soft", this.keys, "газ автоматичний");
 
-    this.stats = el("div", "hud stats", root);
+    this.stats = el("div", "stats", root);
     this.pads = el("div", "pads", root);
-    for (const name of ["left", "right", "drag"]) el("div", `pad ${name}`, this.pads);
-    this.weapons = new WeaponHud(root, el("div", "pad brake", this.pads));
+    const pad = (name: string, svg: string, label: string) => {
+      const node = el("div", `pad ${name}`, this.pads);
+      if (svg) icon(svg, node);
+      el("span", "label", node, label);
+      return node;
+    };
+    this.steer = { left: pad("left", ICONS.left, "ліворуч"), right: pad("right", ICONS.right, "праворуч") };
+    const drag = pad("drag", ICONS.left, "веди пальцем");
+    icon(ICONS.right, drag);
+    this.weapons = new WeaponHud(root, pad("brake", ICONS.brake, "гальмо"));
   }
 
   /** Кнопки правой руки: по ним ввод узнаёт, куда попал палец. */
@@ -129,19 +125,23 @@ export class Hud {
     return this.weapons.pads;
   }
 
-  showSettings(s: Settings): void {
-    this.camera.textContent = `Камера: ${CAMERA_LABEL[s.camera]} [C]`;
-    this.steering.textContent = `Кермо: ${STEERING_LABEL[s.steering]} [V]`;
-    this.trap.textContent = `Пастка: ${TRAP_LABEL[s.trap]} [X]`;
-    this.sound.textContent = `Звук: ${s.sound ? "так" : "ні"} [M]`;
-    this.debug.textContent = `Відладка: ${s.debug ? "так" : "ні"} [F]`;
+  get steerPads(): SteerPads {
+    return this.steer;
+  }
+
+  show(on: boolean): void {
+    this.root.classList.toggle("on", on);
+  }
+
+  sync(s: Settings): void {
     this.pads.dataset.mode = s.steering;
+    this.stats.classList.toggle("on", s.debug);
   }
 
   onEvents(events: readonly SimEvent[]): void {
     for (const e of events) {
       if (e.type === "lap") this.say(`Коло ${formatTime(e.record.time)}`, 2.5);
-      if (e.type === "strip") this.say("+ заряд");
+      if (e.type === "strip") this.say("+ заряд", NOTE_SECONDS, "charge");
       if (e.type === "return") this.say("Повернули на трасу");
       if (e.type === "denied") {
         this.weapons.refuse(e.slot);
@@ -152,54 +152,60 @@ export class Hud {
         this.say(`${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
       if (e.type === "scored" && e.result !== "immune") {
-        const what = e.result === "breach" ? "Пробій" : e.cause === "oil" ? "На оливі" : "Влучання";
+        const what = e.result === "breach" ? "Пробій" : e.cause === "oil" ? "На мастилі" : "Влучання";
         this.say(`${what}: ${this.names.get(e.target)}`, NOTE_SECONDS, "good");
       }
     }
   }
 
-  /** Ловушку сменили посреди гонки. */
-  trapLater(trap: TrapId): void {
-    this.say(`З наступного заїзду: ${TRAP_LABEL[trap]}`);
-  }
-
-  /** Новый заезд: убрать сообщения прошлого. */
-  reset(): void {
+  /** Новый заезд: убрать сообщения прошлого. teach — показать подсказку по кнопкам. */
+  reset(teach: boolean, trap: TrapId): void {
+    this.teach = teach;
     this.noteLeft = 0;
     this.note.className = "note";
+    this.sinceMap = MAP_STEP;
+    setText(this.trapKey, TRAP_NAME[trap].toLowerCase());
     this.weapons.reset();
   }
 
-  private say(text: string, seconds = NOTE_SECONDS, tone = ""): void {
+  say(text: string, seconds = NOTE_SECONDS, tone = ""): void {
     this.note.textContent = text;
     this.note.className = `note on ${tone}`;
     this.noteLeft = seconds;
   }
 
-  /** Каждый кадр: отсчёт, место, таймер и сообщения. */
-  frame(match: Match, frameSeconds: number): void {
+  /** Каждый кадр: отсчёт, место, таймер и сообщения. resume — отсчёт после паузы. */
+  frame(match: Match, frameSeconds: number, resume: number): void {
     const { sim, player } = match;
     const { race } = player;
-    this.showLights(sim.countdown, race.time);
-    setText(this.place, `${sim.placeOf(player)}/${sim.racers.length}`);
+    this.showLights(resume > 0 ? resume : sim.countdown, race.time, resume > 0);
+    setText(this.place, String(sim.placeOf(player)));
     setText(this.lap, `Коло ${Math.min(sim.laps, Math.max(1, race.lap))}/${sim.laps}`);
     setText(this.time, formatTime(race.finish ?? race.time));
     setText(this.best, race.best === null ? "" : `Найкраще ${formatTime(race.best)}`);
     this.showTable(match);
     this.weapons.frame(match, frameSeconds);
+    const teaching = this.teach && race.time < KEYS_SECONDS;
+    this.root.classList.toggle("teach", teaching);
+
+    this.sinceMap += frameSeconds;
+    if (this.sinceMap >= MAP_STEP) {
+      this.sinceMap = 0;
+      this.map.setCars(
+        sim.racers.map((r, i) => ({ x: r.car.x, y: r.car.y, color: cssColor(match.teams[i].color), me: r === player })),
+      );
+    }
 
     if (player.wrongWay && race.finish === null) {
-      this.note.textContent = "Не туди! Розвертайся";
-      this.note.className = "note on warn";
-      this.noteLeft = 0.3;
+      this.say("Не туди! Розвертайся", 0.3, "warn");
     } else if (this.noteLeft > 0) {
       this.noteLeft -= frameSeconds;
       if (this.noteLeft <= 0) this.note.className = "note";
     }
   }
 
-  private showLights(countdown: number, raceTime: number): void {
-    const on = countdown > 0 || raceTime < GO_SECONDS;
+  private showLights(countdown: number, raceTime: number, resuming: boolean): void {
+    const on = countdown > 0 || (!resuming && raceTime < GO_SECONDS);
     this.lights.classList.toggle("on", on);
     this.lights.classList.toggle("go", countdown === 0);
     if (on) setText(this.lights, countdown > 0 ? String(Math.ceil(countdown - 1e-6)) : "Старт!");
@@ -218,7 +224,7 @@ export class Hud {
         dot.dataset.color = color;
         dot.style.background = color;
       }
-      setText(name, `${i + 1}. ${team.name}`);
+      setText(name, team.name);
       const seconds = i < mine ? gapSeconds(racer, player) : gapSeconds(player, racer);
       if (racer === player || seconds === null) setText(gap, "");
       // Обогнали уже после последних ворот: точного отрыва ещё нет.
@@ -227,22 +233,21 @@ export class Hud {
     });
   }
 
-  /** Дважды в секунду: скорость и числа для отладки. */
-  slow(match: Match, fps: FpsCounter, debug: boolean): void {
+  /** Дважды в секунду: числа для отладки. */
+  slow(match: Match, fps: FpsCounter, draws: number): void {
     const { sim, player } = match;
     const { car, race, location } = player;
     const { forward, lateral } = localVelocity(car);
-    let text = `FPS ${fps.fps.toFixed(0)}  ${Math.max(0, forward * 3.6).toFixed(0)} км/год`;
-    if (debug) {
-      const slip = (Math.atan2(lateral, Math.max(1, Math.abs(forward))) * 180) / Math.PI;
-      const { progress, offset, path } = location;
-      const section = sim.track.def.sections.find((s) => progress >= s.from && progress < s.to);
-      text +=
-        `\nнайгірший кадр ${fps.worstMs.toFixed(1)} мс` +
+    const slip = (Math.atan2(lateral, Math.max(1, Math.abs(forward))) * 180) / Math.PI;
+    const { progress, offset, path } = location;
+    const section = sim.track.def.sections.find((s) => progress >= s.from && progress < s.to);
+    setText(
+      this.stats,
+      `FPS ${fps.fps.toFixed(0)}  ${Math.max(0, forward * 3.6).toFixed(0)} км/год` +
+        `\nнайгірший кадр ${fps.worstMs.toFixed(1)} мс  викликів ${draws}` +
         `\nзанос ${slip.toFixed(0)}°  кермо ${car.steer.toFixed(2)}` +
         `\n${section?.name ?? ""}  ${progress.toFixed(0)} м  ${path}  ${offset.toFixed(1)}` +
-        `\nворота ${race.nextGate}  дотиків ${race.touches}  смуг ${race.strips.length}`;
-    }
-    setText(this.stats, text);
+        `\nворота ${race.nextGate}  дотиків ${race.touches}  смуг ${race.strips.length}`,
+    );
   }
 }

@@ -46,11 +46,13 @@ export class PortMaterials {
   /** Краска на земле: цвет из вершин. */
   readonly paint: THREE.MeshLambertMaterial;
   readonly water: THREE.MeshLambertMaterial;
+  /** Бетонные плиты: ими же вымощен гараж. */
+  readonly concrete: THREE.DataTexture;
   private readonly textures: readonly THREE.Texture[];
 
   constructor() {
     const map = this.atlas.texture;
-    const concrete = concreteTile();
+    const concrete = (this.concrete = concreteTile());
     const asphalt = asphaltTile();
     const ripple = waterNoise();
     const rubber = rubberTile();

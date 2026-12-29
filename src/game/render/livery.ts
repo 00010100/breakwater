@@ -37,9 +37,9 @@ export function buildLivery(size = 1024, calm = false): Livery {
 
   const worn = (c: RGB, u: number, v: number, seed: number, amount: number): RGB => {
     const shade = mix(0.9, 1.03, fbm(u * 10, v * 10, 4, 64, seed));
-    const chips = smoothstep(0.735, 0.76, fbm(u * 30, v * 30, 3, 64, seed + 3)) * amount;
+    const chips = smoothstep(0.765, 0.785, fbm(u * 30, v * 30, 3, 64, seed + 3)) * amount;
     const base = c.map((q) => q * shade) as unknown as RGB;
-    return mixRgb(base, [0.5, 0.47, 0.43], chips * 0.55);
+    return mixRgb(base, [0.56, 0.53, 0.5], chips * 0.4);
   };
 
   const top = cell(6, 6, 480, 1006, (u, v) => {

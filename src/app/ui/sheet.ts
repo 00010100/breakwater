@@ -1,0 +1,85 @@
+import type { CameraMode } from "../../game/render/camera";
+import type { SteeringMode } from "../platform/input";
+import type { Place, Session } from "../session";
+import type { Quality, Settings } from "../settings";
+import { button, el, icon, setText } from "./dom";
+import { ICONS } from "./icons";
+
+const CAMERA: Record<CameraMode, string> = { track: "За трасою", fixed: "Нерухома" };
+const STEERING: Record<SteeringMode, string> = { buttons: "Кнопки", drag: "Слайд" };
+const QUALITY: Record<Quality, string> = { auto: "Авто", simple: "Проста", full: "Повна" };
+
+export interface SheetActions {
+  resume(): void;
+  restart(): void;
+  garage(): void;
+  /** Закрыть настройки, открытые из меню. */
+  close(): void;
+  toggleSound(): void;
+  toggleSteering(): void;
+  toggleCamera(): void;
+  nextQuality(): void;
+  toggleDebug(): void;
+}
+
+/** Пауза и настройки, а ещё просьба повернуть экран. */
+export class Sheet {
+  private readonly root: HTMLElement;
+  private readonly title: HTMLElement;
+  private readonly moves: HTMLElement;
+  private readonly done: HTMLElement;
+  private readonly rows: Record<"sound" | "steering" | "camera" | "quality" | "debug", HTMLElement>;
+  private readonly turn: HTMLElement;
+
+  constructor(parent: HTMLElement, actions: SheetActions) {
+    this.root = el("div", "sheet", parent);
+    const card = el("div", "panel", this.root);
+    this.title = el("div", "headline", card);
+    const body = el("div", "columns", card);
+    this.moves = el("div", "moves", body);
+    button("go", this.moves, "Продовжити", actions.resume);
+    button("second", this.moves, "Почати заново", actions.restart);
+    button("second", this.moves, "У гараж", actions.garage);
+    const list = el("div", "options", body);
+    const row = (name: string, onClick: () => void): HTMLElement => {
+      const node = button("option", list, "", onClick);
+      el("span", "", node, name);
+      return el("b", "", node);
+    };
+    this.rows = {
+      sound: row("Звук", actions.toggleSound),
+      steering: row("Кермо на телефоні", actions.toggleSteering),
+      camera: row("Камера", actions.toggleCamera),
+      quality: row("Графіка", actions.nextQuality),
+      debug: row("Відладка", actions.toggleDebug),
+    };
+    this.done = button("go", card, "Готово", actions.close);
+
+    this.turn = el("div", "sheet turn", parent);
+    const ask = el("div", "panel", this.turn);
+    icon(ICONS.turn, ask, "big");
+    el("div", "headline touch", ask, "Поверни телефон");
+    el("div", "headline mouse", ask, "Розшир вікно");
+    el("div", "text", ask, "Заїзд іде горизонтально: так видно, що попереду.");
+    button("second", ask, "У гараж", actions.garage);
+  }
+
+  sync(s: Settings): void {
+    setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
+    setText(this.rows.steering, STEERING[s.steering]);
+    setText(this.rows.camera, CAMERA[s.camera]);
+    setText(this.rows.quality, QUALITY[s.quality]);
+    setText(this.rows.debug, s.debug ? "Так" : "Ні");
+  }
+
+  /** settings — настройки открыты из меню, а не паузой. */
+  show(session: Session, settings: boolean): void {
+    const place: Place = session.place;
+    const paused = session.paused && !session.turnScreen;
+    this.root.classList.toggle("on", paused || (settings && place !== "race"));
+    this.moves.classList.toggle("on", paused);
+    this.done.classList.toggle("on", !paused);
+    setText(this.title, paused ? "Пауза" : "Налаштування");
+    this.turn.classList.toggle("on", session.turnScreen);
+  }
+}

@@ -5,13 +5,16 @@ import type { WeaponPads } from "../platform/input";
 import { el } from "./dom";
 import { ICONS } from "./icons";
 
-const LABEL = { rocket: "Ракета", oil: "Олива", mine: "Міна" } as const;
+const LABEL = { rocket: "Ракета", oil: "Мастило", mine: "Міна" } as const;
+/** Делений на полосе брони. */
+const PLATES = 5;
 /** Сколько секунд кнопка трясётся, если модуль не сработал. */
 const SHAKE_SECONDS = 0.25;
 
 interface Pad {
   root: HTMLElement;
   icon: HTMLElement;
+  label: HTMLElement;
   drawn: { kind: string; state: string; cool: string };
   shake: number;
 }
@@ -20,7 +23,7 @@ interface Pad {
 export class WeaponHud {
   readonly pads: WeaponPads;
   private readonly panel: HTMLElement;
-  private readonly armour: HTMLElement;
+  private readonly plates: HTMLElement[];
   private readonly cells: HTMLElement[];
   private readonly slots: Record<Slot, Pad>;
   private drawnArmour = "";
@@ -29,7 +32,8 @@ export class WeaponHud {
   constructor(root: HTMLElement, brake: HTMLElement) {
     this.panel = el("div", "power", root);
     el("i", "icon shield", this.panel).innerHTML = ICONS.shield;
-    this.armour = el("div", "fill", el("div", "bar", this.panel));
+    const bar = el("div", "bar", this.panel);
+    this.plates = Array.from({ length: PLATES }, () => el("div", "fill", el("div", "plate", bar)));
     el("i", "icon bolt", this.panel).innerHTML = ICONS.bolt;
     const row = el("div", "cells", this.panel);
     this.cells = Array.from({ length: COMBAT.energy.max }, () => el("div", "fill", el("div", "cell", row)));
@@ -37,8 +41,9 @@ export class WeaponHud {
     const pad = (name: string, key: string): Pad => {
       const node = el("div", `weapon ${name}`, root);
       const icon = el("i", "icon", node);
-      el("kbd", "", node).textContent = key;
-      return { root: node, icon, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
+      el("kbd", "", node, key);
+      const label = el("span", "label", node);
+      return { root: node, icon, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
     };
     this.slots = { front: pad("front", "Пробіл"), rear: pad("rear", "Shift") };
     this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, brake };
@@ -62,7 +67,10 @@ export class WeaponHud {
     if (armour !== this.drawnArmour) {
       this.drawnArmour = armour;
       this.panel.dataset.armour = mood;
-      this.armour.style.width = `${Math.round(part * 100)}%`;
+      this.plates.forEach((plate, i) => {
+        const full = Math.min(1, Math.max(0, part * PLATES - i));
+        plate.style.width = `${Math.round(full * 100)}%`;
+      });
     }
 
     // Следующий заряд наполняется на глазах.
@@ -91,6 +99,7 @@ export class WeaponHud {
       drawn.kind = kind;
       pad.icon.innerHTML = ICONS[kind];
       root.setAttribute("aria-label", LABEL[kind]);
+      pad.label.textContent = LABEL[kind].toLowerCase();
     }
     if (drawn.state !== state) {
       drawn.state = state;

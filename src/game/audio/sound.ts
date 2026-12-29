@@ -93,6 +93,13 @@ export class GameAudio {
     if (this.context?.state === "running") void this.context.suspend();
   }
 
+  /** Меню и пауза: мотор и шины замолкают, остальные звуки играют. */
+  idle(): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    for (const { gain } of [this.engine, this.skid]) gain.gain.setTargetAtTime(0, now, 0.05);
+  }
+
   private build(): void {
     const ctx = this.create();
     this.context = ctx;

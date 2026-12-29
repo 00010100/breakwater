@@ -1,7 +1,7 @@
 import type { PropDef } from "./types";
 
 // Порт вокруг «Термінала 07». Координаты карты, метры. Тест проверяет, что
-// ничего не стоит на дороге и не закрывает её от камеры.
+// ничего не стоит на дороге.
 
 const RED = 0xb8472c;
 const BLUE = 0x3a6f94;
@@ -46,11 +46,11 @@ export const TERMINAL_07_PORT: readonly PropDef[] = [
   { kind: "yard", x: 126, y: 104, angle: 1.57, cols: 3, rows: 2, levels: 3, seed: 37 },
   { kind: "warehouse", x: 121, y: 152, angle: 1.62, length: 30, width: 18, height: 7, color: 0x6f8a8c, number: 1 },
   { kind: "crates", x: 104, y: 143, angle: 0.2, seed: 6 },
-  { kind: "container", x: 118, y: 79, angle: 0.1, color: BLUE },
+  { kind: "container", x: 119, y: 77.6, angle: 0.1, color: BLUE },
 
-  { kind: "truck", x: 104, y: 70, angle: 0.7, cab: 0xf2b01c, load: GREY },
+  { kind: "truck", x: 107, y: 73, angle: -0.73, cab: 0xf2b01c, load: GREY },
   { kind: "bay", x: 60, y: 68, angle: 0.08, length: 20, width: 8 },
-  { kind: "crates", x: 68, y: 66, angle: 0, seed: 16 },
+  { kind: "crates", x: 67, y: 64.5, angle: 0, seed: 16 },
   { kind: "mast", x: 81.5, y: 95, angle: 1.57 },
   { kind: "mast", x: 102, y: 108, angle: 1.57 },
   { kind: "mast", x: 88, y: 48, angle: 0 },
@@ -77,8 +77,8 @@ export const TERMINAL_07_PORT: readonly PropDef[] = [
   { kind: "crates", x: 0, y: 246, angle: 0, seed: 12 },
 
   // Прямая вдоль воды.
-  { kind: "ship", x: -66, y: 123, angle: 1.135, length: 84, beam: 17, color: 0x2d5f63, seed: 14 },
-  { kind: "quay-crane", x: -50, y: 122, angle: -2.007, reach: 22 },
+  { kind: "ship", x: -70, y: 125.5, angle: 1.135, length: 84, beam: 17, color: 0x2d5f63, seed: 14 },
+  { kind: "quay-crane", x: -53.9, y: 123.9, angle: -2.007, reach: 22 },
   { kind: "yard", x: -3, y: 142, angle: 1.13, cols: 2, rows: 3, levels: 2, seed: 51 },
   { kind: "yard", x: -17, y: 112, angle: 1.13, cols: 2, rows: 3, levels: 3, seed: 52 },
   { kind: "yard", x: -31, y: 82, angle: 1.2, cols: 2, rows: 3, levels: 2, seed: 53 },

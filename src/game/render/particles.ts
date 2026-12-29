@@ -42,7 +42,8 @@ const tint = new THREE.Color();
  */
 export class Particles {
   readonly mesh: THREE.InstancedMesh;
-  private readonly limit: number;
+  /** Сколько частиц живёт одновременно, не больше предела буфера. */
+  budget: number;
   private readonly place: THREE.InstancedBufferAttribute;
   private readonly tone: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
@@ -50,7 +51,7 @@ export class Particles {
   private seed = 1;
 
   constructor(limit: number) {
-    this.limit = limit;
+    this.budget = limit;
     const quad = new THREE.PlaneGeometry(1, 1);
     this.place = new THREE.InstancedBufferAttribute(new Float32Array(limit * 4), 4);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(limit * 4), 4);
@@ -123,7 +124,7 @@ export class Particles {
   }
 
   spawn(p: Particle): void {
-    if (this.list.length >= this.limit) this.list.shift();
+    while (this.list.length >= this.budget) this.list.shift();
     this.list.push({
       vx: 0,
       vy: 0,

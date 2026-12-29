@@ -22,7 +22,7 @@ export const PORT_COLORS = {
 const CONTAINER = { length: 12.2, height: 2.6, width: 2.44 };
 
 export class PortKit {
-  private readonly atlas: PortAtlas;
+  readonly atlas: PortAtlas;
 
   constructor(atlas: PortAtlas) {
     this.atlas = atlas;

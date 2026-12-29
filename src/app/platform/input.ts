@@ -1,7 +1,7 @@
 import type { Commands } from "../../game/sim/types";
 
 /**
- * buttons — левая четверть экрана влево, вторая четверть вправо.
+ * buttons — в левой половине экрана: левее середины между кнопками влево, правее вправо.
  * drag — палец в левой половине: руль поворачивается настолько, насколько он сдвинут.
  */
 export type SteeringMode = "buttons" | "drag";
@@ -16,6 +16,12 @@ export interface WeaponPads {
   fire: HTMLElement;
   trap: HTMLElement;
   brake: HTMLElement;
+}
+
+/** Кнопки левой руки: граница между «влево» и «вправо» проходит посередине между ними. */
+export interface SteerPads {
+  left: HTMLElement;
+  right: HTMLElement;
 }
 
 interface Pointer {
@@ -41,11 +47,13 @@ export class BrowserInput {
   private readonly requested = { reset: false, fire: false, trap: false };
   private readonly target: HTMLElement;
   private readonly pads: WeaponPads;
+  private readonly steer: SteerPads | undefined;
 
-  constructor(target: HTMLElement, mode: SteeringMode, pads: WeaponPads) {
+  constructor(target: HTMLElement, mode: SteeringMode, pads: WeaponPads, steer?: SteerPads) {
     this.target = target;
     this.mode = mode;
     this.pads = pads;
+    this.steer = steer;
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.clear);
@@ -77,6 +85,15 @@ export class BrowserInput {
     return (clientX - rect.left) / Math.max(1, rect.width);
   }
 
+  /** Влево или вправо: по середине между нарисованными кнопками руля. */
+  private side(clientX: number): "left" | "right" {
+    const a = this.steer?.left.getBoundingClientRect();
+    const b = this.steer?.right.getBoundingClientRect();
+    // Кнопки не показаны: делим левую половину экрана пополам.
+    if (!a || !b || a.width === 0 || b.width === 0) return this.across(clientX) < 0.25 ? "left" : "right";
+    return clientX < (a.left + a.right + b.left + b.right) / 4 ? "left" : "right";
+  }
+
   /** На какую кнопку оружия пришлось касание. null — ни на какую. */
   private weaponAt(e: PointerEvent): "fire" | "trap" | null {
     const away = (pad: HTMLElement): number => {
@@ -102,9 +119,7 @@ export class BrowserInput {
         ? "brake"
         : this.mode === "drag"
           ? "drag"
-          : u < 0.25
-            ? "left"
-            : "right";
+          : this.side(e.clientX);
     this.pointers.set(e.pointerId, { zone, anchor: e.clientX, x: e.clientX });
   };
 
@@ -117,7 +132,7 @@ export class BrowserInput {
       p.anchor = Math.min(p.x + DRAG_RANGE, Math.max(p.x - DRAG_RANGE, p.anchor));
     } else if (p.zone === "left" || p.zone === "right") {
       // Большой палец может скользить с одной кнопки руля на другую.
-      p.zone = this.across(e.clientX) < 0.25 ? "left" : "right";
+      p.zone = this.side(e.clientX);
     }
   };
 
