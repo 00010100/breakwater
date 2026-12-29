@@ -121,7 +121,7 @@ body {
 /* Отсчёт перед стартом. */
 .lights {
   position: absolute;
-  top: 34%;
+  top: 15%;
   left: 50%;
   transform: translate(-50%, -50%);
   color: #f2c230;
@@ -145,18 +145,21 @@ body {
   inset: 0;
   z-index: 1;
   display: none;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   background: rgba(12, 14, 17, 0.45);
 }
 
 .results.on {
-  display: grid;
+  display: flex;
 }
 
 .results .card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  min-width: 320px;
+  width: 360px;
+  max-width: calc(100% - 72px);
   padding: 16px 20px;
   border-radius: 12px;
   background: rgba(20, 22, 26, 0.92);
@@ -171,7 +174,7 @@ body {
 
 .results .line {
   display: grid;
-  grid-template-columns: 9px 1.2em 1fr 5.5em 7.5em;
+  grid-template-columns: 9px 14px 1fr 72px 100px;
   align-items: center;
   gap: 8px;
   padding: 3px 0;

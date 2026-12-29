@@ -170,8 +170,10 @@ export class Hud {
       }
       setText(name, `${i + 1}. ${team.name}`);
       const seconds = i < mine ? gapSeconds(racer, player) : gapSeconds(player, racer);
-      const known = racer !== player && seconds !== null;
-      setText(gap, known ? formatGap(i < mine ? -seconds : seconds) : "");
+      if (racer === player || seconds === null) setText(gap, "");
+      // Обогнали уже после последних ворот: точного отрыва ещё нет.
+      else if (seconds <= 0) setText(gap, "поруч");
+      else setText(gap, formatGap(i < mine ? -seconds : seconds));
     });
   }
 

@@ -57,3 +57,18 @@ describe("20 автогонок", () => {
     expect(laps[Math.floor(laps.length * 0.95)]).toBeLessThan(40);
   });
 });
+
+describe("игрок мешает", () => {
+  // Метры, где машина игрока встаёт поперёк планов: шпилька и обе части развилки.
+  it.each([165, 380, 420])("встал на метре %i и стоит: соперники объезжают и финишируют", (at) => {
+    const race = new AutoRace(at);
+    const { match } = race;
+    const rivals = race.racers.slice(1);
+    const parked = { steer: 0, brake: true, reset: false };
+    race.run(() => match.player.race.lap >= 1 && match.player.location.progress > at);
+    while (rivals.some((r) => r.race.finish === null) && match.sim.time < 180) match.step(parked);
+    for (const r of rivals) expect(r.race.finish).toBeLessThan(125);
+    expect(match.player.race.finish).toBeNull();
+    expect(match.sim.placeOf(match.player)).toBe(4);
+  });
+});
