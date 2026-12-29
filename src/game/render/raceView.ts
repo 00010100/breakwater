@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import type { CarId } from "../content/cars";
 import type { LiveryId } from "../content/paints";
-import type { Match } from "../match";
+import type { RaceLike } from "../match";
 import type { CarState, WorldEvent } from "../sim/types";
+import type { Track } from "../sim/track";
 import { type CameraMode, CameraRig } from "./camera";
-import { CarFleet, type CarPose } from "./carFleet";
+import { CarFleet, type CarLook, type CarPose } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
 import { DebugOverlay } from "./debug";
 import { DriveEffects } from "./driveEffects";
@@ -20,6 +22,23 @@ const lerpAngle = (a: number, b: number, t: number) =>
 const SUN = new THREE.Vector3(-130, 190, 190);
 /** Тени предметов у самого края карты не обрезаем. */
 const SHADOW_MARGIN = 45;
+
+/** Машина, которой в симуляции нет: призрак испытания. */
+export interface GhostCar {
+  car: CarId;
+  color: number;
+  /** Где он сейчас. null — ещё не выехал или уже финишировал. */
+  pose: Pick<CarState, "x" | "y" | "heading" | "steer" | "vx" | "vy"> | null;
+}
+/** Ближе этого к игроку призрака не видно, а с такого расстояния видно целиком, метры. */
+const GHOST_FADE = [2, 6] as const;
+
+/** Поправка к месту машины на экране: сетевая гонка прячет в ней рывки. */
+export interface Nudge {
+  x: number;
+  y: number;
+  heading: number;
+}
 
 /**
  * Сцена заезда: окружение трассы, машины, оружие и эффекты. Собирается один
@@ -39,7 +58,9 @@ export class RaceView {
   private readonly skids = new SkidMarks();
   private readonly drive: DriveEffects;
   private world: World | null = null;
-  private match!: Match;
+  private race!: RaceLike;
+  /** Призрак. null — его нет. */
+  ghost: GhostCar | null = null;
   /** Где машины нарисованы в этом кадре. */
   private drawn: CarPose[] = [];
 
@@ -60,15 +81,20 @@ export class RaceView {
     this.scene.add(this.combat.group, this.skids.mesh, this.particles.mesh, this.cars.group, this.debug.group);
   }
 
+  /** Показывать этот заезд. Трасса та же, что в load. */
+  show(race: RaceLike): void {
+    this.race = race;
+    this.ghost = null;
+    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false }));
+  }
+
   /** Поставить другую трассу. Прежнее окружение освобождается. */
-  load(match: Match, world: World): void {
+  load(track: Track, world: World): void {
     this.world?.dispose();
     this.world = world;
-    this.match = match;
     this.scene.add(world.group);
-    this.drawn = match.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false }));
 
-    const { samples } = match.sim.track.main;
+    const { samples } = track.main;
     const box = new THREE.Box2().setFromPoints(samples.map((p) => new THREE.Vector2(p.x, p.y)));
     const mid = box.getCenter(new THREE.Vector2());
     const reach = box.getSize(new THREE.Vector2()).length() / 2 + SHADOW_MARGIN;
@@ -101,22 +127,22 @@ export class RaceView {
 
   /** Собрать машины этого заезда. Рисунок на кузове есть только у игрока. */
   dress(livery: LiveryId): void {
-    const { teams, sim } = this.match;
-    this.cars.setLooks(
-      sim.racers.map(({ def, fighter: { loadout } }, i) => ({
-        car: def.id,
-        color: teams[i].color,
-        design: i === 0 ? livery : "factory",
-        front: loadout.front.kind,
-        trap: loadout.rear.kind,
-      })),
-    );
+    const { teams, sim, player } = this.race;
+    const looks: CarLook[] = sim.racers.map((racer, i) => ({
+      car: racer.def.id,
+      color: teams[i].color,
+      design: racer === player ? livery : "factory",
+      front: racer.fighter.loadout.front.kind,
+      trap: racer.fighter.loadout.rear.kind,
+    }));
+    if (this.ghost) looks.push({ car: this.ghost.car, color: this.ghost.color, design: "factory", front: "rocket", trap: "oil" });
+    this.cars.setLooks(looks);
   }
 
   /** События такта: взрывы и пуски. */
   onEvents(events: readonly WorldEvent[]): void {
     this.combat.onEvents(events);
-    this.match.sim.racers.forEach((r, i) => {
+    this.race.sim.racers.forEach((r, i) => {
       if (r.events.length > 0) this.drive.onEvents(this.drawn[i], r.events);
     });
   }
@@ -133,14 +159,15 @@ export class RaceView {
   }
 
   /** Готовит кадр, интерполируя между предыдущим и текущим тактом. */
-  update(prev: readonly CarState[], alpha: number, frameSeconds: number): void {
-    const { sim, player } = this.match;
+  update(prev: readonly CarState[], alpha: number, frameSeconds: number, nudges?: readonly Nudge[]): void {
+    const { sim, player } = this.race;
     sim.racers.forEach((racer, i) => {
       const a = prev[i];
       const b = racer.car;
-      const x = lerp(a.x, b.x, alpha);
-      const y = lerp(a.y, b.y, alpha);
-      const heading = lerpAngle(a.heading, b.heading, alpha);
+      const off = nudges?.[i];
+      const x = lerp(a.x, b.x, alpha) + (off?.x ?? 0);
+      const y = lerp(a.y, b.y, alpha) + (off?.y ?? 0);
+      const heading = lerpAngle(a.heading, b.heading, alpha) + (off?.heading ?? 0);
       const { fighter } = racer;
       Object.assign(this.drawn[i], {
         x,
@@ -157,18 +184,26 @@ export class RaceView {
       this.debug.update(b, x, y, heading);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
-    this.cars.update(this.drawn, frameSeconds);
+    const me = this.drawn[sim.racers.indexOf(player)];
+    this.cars.update(this.ghost ? [...this.drawn, ghostPose(this.ghost, me)] : this.drawn, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
     this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
     this.particles.update(frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
-    const me = this.drawn[0];
     uniforms.focus.value.set(me.x, -me.y, me.x + player.car.vx * 0.45, -(me.y + player.car.vy * 0.45));
   }
 
   snapCamera(): void {
-    this.rig.snap(cameraSubject(this.match.sim.track, this.match.player));
+    this.rig.snap(cameraSubject(this.race.sim.track, this.race.player));
   }
+}
+
+/** Призрак тает рядом с игроком, чтобы не закрывать его машину. */
+function ghostPose({ pose }: GhostCar, me: CarPose): CarPose {
+  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false };
+  const [near, far] = GHOST_FADE;
+  const shown = Math.min(1, Math.max(0, (Math.hypot(pose.x - me.x, pose.y - me.y) - near) / (far - near)));
+  return { ...pose, ghost: true, shown, immune: 0, breached: false };
 }

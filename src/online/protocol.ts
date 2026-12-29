@@ -51,6 +51,8 @@ export interface Me {
 export interface Health {
   /** Сервер знает токен бота и может проверить вход из Telegram. */
   telegram: boolean;
+  /** Версия физики. У игры и сервера она должна совпадать. */
+  sim: number;
 }
 
 /** Билет на гонку: награда будет только за гонку с этим зерном. */
@@ -87,11 +89,55 @@ export type LinkChoice = Record<Keep, ProfileGist>;
 
 export const NAME_LIMIT = 20;
 
-export interface NewChallenge {
-  track: TrackId;
-  car: CarId;
-  levels: CarLevels;
+// ─── Вызовы ─────────────────────────────────────────────────────────────
+
+/** Заезд на время. Времени здесь нет: сервер считает его сам по нажатиям. */
+export interface NewRun {
   paint: PaintId;
   /** Запись нажатий, base64. */
   inputs: string;
+}
+
+/** Условия вызова: у всех одна трасса и одна машина с теми же деталями. */
+export interface NewChallenge extends NewRun {
+  track: TrackId;
+  car: CarId;
+  levels: CarLevels;
+}
+
+export interface ChallengeLine {
+  name: string;
+  time: number;
+  me: boolean;
+}
+
+export interface GhostData extends ChallengeLine {
+  paint: PaintId;
+  /** Время на каждых воротах. */
+  splits: number[];
+  /** Где он ехал, base64: читает Ghost. */
+  points: string;
+}
+
+export interface Challenge {
+  id: string;
+  /** Кто бросил вызов. */
+  by: string;
+  track: TrackId;
+  car: CarId;
+  levels: CarLevels;
+  rules: string;
+  /** Условия с тех пор не менялись, время можно сравнивать. */
+  open: boolean;
+  /** Лучшее время каждого, быстрые сверху. */
+  table: ChallengeLine[];
+  /** За кем ехать: лучший из чужих, а пока их нет — свой заезд. */
+  ghost: GhostData | null;
+}
+
+export interface AttemptReply {
+  time: number;
+  /** Своё прежнее время побито. */
+  improved: boolean;
+  challenge: Challenge;
 }

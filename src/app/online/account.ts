@@ -1,4 +1,5 @@
 import type { Account, Health, Me, Session } from "../../online/protocol";
+import { SIM_VERSION } from "../../online/rules";
 import type { Store } from "../store";
 import { type Api, ApiError } from "./api";
 
@@ -40,7 +41,9 @@ export class AccountDesk {
 
   private async signIn(): Promise<Me> {
     const { api, launch } = this;
-    this.telegramReady = (await api.get<Health>("health")).telegram;
+    const { telegram, sim } = await api.get<Health>("health");
+    if (sim !== SIM_VERSION) throw new ApiError("old-rules");
+    this.telegramReady = telegram;
     // Подпись Telegram важнее старого ключа: на одном телефоне бывает два аккаунта.
     if (launch && this.telegramReady) this.keep(await api.post<Session>("session/telegram", { initData: launch.initData }));
     if (!api.token) this.keep(await api.post<Session>("session/guest"));

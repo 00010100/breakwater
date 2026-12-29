@@ -2,6 +2,7 @@ import type { CarId } from "../../game/content/cars";
 import type { LiveryId, PaintId } from "../../game/content/paints";
 import type { PartId } from "../../game/content/upgrades";
 import type { ModuleId } from "../../game/content/weapons";
+import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { Place } from "../session";
 import type { TrackShelf } from "../tracks";
@@ -17,6 +18,8 @@ export interface MenuActions {
   chooseMode(mode: Mode): void;
   stepTrack(by: number): void;
   dropCup(): void;
+  /** Закрыть вызов друга и ездить дальше самому. */
+  closeDuel(): void;
   tab(tab: GarageTab): void;
   /** Показать модуль и поставить его, если он открыт. */
   pickModule(id: ModuleId): void;
@@ -52,9 +55,9 @@ export class Menu {
     this.screens.garage.classList.toggle("on", place === "garage");
   }
 
-  sync(profile: Profile, viewed: CarId, mode: Mode): void {
-    this.home.sync(profile, mode);
-    this.garage.sync(profile, viewed, mode);
+  sync(profile: Profile, viewed: CarId, mode: Mode, challenge: Challenge | null): void {
+    this.home.sync(profile, mode, challenge);
+    this.garage.sync(profile, viewed, mode, challenge);
   }
 
   /** Сколько пикселей справа и снизу закрывает панель: машина встаёт в свободную часть. */

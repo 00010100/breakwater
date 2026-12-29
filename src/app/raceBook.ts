@@ -4,7 +4,6 @@ import { type TrackId, trackInfo } from "../game/content/tracks";
 import { CUP_TRACKS, type CupRow } from "../game/cup";
 import type { Match } from "../game/match";
 import type { Offer, Profile } from "./profile";
-import type { Mode } from "./ui/home";
 import { MODULE_NAME, PART_NAME, roman } from "./ui/words";
 
 /** Что рассказать после финиша кроме таблицы гонки. */
@@ -49,7 +48,7 @@ export class RaceBook {
   private unpaid = false;
 
   /** Начался новый заезд. unpaid — в профиль он не пойдёт. */
-  open(profile: Profile, mode: Mode, track: TrackId, unpaid = false): void {
+  open(profile: Profile, mode: "single" | "cup", track: TrackId, unpaid = false): void {
     this.leave();
     this.unpaid = unpaid;
     this.profile = profile;

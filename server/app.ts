@@ -1,9 +1,29 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { CARS } from "../src/game/content/cars";
+import { PAINTS } from "../src/game/content/paints";
 import { TRACKS } from "../src/game/content/tracks";
 import { fromBase64 } from "../src/online/inputs";
 import { parseOp } from "../src/online/ops";
-import type { Account, Health, Keep, LinkChoice, LinkCode, Me, RaceReward, RaceTicket, Refusal, ServerProfile, Session } from "../src/online/protocol";
+import type {
+  Account,
+  AttemptReply,
+  Challenge,
+  Health,
+  Keep,
+  LinkChoice,
+  LinkCode,
+  Me,
+  NewChallenge,
+  NewRun,
+  RaceReward,
+  RaceTicket,
+  Refusal,
+  ServerProfile,
+  Session,
+} from "../src/online/protocol";
+import { SIM_VERSION } from "../src/online/rules";
 import { accountOf, confirmLink, lookAtLink, newLinkCode, rename, signInGuest, signInTelegram } from "./accounts";
+import { attempt, createChallenge, readChallenge } from "./challenges";
 import type { Db } from "./db";
 import { Refused } from "./errors";
 import type { Judge } from "./judge";
@@ -29,6 +49,7 @@ declare module "fastify" {
 const BODY_LIMIT = 128 * 1024;
 
 const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
+const oneOf = (list: readonly { id: string }[]) => ({ enum: list.map((x) => x.id) });
 const uuid = { type: "string", pattern: "^[0-9a-f-]{36}$" };
 export const object = (properties: Record<string, object>, required = Object.keys(properties)) => ({
   type: "object",
@@ -60,7 +81,7 @@ export function buildApp(services: Services): FastifyInstance {
 
   app.get("/api/health", async (): Promise<Health> => {
     await db.query("select 1");
-    return { telegram: botToken !== "" };
+    return { telegram: botToken !== "", sim: SIM_VERSION };
   });
 
   // ─── Вход ─────────────────────────────────────────────────────────────
@@ -121,6 +142,27 @@ export function buildApp(services: Services): FastifyInstance {
       "/api/races/:id/finish",
       { preHandler: costly, schema: { params: object({ id: uuid }), body: object({ inputs: INPUTS }) } },
       ({ account, params, body }): Promise<RaceReward> => finishRace(db, judge, account.id, params.id, fromBase64(body.inputs)),
+    );
+
+    // Вызовы друзьям.
+    const level = { type: "integer", minimum: 1, maximum: 3 };
+    const run = { paint: oneOf(PAINTS), inputs: INPUTS };
+    const id = object({ id: { type: "string", pattern: "^[A-Z0-9]{8}$" } });
+    own.post<{ Body: NewChallenge }>(
+      "/api/challenges",
+      {
+        preHandler: costly,
+        schema: { body: object({ ...run, track: oneOf(TRACKS), car: oneOf(CARS), levels: object({ engine: level, tyres: level, hull: level }) }) },
+      },
+      ({ account, body }): Promise<AttemptReply> => createChallenge(db, judge, account.id, body),
+    );
+    own.get<{ Params: { id: string } }>("/api/challenges/:id", { schema: { params: id } }, ({ account, params }): Promise<Challenge> =>
+      readChallenge(db, account.id, params.id),
+    );
+    own.post<{ Params: { id: string }; Body: NewRun }>(
+      "/api/challenges/:id/attempts",
+      { preHandler: costly, schema: { params: id, body: object(run) } },
+      ({ account, params, body }): Promise<AttemptReply> => attempt(db, judge, account.id, params.id, body),
     );
 
     // Привязка Telegram.

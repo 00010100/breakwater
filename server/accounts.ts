@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { Profile } from "../src/app/profile";
 import { type Account, type Keep, type LinkChoice, type LinkCode, NAME_LIMIT, type ProfileGist, type Session } from "../src/online/protocol";
+import { mergeAttempts } from "./challenges";
 import { type Db, type Queries, transaction } from "./db";
 import { Refused } from "./errors";
 import type { TelegramUser } from "./telegram";
@@ -126,6 +127,7 @@ export const confirmLink = (db: Db, telegram: Account, code: string, keep: Keep)
     await q.query("update accounts set telegram_id = null, merged_into = $2 where id = $1", [goes, stays]);
     await q.query("update accounts set telegram_id = $2 where id = $1", [stays, rows[0].telegram_id]);
     await q.query("update sessions set account_id = $2 where account_id = $1", [goes, stays]);
+    await mergeAttempts(q, goes, stays);
     await q.query("delete from link_codes where account_id = $1", [browser]);
     const done = await q.query<AccountRow>("select id, name, telegram_id from accounts where id = $1", [stays]);
     return toAccount(done.rows[0]);

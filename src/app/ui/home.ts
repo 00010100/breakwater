@@ -1,16 +1,19 @@
 import { type TrackId, trackInfo } from "../../game/content/tracks";
 import { CUP_POINTS, CUP_TRACKS } from "../../game/cup";
+import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { TrackShelf } from "../tracks";
 import { button, el, icon, setText, sure } from "./dom";
+import { DuelCard } from "./duel";
 import { formatTime } from "./format";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
 import { MiniMap } from "./minimap";
 import { MODULE_NAME } from "./words";
 
-/** Во что играем: одна гонка на выбранной трассе или кубок. */
-export type Mode = "single" | "cup";
+/** Во что играем: гонка на выбранной трассе, кубок или заезд на время с вызовом другу. */
+export type Mode = "single" | "cup" | "duel";
+const MODES: readonly Mode[] = ["single", "cup", "duel"];
 
 interface CupRound {
   root: HTMLElement;
@@ -21,7 +24,10 @@ interface CupRound {
 export class HomeDeck {
   readonly root: HTMLElement;
   private readonly tabs: Record<Mode, HTMLButtonElement>;
-  private readonly panes: Record<Mode, HTMLElement>;
+  private readonly panes: { track: HTMLElement; cup: HTMLElement };
+  private readonly duel: DuelCard;
+  private readonly how: HTMLElement;
+  private readonly fit: HTMLElement;
   private readonly wallet: HTMLElement;
   private readonly map: MiniMap;
   private readonly name: HTMLElement;
@@ -47,6 +53,7 @@ export class HomeDeck {
     this.tabs = {
       single: button("tab", tabs, "Гонка", () => actions.chooseMode("single")),
       cup: button("tab", tabs, "Кубок", () => actions.chooseMode("cup")),
+      duel: button("tab", tabs, "Виклик", () => actions.chooseMode("duel")),
     };
     this.wallet = purse(tabs);
 
@@ -79,9 +86,12 @@ export class HomeDeck {
     const foot = el("div", "score", board);
     this.score = el("span", "", foot);
     this.drop = button("link", foot, "Спочатку", sure(() => this.drop, "Спочатку", "Кинути кубок?", actions.dropCup));
-    this.panes = { single, cup };
+    this.panes = { track: single, cup };
+    this.duel = new DuelCard(this.root, actions.closeDuel);
+    this.how = el("div", "text how", this.root, "Проїдь три кола на час і кинь виклик. Друг поїде на такій самій машині проти твого привида.");
 
     const fit = button("fit", this.root, "", actions.garage);
+    this.fit = fit;
     fit.setAttribute("aria-label", "Озброєння: відкрити гараж");
     this.fitted = [0, 1].map(() => {
       const item = el("span", "item", fit);
@@ -93,11 +103,15 @@ export class HomeDeck {
     this.go = startButton(this.root, actions.race);
   }
 
-  sync(profile: Profile, mode: Mode): void {
-    for (const id of ["single", "cup"] as const) {
-      this.tabs[id].classList.toggle("on", id === mode);
-      this.panes[id].classList.toggle("on", id === mode);
-    }
+  sync(profile: Profile, mode: Mode, challenge: Challenge | null): void {
+    for (const id of MODES) this.tabs[id].classList.toggle("on", id === mode);
+    const dared = mode === "duel" ? challenge : null;
+    this.panes.track.classList.toggle("on", mode !== "cup" && !dared);
+    this.panes.cup.classList.toggle("on", mode === "cup");
+    this.duel.sync(dared);
+    // В испытании оружия нет.
+    this.fit.classList.toggle("off", mode === "duel");
+    this.how.classList.toggle("off", mode !== "duel" || dared !== null);
     fillPurse(this.wallet, profile);
     const { data } = profile;
     const at = CUP_TRACKS.indexOf(data.track);
@@ -129,16 +143,16 @@ export class HomeDeck {
       this.fitted[i].icon.innerHTML = ICONS[id];
       setText(this.fitted[i].name, MODULE_NAME[id]);
     });
-    fillStart(this.go, profile, mode);
+    fillStart(this.go, profile, mode, dared);
   }
 }
 
-const startText = (profile: Profile, mode: Mode): string =>
-  mode === "single" ? "До заїзду" : profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+const startText = (profile: Profile, mode: Mode, dared: Challenge | null): string =>
+  mode === "duel" ? (!dared ? "На час" : dared.table.some((l) => l.me) ? "Ще раз" : "Прийняти") : mode === "single" ? "До заїзду" : profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
 
 /** Длинная надпись мельче, чтобы осталась в одну строку. */
-export function fillStart(node: HTMLElement, profile: Profile, mode: Mode): void {
-  const text = startText(profile, mode);
+export function fillStart(node: HTMLElement, profile: Profile, mode: Mode, dared: Challenge | null = null): void {
+  const text = startText(profile, mode, dared);
   setText(node, text);
   node.classList.toggle("long", text.length > 10);
 }

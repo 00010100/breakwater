@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Match } from "../match";
+import type { RaceLike } from "../match";
 import type { CameraMode } from "./camera";
 import { GarageView } from "./garageView";
 import { PortMaterials } from "./materials";
@@ -8,6 +8,9 @@ import type { World } from "./world";
 
 /** Предел плотности пикселей для полной и простой графики. */
 const PIXEL_RATIO = { full: 1.5, simple: 1 };
+
+/** Четыре машины гонки или игрок и призрак. */
+const MAX_CARS = 4;
 
 /** Один canvas на всю игру. В каждый момент рисуется одна сцена: гараж или заезд. */
 export class GameRenderer {
@@ -43,10 +46,11 @@ export class GameRenderer {
   }
 
   /** Поставить трассу. Первая собирает и сцену заезда, дальше меняется только окружение. */
-  loadRace(match: Match, world: World, mode: CameraMode): RaceView {
-    this.built ??= new RaceView(match.sim.racers.length, this.materials, mode);
+  loadRace(race: RaceLike, world: World, mode: CameraMode): RaceView {
+    this.built ??= new RaceView(MAX_CARS, this.materials, mode);
     this.built.setSimple(this.simple);
-    this.built.load(match, world);
+    this.built.load(race.sim.track, world);
+    this.built.show(race);
     this.resize();
     this.renderer.compile(this.built.scene, this.built.camera);
     return this.built;

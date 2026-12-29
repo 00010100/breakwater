@@ -3,6 +3,7 @@ import { MINE_AFTER_RACES, PRICES } from "../../game/content/economy";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS } from "../../game/content/paints";
 import { MAX_LEVEL, PART_IDS, type PartId } from "../../game/content/upgrades";
 import { MODULE_IDS, type ModuleId } from "../../game/content/weapons";
+import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import { button, el, icon, setText } from "./dom";
 import { cssColor } from "./format";
@@ -174,10 +175,10 @@ export class GarageDeck {
   }
 
   /** viewed — машина на подиуме: её может ещё не быть у игрока. */
-  sync(profile: Profile, viewed: CarId, mode: Mode): void {
+  sync(profile: Profile, viewed: CarId, mode: Mode, challenge: Challenge | null): void {
     const { data } = profile;
     fillPurse(this.wallet, profile);
-    fillStart(this.go, profile, mode);
+    fillStart(this.go, profile, mode, challenge);
     setText(this.tag, carOf(viewed).name);
     this.syncWeapons(profile);
     this.syncCar(profile, viewed);

@@ -25,6 +25,8 @@ export interface CarPose {
   vy: number;
   /** Полупрозрачная машина проходит сквозь остальных. */
   ghost: boolean;
+  /** Насколько видно полупрозрачную машину, 0–1. По умолчанию целиком. */
+  shown?: number;
   /** Сколько секунд защиты осталось. */
   immune: number;
   breached: boolean;
@@ -166,6 +168,7 @@ export class CarFleet {
 
   update(poses: readonly CarPose[], frameSeconds: number): void {
     for (const { used } of this.kinds.values()) Object.assign(used, { solid: 0, faint: 0, shaded: 0 });
+    for (const { mesh, outline } of this.bodies.slice(poses.length)) mesh.visible = outline.visible = false;
     poses.forEach((p, i) => {
       const b = this.bodies[i];
       const { mesh, outline, kind } = b;
@@ -177,9 +180,11 @@ export class CarFleet {
       const { material } = mesh;
       if (material.transparent !== p.ghost) {
         material.transparent = p.ghost;
-        material.opacity = p.ghost ? GHOST_OPACITY : 1;
         material.needsUpdate = true;
       }
+      const shown = p.shown ?? 1;
+      material.opacity = p.ghost ? GHOST_OPACITY * shown : 1;
+      mesh.visible = shown > 0;
       mesh.position.set(p.x, 0, -p.y);
       mesh.rotation.set(b.pitch, -p.heading, b.roll, "YXZ");
 
@@ -192,6 +197,7 @@ export class CarFleet {
       this.at.set(p.x, 0, -p.y);
       this.m.compose(this.at, this.q.setFromEuler(this.euler.set(0, -p.heading, 0)), this.one);
       if (!p.ghost) kind.shadows.setMatrixAt(used.shaded++, this.m);
+      if (shown < 0.5) return;
       const batch = p.ghost ? kind.ghostWheels : kind.wheels;
       for (const z of [-1, 1]) {
         for (const x of [-1, 1]) {

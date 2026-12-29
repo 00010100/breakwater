@@ -1,4 +1,4 @@
-import type { Match } from "../match";
+import type { RaceLike } from "../match";
 import { threatsTo } from "../sim/threats";
 import { localVelocity } from "../sim/car";
 import type { CarState, SimEvent, WorldEvent } from "../sim/types";
@@ -170,7 +170,7 @@ export class GameAudio {
   }
 
   /** Каждый кадр: мотор, шины, отсчёт и предупреждение об атаке. */
-  frame({ sim, player }: Match, frameSeconds: number): void {
+  frame({ sim, player }: RaceLike, frameSeconds: number): void {
     if (!this.context || this.muted) return;
     const now = this.context.currentTime;
     const { forward, lateral } = localVelocity(player.car);

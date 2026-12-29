@@ -1,11 +1,12 @@
 import type { Loadout } from "../../game/content/weapons";
-import type { Match } from "../../game/match";
+import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
 import type { Cause, SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
 import type { Settings } from "../settings";
+import type { Rival } from "../trialRide";
 import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
@@ -48,6 +49,7 @@ interface Row {
 export class Hud {
   private readonly root: HTMLElement;
   private readonly place: HTMLElement;
+  private readonly cars: HTMLElement;
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
   private readonly best: HTMLElement;
@@ -63,6 +65,9 @@ export class Hud {
   private readonly map: MiniMap;
   private readonly weapons: WeaponHud;
   private names = new Map<string, string>();
+  /** Испытание: оружия нет, соперник только призрак. */
+  private solo = false;
+  private rival: Rival | null = null;
   private noteLeft = 0;
   private sinceMap = MAP_STEP;
   /** Подсказка по кнопкам на первых заездах. */
@@ -74,7 +79,7 @@ export class Hud {
     const standing = el("div", "standing", root);
     const place = el("div", "place", standing);
     this.place = el("b", "", place);
-    el("span", "", place, `/${cars}`);
+    this.cars = el("span", "", place);
     this.lap = el("div", "lap", standing);
     const table = el("div", "table", standing);
     this.rows = Array.from({ length: cars }, () => {
@@ -130,10 +135,17 @@ export class Hud {
     return this.steer;
   }
 
-  /** Другая трасса: новая карта и названия команд. */
-  bind(match: Match): void {
-    this.map.setTrack(match.sim.track);
-    this.names = new Map(match.teams.map((t) => [t.id, t.name]));
+  /** Другой заезд: карта и названия команд. solo — испытание без оружия, против призрака rival. */
+  bind(race: RaceLike, solo = false, rival: Rival | null = null): void {
+    this.map.setTrack(race.sim.track);
+    this.names = new Map(race.teams.map((t) => [t.id, t.name]));
+    this.solo = solo;
+    this.rival = rival;
+    this.root.classList.toggle("solo", solo);
+    this.root.classList.toggle("alone", solo && rival === null);
+    const cars = solo ? 2 : race.sim.racers.length;
+    setText(this.cars, `/${cars}`);
+    this.rows.forEach(({ row }, i) => row.classList.toggle("off", i >= cars));
   }
 
   show(on: boolean): void {
@@ -183,25 +195,28 @@ export class Hud {
   }
 
   /** Каждый кадр: отсчёт, место, таймер и сообщения. resume — отсчёт после паузы. */
-  frame(match: Match, frameSeconds: number, resume: number): void {
+  frame(match: RaceLike, frameSeconds: number, resume: number, ghostAt: { x: number; y: number } | null = null): void {
     const { sim, player } = match;
     const { race } = player;
     this.showLights(resume > 0 ? resume : sim.countdown, race.time, resume > 0);
-    setText(this.place, String(sim.placeOf(player)));
+    if (!this.solo) setText(this.place, String(sim.placeOf(player)));
     setText(this.lap, `Коло ${Math.min(sim.laps, Math.max(1, race.lap))}/${sim.laps}`);
     setText(this.time, formatTime(race.finish ?? race.time));
     setText(this.best, race.best === null ? "" : `Найкраще ${formatTime(race.best)}`);
-    this.showTable(match);
-    this.weapons.frame(match, frameSeconds);
+    if (this.solo) this.showRival(match);
+    else {
+      this.showTable(match);
+      this.weapons.frame(match, frameSeconds);
+    }
     const teaching = this.teach && race.time < KEYS_SECONDS;
     this.root.classList.toggle("teach", teaching);
 
     this.sinceMap += frameSeconds;
     if (this.sinceMap >= MAP_STEP) {
       this.sinceMap = 0;
-      this.map.setCars(
-        sim.racers.map((r, i) => ({ x: r.car.x, y: r.car.y, color: cssColor(match.teams[i].color), me: r === player })),
-      );
+      const cars = sim.racers.map((r, i) => ({ x: r.car.x, y: r.car.y, color: cssColor(match.teams[i].color), me: r === player }));
+      if (this.rival && ghostAt) cars.push({ ...ghostAt, color: cssColor(this.rival.color), me: false });
+      this.map.setCars(cars);
     }
 
     if (player.wrongWay && race.finish === null) {
@@ -219,30 +234,46 @@ export class Hud {
     if (on) setText(this.lights, countdown > 0 ? String(Math.ceil(countdown - 1e-6)) : "Старт!");
   }
 
+  /** Испытание: игрок и призрак. Кто впереди, решает время на последних общих воротах. */
+  private showRival({ player, teams }: RaceLike): void {
+    const { rival } = this;
+    if (!rival) return;
+    const i = Math.min(player.race.splits.length, rival.splits.length) - 1;
+    // Первые ворота — сама линия старта, сравнивать ещё нечего.
+    const behind = i < 1 ? 0 : player.race.splits[i] - rival.splits[i];
+    const mine = behind > 0 ? 1 : 0;
+    setText(this.place, String(mine + 1));
+    this.fill(this.rows[mine], teams[0].name, teams[0].color, "", true);
+    this.fill(this.rows[1 - mine], rival.name, rival.color, i < 1 ? "" : formatGap(-behind), false);
+  }
+
+  private fill({ row, dot, name, gap }: Row, title: string, tint: number, text: string, me: boolean): void {
+    row.classList.toggle("me", me);
+    const color = cssColor(tint);
+    if (dot.dataset.color !== color) {
+      dot.dataset.color = color;
+      dot.style.background = color;
+    }
+    setText(name, title);
+    setText(gap, text);
+  }
+
   /** Все машины по местам. Отрыв от игрока: минус — впереди него, плюс — позади. */
-  private showTable(match: Match): void {
+  private showTable(match: RaceLike): void {
     const { sim, player, teams } = match;
     const mine = sim.order.indexOf(player);
     sim.order.forEach((racer, i) => {
-      const { row, dot, name, gap } = this.rows[i];
       const team = teams[sim.racers.indexOf(racer)];
-      row.classList.toggle("me", racer === player);
-      const color = cssColor(team.color);
-      if (dot.dataset.color !== color) {
-        dot.dataset.color = color;
-        dot.style.background = color;
-      }
-      setText(name, team.name);
       const seconds = i < mine ? gapSeconds(racer, player) : gapSeconds(player, racer);
-      if (racer === player || seconds === null) setText(gap, "");
+      let gap = "";
       // Обогнали уже после последних ворот: точного отрыва ещё нет.
-      else if (seconds <= 0) setText(gap, "поруч");
-      else setText(gap, formatGap(i < mine ? -seconds : seconds));
+      if (racer !== player && seconds !== null) gap = seconds <= 0 ? "поруч" : formatGap(i < mine ? -seconds : seconds);
+      this.fill(this.rows[i], team.name, team.color, gap, racer === player);
     });
   }
 
   /** Дважды в секунду: числа для отладки. */
-  slow(match: Match, fps: FpsCounter, draws: number): void {
+  slow(match: RaceLike, fps: FpsCounter, draws: number): void {
     const { sim, player } = match;
     const { car, race, location } = player;
     const { forward, lateral } = localVelocity(car);

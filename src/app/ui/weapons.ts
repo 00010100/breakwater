@@ -1,4 +1,4 @@
-import type { Match } from "../../game/match";
+import type { RaceLike } from "../../game/match";
 import { COMBAT } from "../../game/content/weapons";
 import type { Slot } from "../../game/sim/types";
 import type { WeaponPads } from "../platform/input";
@@ -59,7 +59,7 @@ export class WeaponHud {
     this.slots.rear.shake = 0;
   }
 
-  frame({ player }: Match, frameSeconds: number): void {
+  frame({ player }: RaceLike, frameSeconds: number): void {
     const { fighter } = player;
     const part = fighter.breach > 0 ? 1 - fighter.breach / COMBAT.breach.seconds : fighter.armour / fighter.maxArmour;
     const mood = fighter.breach > 0 ? "broken" : part <= 0.4 ? "low" : "ok";
@@ -88,7 +88,7 @@ export class WeaponHud {
     this.show("rear", player, frameSeconds);
   }
 
-  private show(slot: Slot, player: Match["player"], frameSeconds: number): void {
+  private show(slot: Slot, player: RaceLike["player"], frameSeconds: number): void {
     const pad = this.slots[slot];
     const { fighter } = player;
     const { kind, cooldown } = fighter.loadout[slot];
