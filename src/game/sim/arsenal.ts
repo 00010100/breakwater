@@ -1,0 +1,257 @@
+import type { RocketDef } from "../content/weapons";
+import type { Racer } from "./racer";
+import type { Vec2 } from "./spline";
+import { firstWall, type Track } from "./track";
+import { armed, inBlast, layTrap, type Trap, wheelsInOil } from "./traps";
+import type { Cause, Commands, Slot, WorldEvent } from "./types";
+
+/** Ракета в полёте. */
+export interface Rocket {
+  id: number;
+  def: RocketDef;
+  owner: Racer;
+  x: number;
+  y: number;
+  /** Положение на прошлом такте: рендер интерполирует между ними. */
+  px: number;
+  py: number;
+  /** Направление полёта, радианы. Не меняется. */
+  heading: number;
+  /** Сколько метров ещё пролетит. */
+  left: number;
+}
+
+/** Зазор между задним бампером и ловушкой, метры. */
+const DROP_GAP = 0.3;
+
+/**
+ * Всё оружие заезда: ракеты в полёте и ловушки на дороге.
+ * Порядок внутри такта задаёт Simulation: команды → физика → попадания.
+ */
+export class Arsenal {
+  rockets: Rocket[] = [];
+  traps: Trap[] = [];
+  private readonly track: Track;
+  private readonly racers: readonly Racer[];
+  private nextId = 1;
+
+  constructor(track: Track, racers: readonly Racer[]) {
+    this.track = track;
+    this.racers = racers;
+  }
+
+  /** Пуск и сброс по командам машин. */
+  use(commands: readonly Commands[], events: WorldEvent[]): void {
+    this.racers.forEach((racer, i) => {
+      if (commands[i].fire && this.spend(racer, "front")) this.launch(racer, events);
+      if (commands[i].trap && this.spend(racer, "rear")) this.drop(racer, events);
+    });
+  }
+
+  private spend(racer: Racer, slot: Slot): boolean {
+    if (racer.race.finish !== null) return false;
+    const reason = racer.canFight ? racer.fighter.denial(slot) : "locked";
+    if (reason) {
+      racer.events.push({ type: "denied", slot, reason });
+      return false;
+    }
+    racer.fighter.spend(slot);
+    return true;
+  }
+
+  private launch(racer: Racer, events: WorldEvent[]): void {
+    const { car } = racer;
+    const def = racer.fighter.loadout.front;
+    // Ракета начинает путь от середины машины: цель вплотную к бамперу тоже считается.
+    this.rockets.push({
+      id: this.nextId++,
+      def,
+      owner: racer,
+      x: car.x,
+      y: car.y,
+      px: car.x,
+      py: car.y,
+      heading: racer.aim ? racer.aim.heading : car.heading,
+      left: def.range + racer.def.length / 2,
+    });
+    events.push({ type: "launch", x: car.x, y: car.y, by: racer.id });
+  }
+
+  private drop(racer: Racer, events: WorldEvent[]): void {
+    const { car, id } = racer;
+    const def = racer.fighter.loadout.rear;
+    const own = def.kind === "oil" ? def.length / 2 : 0.6;
+    const back = racer.def.length / 2 + own + DROP_GAP;
+    if (def.kind === "mine") {
+      const mines = this.traps.filter((t) => t.owner === id && t.def.kind === "mine");
+      if (mines.length >= def.limit) this.remove([mines[0]]);
+    }
+    const { trap, removed } = layTrap(this.track, this.traps, {
+      id: this.nextId++,
+      def,
+      owner: id,
+      carWidth: racer.def.width,
+      x: car.x - Math.sin(car.heading) * back,
+      y: car.y - Math.cos(car.heading) * back,
+    });
+    this.remove(removed);
+    this.traps.push(trap);
+    events.push({ type: "drop", x: trap.x, y: trap.y, by: id, trap: def.kind });
+  }
+
+  private remove(gone: readonly Trap[]): void {
+    if (gone.length > 0) this.traps = this.traps.filter((t) => !gone.includes(t));
+  }
+
+  /** Полёт, взрывы и масло после шага физики. */
+  update(dt: number, events: WorldEvent[]): void {
+    this.rockets = this.rockets.filter((r) => this.fly(r, dt, events));
+    this.traps = this.traps.filter((t) => this.watch(t, dt, events));
+  }
+
+  /** Проверяется весь отрезок за такт до первого препятствия. false — ракеты больше нет. */
+  private fly(rocket: Rocket, dt: number, events: WorldEvent[]): boolean {
+    const { def } = rocket;
+    const run = Math.min(def.speed * dt, rocket.left);
+    const from = { x: rocket.x, y: rocket.y };
+    const to = {
+      x: from.x + Math.sin(rocket.heading) * run,
+      y: from.y + Math.cos(rocket.heading) * run,
+    };
+    let at = firstWall(this.track, from, to);
+    let victim: Racer | null = null;
+    for (const racer of this.racers) {
+      if (racer === rocket.owner || racer.ghost) continue;
+      const t = enterCar(racer, from, to, def.radius);
+      if (t !== null && (at === null || t < at)) {
+        at = t;
+        victim = racer;
+      }
+    }
+
+    rocket.px = from.x;
+    rocket.py = from.y;
+    rocket.x = to.x;
+    rocket.y = to.y;
+    rocket.left -= run;
+    if (at === null && rocket.left > 1e-9) return true;
+    const t = at ?? 1;
+    events.push({
+      type: "blast",
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t,
+      cause: "rocket",
+      hit: victim !== null,
+    });
+    if (victim) this.strike(rocket.owner.id, victim, "rocket", def.damage);
+    return false;
+  }
+
+  /** false — ловушка исчезла: сработала или кончилось время. */
+  private watch(trap: Trap, dt: number, events: WorldEvent[]): boolean {
+    const { def, owner } = trap;
+    trap.age += dt;
+    if (trap.age >= def.life) return false;
+    if (!armed(trap)) return true;
+    const targets = this.racers.filter((r) => r.id !== owner && !r.ghost);
+    if (def.kind === "oil") {
+      for (const r of targets) {
+        if (!wheelsInOil(trap, def, r.car, r.def)) continue;
+        if (r.fighter.slip(def.grip, def.slide, def.block)) this.report(owner, r, "oil", "hit");
+      }
+      return true;
+    }
+    const caught = targets.filter((r) => inBlast(trap, def.radius, r.car));
+    if (caught.length === 0) return true;
+    events.push({ type: "blast", x: trap.x, y: trap.y, cause: "mine", hit: true });
+    for (const r of caught) this.strike(owner, r, "mine", def.damage);
+    return false;
+  }
+
+  private strike(by: string, victim: Racer, cause: Cause, damage: number): void {
+    this.report(by, victim, cause, victim.takeHit(damage));
+  }
+
+  private report(by: string, victim: Racer, cause: Cause, result: ReturnType<Racer["takeHit"]>): void {
+    victim.events.push({ type: "hurt", by, cause, result });
+    this.racers
+      .find((r) => r.id === by)
+      ?.events.push({ type: "scored", target: victim.id, cause, result });
+  }
+
+  /** Кого каждая машина видит на прицеле. Считается в конце такта. */
+  aim(): void {
+    for (const racer of this.racers) {
+      racer.aim =
+        racer.canFight && racer.race.finish === null ? pickTarget(this.track, racer, this.racers) : null;
+    }
+  }
+}
+
+/** Цель на прицеле и направление пуска, с которым ракета с ней встретится. */
+export interface Aim {
+  target: Racer;
+  heading: number;
+  /** Сколько метров пролетит ракета до встречи. */
+  distance: number;
+}
+
+/**
+ * Ближайшая цель, в которую ракета попадёт, если та не свернёт: встреча
+ * в пределах дальности, доворот в пределах конуса, стен на пути нет.
+ */
+export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[]): Aim | null {
+  const { car } = shooter;
+  const { speed, range, assist } = shooter.fighter.loadout.front;
+  let best: Aim | null = null;
+  for (const target of racers) {
+    if (target === shooter || target.ghost || target.race.finish !== null) continue;
+    const dx = target.car.x - car.x;
+    const dy = target.car.y - car.y;
+    const { vx, vy } = target.car;
+    // |d + v·t| = speed·t
+    const a = speed * speed - vx * vx - vy * vy;
+    const b = dx * vx + dy * vy;
+    const t = (b + Math.sqrt(b * b + a * (dx * dx + dy * dy))) / a;
+    const distance = speed * t;
+    if (distance > range + shooter.def.length / 2) continue;
+    if (best && distance >= best.distance) continue;
+    const meet = { x: target.car.x + vx * t, y: target.car.y + vy * t };
+    const heading = Math.atan2(meet.x - car.x, meet.y - car.y);
+    const turn = heading - car.heading;
+    if (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > assist) continue;
+    if (firstWall(track, car, target.car) !== null || firstWall(track, car, meet) !== null) continue;
+    best = { target, heading, distance };
+  }
+  return best;
+}
+
+/**
+ * Где отрезок from → to входит в кузов: доля 0–1 или null. Считается относительно
+ * машины, которая за этот такт тоже сдвинулась.
+ */
+export function enterCar(racer: Racer, from: Vec2, to: Vec2, radius: number): number | null {
+  const { car, def, from: was } = racer;
+  const fx = Math.sin(car.heading);
+  const fy = Math.cos(car.heading);
+  const local = (x: number, y: number) => [x * fy - y * fx, x * fx + y * fy];
+  const [ax, ay] = local(from.x - was.x, from.y - was.y);
+  const [bx, by] = local(to.x - car.x, to.y - car.y);
+  let enter = 0;
+  let leave = 1;
+  for (const [a, b, half] of [
+    [ax, bx, def.width / 2 + radius],
+    [ay, by, def.length / 2 + radius],
+  ]) {
+    const d = b - a;
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(a) > half) return null;
+      continue;
+    }
+    const t1 = (-half - a) / d;
+    const t2 = (half - a) / d;
+    enter = Math.max(enter, Math.min(t1, t2));
+    leave = Math.min(leave, Math.max(t1, t2));
+  }
+  return enter <= leave ? enter : null;
+}

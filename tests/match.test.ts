@@ -4,7 +4,7 @@ import { COUNTDOWN_SECONDS, Match } from "../src/game/match";
 import { FixedStepLoop } from "../src/game/sim/loop";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
 import { createCommands } from "../src/game/sim/types";
-import { AutoRace, track } from "./helpers";
+import { AutoRace, Battle, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -19,7 +19,12 @@ const snapshot = ({ sim }: Match) => ({
     race: structuredClone(r.race),
     distance: r.distance,
     ghost: r.ghost,
+    fighter: { ...r.fighter, cooldown: { ...r.fighter.cooldown } },
+    target: r.aim?.target.id ?? null,
   })),
+  rockets: sim.arsenal.rockets.map((r) => ({ ...r, owner: r.owner.id })),
+  traps: sim.arsenal.traps.map((t) => ({ ...t })),
+  events: structuredClone(sim.events),
 });
 
 describe("старт", () => {
@@ -66,11 +71,20 @@ describe("финиш", () => {
 describe("реванш", () => {
   it("посреди гонки даёт чистый старт: заезд совпадает с новым до последнего знака", () => {
     const old = new AutoRace(3).run(() => false, 50);
+    // Бой в разгаре: на трассе что-то лежит, броня и заряды потрачены.
+    old.run(() => old.match.sim.arsenal.traps.length > 1);
+    expect(old.racers.some((r) => r.fighter.armour < r.fighter.maxArmour)).toBe(true);
     old.match.restart(9);
     const fresh = new Match(track, 9);
     expect(snapshot(old.match)).toEqual(snapshot(fresh));
     for (let i = 0; i < 60 * 40; i++) {
-      const cmd = { steer: Math.sin(i / 40), brake: i % 90 < 10, reset: i === 1500 };
+      const cmd = {
+        steer: Math.sin(i / 40),
+        brake: i % 90 < 10,
+        reset: i === 1500,
+        fire: i % 200 === 0,
+        trap: i % 330 === 0,
+      };
       old.match.step(cmd);
       fresh.step(cmd);
     }
@@ -86,25 +100,44 @@ describe("реванш", () => {
     expect(match.sim.track).toBe(before);
     expect(match.sim.countdown).toBeCloseTo(COUNTDOWN_SECONDS, 6);
     expect(match.sim.placeOf(match.player)).toBe(4);
-    for (const { race: r, car, ghost } of match.sim.racers) {
+    expect(match.sim.arsenal.rockets).toEqual([]);
+    expect(match.sim.arsenal.traps).toEqual([]);
+    for (const { race: r, car, ghost, fighter } of match.sim.racers) {
+      expect(fighter).toMatchObject({ energy: 2, armour: 100, breach: 0, immune: 0, slide: 0 });
+      expect(fighter.cooldown).toEqual({ front: 0, rear: 0 });
       expect(r).toMatchObject({ lap: 0, laps: [], splits: [], finish: null, best: null, time: 0 });
       expect([car.vx, car.vy, ghost]).toEqual([0, 0, false]);
     }
   });
 });
 
+describe("выбор ловушки", () => {
+  it("до старта меняется сразу, в гонке — со следующего заезда", () => {
+    const match = new Match(track, 1);
+    const trap = () => match.player.fighter.loadout.rear.kind;
+    expect(trap()).toBe("oil");
+    expect(match.chooseTrap("mine")).toBe(true);
+    expect(trap()).toBe("mine");
+    for (let i = 0; i < COUNTDOWN_SECONDS * 60 + 30; i++) match.step(gas);
+    expect(match.chooseTrap("oil")).toBe(false);
+    expect(trap()).toBe("mine");
+    match.restart();
+    expect(trap()).toBe("oil");
+  });
+});
+
 describe("фиксированный шаг", () => {
-  it("вся гонка одинакова при 30, 60 и 120 кадрах в секунду", () => {
+  it("вся гонка с оружием одинакова при 30, 60 и 120 кадрах в секунду", () => {
     const run = (fps: number) => {
-      const race = new AutoRace(5);
+      const race = new Battle(5, "mine");
       const loop = new FixedStepLoop(() => {
-        if (race.match.sim.tick < 60 * 100) race.step();
+        if (race.match.sim.tick < 60 * 110) race.step();
       });
-      for (let i = 0; i < fps * 101; i++) loop.advance(1 / fps);
+      for (let i = 0; i < fps * 111; i++) loop.advance(1 / fps);
       return snapshot(race.match);
     };
     const base = run(60);
-    expect(base.tick).toBe(6000);
+    expect(base.tick).toBe(6600);
     expect(base.racers[0].race.finish).not.toBeNull();
     expect(run(30)).toEqual(base);
     expect(run(120)).toEqual(base);
@@ -117,7 +150,7 @@ describe("столкновения машин", () => {
       { id: "front", def: SHERSHEN, grid: { at: 40 + gap, offset } },
       { id: "back", def: SHERSHEN, grid: { at: 40, offset: 0 } },
     ]);
-  const stop = { steer: 0, brake: true, reset: false };
+  const stop = { ...createCommands(), brake: true };
   const between = ({ racers: [a, b] }: Simulation) =>
     Math.hypot(a.car.x - b.car.x, a.car.y - b.car.y);
 

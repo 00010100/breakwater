@@ -1,8 +1,9 @@
 import RAPIER from "@dimforge/rapier2d-compat";
+import { Arsenal } from "./arsenal";
 import { Racer, type RacerEntry, WALL_GROUPS } from "./racer";
 import { standings } from "./standings";
 import type { Track } from "./track";
-import type { CarState, Commands } from "./types";
+import type { CarState, Commands, WorldEvent } from "./types";
 
 /** Фиксированный шаг симуляции. */
 export const SIM_DT = 1 / 60;
@@ -27,6 +28,10 @@ export class Simulation {
   racers!: readonly Racer[];
   /** Те же машины по местам, первая — лидер. */
   order!: readonly Racer[];
+  /** Ракеты и ловушки. */
+  arsenal!: Arsenal;
+  /** События последнего такта в точках трассы: пуски, взрывы. */
+  events: WorldEvent[] = [];
 
   private entries!: readonly RacerEntry[];
   private readonly countdownTicks: number;
@@ -64,6 +69,8 @@ export class Simulation {
     this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps));
     this.byCollider = new Map(this.racers.map((r) => [r.collider, r]));
     this.order = standings(this.racers);
+    this.arsenal = new Arsenal(this.track, this.racers);
+    this.events = [];
   }
 
   /**
@@ -89,18 +96,26 @@ export class Simulation {
     return this.order.indexOf(racer) + 1;
   }
 
-  /** Один такт: команды → тяга, тормоз и сцепление → физика → ворота, правила и места. */
+  /**
+   * Один такт: команды → тяга, тормоз и сцепление, пуски и сбросы → физика →
+   * попадания → ворота и правила → заряды → места и прицелы.
+   */
   step(commands: readonly Commands[]): void {
     for (const r of this.racers) r.events = [];
+    this.events = [];
     this.tick += 1;
     // До зелёного сигнала машины стоят на решётке.
     if (this.tick <= this.countdownTicks) return;
 
     this.racers.forEach((r, i) => r.applyCommands(commands[i], SIM_DT));
+    this.arsenal.use(commands, this.events);
     this.world.step(this.queue);
     this.readCollisions();
+    for (const r of this.racers) r.readBody();
+    this.arsenal.update(SIM_DT, this.events);
     this.racers.forEach((r, i) => r.finishStep(commands[i], SIM_DT, this.racers));
     this.order = standings(this.racers);
+    this.arsenal.aim();
   }
 
   private readCollisions(): void {

@@ -1,3 +1,5 @@
+import type { TrapId } from "./weapons";
+
 /** Насколько хорошо едет бот. Стартовые гипотезы для тестов. */
 export interface BotSkill {
   /** Доля предела сцепления, с которой бот проходит повороты. */
@@ -12,6 +14,23 @@ export interface BotSkill {
   longWay: number;
 }
 
+/** Как бот пользуется оружием. Заряды у всех одинаковые. */
+export interface BotFight {
+  trap: TrapId;
+  /** Сколько секунд держит цель на прицеле до выстрела. Цель это видит. */
+  aim: number;
+  /** Стреляет только на прямой. */
+  straightOnly: boolean;
+  /** Сколько зарядов не тратит на ракету. */
+  reserve: number;
+  /** Сколько секунд терпит преследователя, прежде чем сбросить ловушку. */
+  tail: number;
+  /** При стольких зарядах и меньше сворачивает на полосу подзарядки. -1 — никогда. */
+  recharge: number;
+  /** Шанс вовремя заметить ловушку на дороге, 0–1. */
+  notice: number;
+}
+
 export interface TeamDef {
   id: string;
   name: string;
@@ -20,6 +39,7 @@ export interface TeamDef {
 
 export interface RivalDef extends TeamDef {
   skill: BotSkill;
+  fight: BotFight;
 }
 
 export const PLAYER: TeamDef = { id: "player", name: "Ти", color: 0xf2c230 };
@@ -31,18 +51,24 @@ export const RIVALS: readonly RivalDef[] = [
     name: "Краб",
     color: 0xd8432e,
     skill: { pace: 0.68, line: 0.6, reaction: 0.15, mistakes: 0.5, longWay: 0.1 },
+    // Агрессор: бережёт ракету для прямой.
+    fight: { trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 1.2, recharge: -1, notice: 0.85 },
   },
   {
     id: "yakir",
     name: "Якір",
     color: 0x3b7ddd,
     skill: { pace: 0.62, line: 0.45, reaction: 0.22, mistakes: 0.8, longWay: 0.35 },
+    // Защитник: держит заряд на масло и льёт его под преследователя.
+    fight: { trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.3, recharge: -1, notice: 0.75 },
   },
   {
     id: "baklan",
     name: "Баклан",
     color: 0xe9ecef,
     skill: { pace: 0.56, line: 0.35, reaction: 0.3, mistakes: 1.2, longWay: 0.2 },
+    // Технарь: с пустой батареей уходит на полосы подзарядки.
+    fight: { trap: "mine", aim: 0.8, straightOnly: false, reserve: 0, tail: 0.8, recharge: 0, notice: 0.65 },
   },
 ];
 

@@ -29,6 +29,7 @@ export interface CarDef {
   cornerDrag: number;
   /** Как быстро кузов набирает угловую скорость, рад/с². */
   yawAccel: number;
+  armour: number;
 }
 
 /** Хэтчбек «Шершень»: 112 км/ч, 0–80 км/ч за 3,2 с. */
@@ -53,4 +54,5 @@ export const SHERSHEN: CarDef = {
   brakeTurnIn: 1.5,
   cornerDrag: 0.3,
   yawAccel: 16,
+  armour: 100,
 };

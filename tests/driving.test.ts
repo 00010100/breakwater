@@ -10,7 +10,7 @@ import { driveLaps, newSim, type Solo, throughButtons, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
-const cmd = (steer = 0, brake = false) => ({ steer, brake, reset: false });
+const cmd = (steer = 0, brake = false) => ({ ...createCommands(), steer, brake });
 const routes = [MAIN, ...track.branches.map((b) => b.id)];
 const returns = (sim: Solo) => sim.race.laps.reduce((n, l) => n + l.returns, 0);
 const touches = (sim: Solo) => sim.race.laps.reduce((n, l) => n + l.touches, 0);

@@ -1,6 +1,11 @@
+import { Bot } from "../src/game/ai/bot";
 import { Driver, type DriverOptions } from "../src/game/ai/driver";
+import { seeded } from "../src/game/ai/random";
+import { buildRoutes } from "../src/game/ai/route";
 import { SHERSHEN } from "../src/game/content/cars";
+import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
+import type { TrapId } from "../src/game/content/weapons";
 import { Match } from "../src/game/match";
 import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
@@ -103,5 +108,40 @@ export class AutoRace {
       onStep?.();
     }
     return this;
+  }
+}
+
+const routes = buildRoutes(track);
+
+/** Гонка, где стреляют все: за игрока едет сильный бот с выбранной ловушкой. */
+export class Battle {
+  readonly match: Match;
+  private readonly bot: Bot;
+  private readonly cmd = createCommands();
+
+  constructor(seed: number, trap: TrapId) {
+    this.match = new Match(track, seed, trap);
+    const skill = { pace: 0.75, line: 0.65, reaction: 0.15, mistakes: 0.5, longWay: 0 };
+    const fight: BotFight = {
+      trap,
+      aim: 0.2,
+      straightOnly: false,
+      reserve: 0,
+      tail: 0.5,
+      recharge: 0,
+      notice: 0.9,
+    };
+    this.bot = new Bot(routes, skill, seeded(seed + 900), fight);
+  }
+  get racers() {
+    return this.match.sim.racers;
+  }
+  get finished(): boolean {
+    return this.racers.every((r) => r.race.finish !== null);
+  }
+  step(): void {
+    const { sim, player } = this.match;
+    if (sim.countdown === 0) this.bot.drive(player, sim.racers, this.cmd, sim.arsenal.traps);
+    this.match.step(this.cmd);
   }
 }

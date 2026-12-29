@@ -1,9 +1,12 @@
-import type { BotSkill } from "../content/rivals";
+import type { BotFight, BotSkill } from "../content/rivals";
+import type { ChargeStripDef } from "../content/types";
 import { approach, clamp, localVelocity } from "../sim/car";
 import type { Racer } from "../sim/racer";
 import { MAIN } from "../sim/track";
-import type { Commands } from "../sim/types";
+import type { Trap } from "../sim/traps";
+import { type Commands, createCommands } from "../sim/types";
 import { reachFor, steerTo } from "./driver";
+import { type Chaser, Gunner } from "./gunner";
 import type { Random } from "./random";
 import type { Route, RoutePosition } from "./route";
 
@@ -14,12 +17,20 @@ const HOLD_SECONDS = 0.5;
 /** Расстояние между тремя боковыми линиями, метры. */
 const LANE_WIDTH = 2.9;
 const LANES = [0, -1, 1];
+/** Ловушка на пути: можно уйти и на крайние линии. */
+const WIDE_LANES = [0, -1, 1, -2, 2];
 /** Меньше этого между серединами машин поперёк дороги — уже касание, метры. */
 const SIDE_CLEARANCE = 2.4;
 /** Машины ближе этого вдоль дороги едут бок о бок. */
 const ALONGSIDE = 5.2;
 /** Как далеко вперёд замечать соперников. */
 const SIGHT = 32;
+/** Насколько далеко назад виден преследователь. */
+const MIRROR = 32;
+/** За сколько метров до полосы подзарядки начинать на неё сворачивать. */
+const DETOUR_FROM = 40;
+/** За сколько секунд машина переходит с гоночной линии на полосу. */
+const DETOUR_SECONDS = 1.3;
 /** За сколько метров до развилки выбирать ветку. */
 const FORK_FROM = 70;
 /** Медленнее этого бот не тормозит, чтобы не встать, м/с. */
@@ -33,17 +44,29 @@ interface Seen {
   speed: number;
 }
 
+/** Ловушка глазами бота. */
+interface Hazard {
+  gap: number;
+  offset: number;
+  /** Ближе этого к середине ловушки ехать нельзя, метры. */
+  reach: number;
+  cost: number;
+}
+
 /** Решение, которое сработает после задержки реакции. */
 interface Decision {
   at: number;
   lane: number;
   follow: number;
+  /** В кого стрелять. */
+  fireAt: Racer | null;
+  trap: boolean;
 }
 
 /**
- * Соперник. Видит то же, что человек, и отдаёт те же команды: руль, тормоз.
- * Держит гоночную линию или одну из двух соседних, объезжает машины впереди
- * и не таранит их. Сложность задают запас в поворотах, реакция и ошибки.
+ * Соперник. Видит то же, что человек, и отдаёт те же команды: руль, тормоз,
+ * выстрел, ловушка. Держит гоночную линию или одну из двух соседних, объезжает
+ * машины и ловушки впереди. Сложность задают запас в поворотах, реакция и ошибки.
  */
 export class Bot {
   private readonly routes: readonly Route[];
@@ -64,31 +87,50 @@ export class Bot {
   private slip = { pace: 1, until: 0 };
   /** Задержка на старте, такты. */
   private readonly launch: number;
+  /** Оружие. Без него бот только едет. */
+  private readonly fight: BotFight | null;
+  private readonly gunner: Gunner | null;
+  private readonly orders = createCommands();
+  /** Полоса подзарядки, на которую бот сворачивает, и насколько он уже на ней, 0–1. */
+  private detour: ChargeStripDef | null = null;
+  private pull = 0;
+  /** Сдвиг этой полосы от центра дороги, метры. */
+  private strip = 0;
+  /** Какие ловушки бот заметил, а какие проглядел. */
+  private readonly noticed = new Map<number, boolean>();
 
-  constructor(routes: readonly Route[], skill: BotSkill, random: Random) {
+  constructor(routes: readonly Route[], skill: BotSkill, random: Random, fight?: BotFight) {
     this.routes = routes;
     this.skill = skill;
     this.random = random;
+    this.fight = fight ?? null;
+    this.gunner = fight ? new Gunner(fight, random) : null;
     this.route = routes[0];
     this.launch = Math.round((0.1 + random() * 0.25) * 60);
   }
 
-  drive(self: Racer, all: readonly Racer[], out: Commands): void {
+  drive(self: Racer, all: readonly Racer[], out: Commands, traps: readonly Trap[] = []): void {
     out.steer = 0;
     out.brake = false;
     out.reset = false;
+    out.fire = false;
+    out.trap = false;
     this.tick += 1;
     if (this.tick <= this.launch) {
       out.brake = true;
       return;
     }
 
+    this.gunner?.watch(self, 1 / 60);
     const speed = Math.max(0, localVelocity(self.car).forward);
     const me = this.chooseBranch(self, this.locate(self), all);
-    if (this.tick % THINK_TICKS === 0) this.think(self, me, speed, all);
+    if (this.tick % THINK_TICKS === 0) this.think(self, me, speed, all, traps);
     while (this.pending.length > 0 && this.pending[0].at <= this.tick) {
       const next = this.pending.shift()!;
       this.follow = next.follow;
+      // Пока бот нажимал, цель могла уйти или смениться на ту, что его не видела.
+      out.fire ||= next.fireAt !== null && self.aim?.target === next.fireAt;
+      out.trap ||= next.trap;
       if (next.lane !== this.lane) {
         this.lane = next.lane;
         this.laneSince = this.tick;
@@ -98,6 +140,7 @@ export class Bot {
     // Перестроение занимает время и на малой скорости идёт медленнее.
     const rate = clamp(speed * 0.22, 1, 5);
     this.shift = approach(this.shift, this.lane * LANE_WIDTH, rate / 60);
+    this.pull = approach(this.pull, this.detour ? 1 : 0, 1 / (60 * DETOUR_SECONDS));
 
     const { def, car } = self;
     const goal = me.r + reachFor(def, speed);
@@ -129,7 +172,8 @@ export class Bot {
 
   private offsetAt(r: number, shift: number): number {
     const limit = this.route.limit(r);
-    return clamp(this.route.ideal(r) * this.skill.line + shift, -limit, limit);
+    const usual = clamp(this.route.ideal(r) * this.skill.line + shift, -limit, limit);
+    return usual + (this.strip - usual) * this.pull;
   }
 
   private see(others: readonly Racer[], self: Racer, me: RoutePosition): Seen[] {
@@ -146,22 +190,105 @@ export class Bot {
     return seen;
   }
 
-  private think(self: Racer, me: RoutePosition, speed: number, all: readonly Racer[]): void {
+  private think(
+    self: Racer,
+    me: RoutePosition,
+    speed: number,
+    all: readonly Racer[],
+    traps: readonly Trap[],
+  ): void {
     const seen = self.ghost ? [] : this.see(all, self, me);
+    const hazards = self.ghost ? [] : this.spot(traps, self, me);
+    this.chooseDetour(self, me, hazards);
     const held = (this.tick - this.laneSince) / 60 < HOLD_SECONDS;
-    const lane = held ? this.lane : this.chooseLane(me, speed, seen);
+    const lane = held ? this.lane : this.chooseLane(me, speed, seen, hazards);
+    this.orders.fire = false;
+    this.orders.trap = false;
+    if (this.gunner) {
+      const bend = this.bendAhead(me.r, self.aim?.distance ?? 0);
+      this.gunner.think(self, THINK_TICKS / 60, this.chasers(self, me, all), bend, this.orders);
+    }
     this.pending.push({
       at: this.tick + Math.round(this.skill.reaction * 60),
       lane,
       follow: this.followSpeed(me, seen),
+      fireAt: this.orders.fire ? (self.aim?.target ?? null) : null,
+      trap: this.orders.trap,
     });
     this.maybeSlip();
   }
 
-  private chooseLane(me: RoutePosition, speed: number, seen: readonly Seen[]): number {
+  /** Чужие ловушки впереди, которые бот заметил. */
+  private spot(traps: readonly Trap[], self: Racer, me: RoutePosition): Hazard[] {
+    const hazards: Hazard[] = [];
+    for (const trap of traps) {
+      if (trap.owner === self.id) continue;
+      const at = this.route.locate(trap.location, trap.x, trap.y);
+      if (!at) continue;
+      const gap = this.route.ahead(me.r, at.r);
+      if (gap < 0 || gap > SIGHT) continue;
+      let sees = this.noticed.get(trap.id);
+      if (sees === undefined) {
+        sees = this.random() < (this.fight?.notice ?? 1);
+        this.noticed.set(trap.id, sees);
+      }
+      if (!sees) continue;
+      const mine = trap.def.kind === "mine";
+      const reach = trap.halfWidth + self.def.width / 2 + 0.25;
+      hazards.push({ gap, offset: at.offset, reach, cost: mine ? 5 : 3 });
+    }
+    return hazards;
+  }
+
+  private chasers(self: Racer, me: RoutePosition, all: readonly Racer[]): Chaser[] {
+    const out: Chaser[] = [];
+    for (const o of all) {
+      if (o === self || o.ghost || o.race.finish !== null) continue;
+      const at = this.route.locate(o.location, o.car.x, o.car.y);
+      if (!at) continue;
+      const behind = -this.route.ahead(me.r, at.r);
+      if (behind > 0 && behind < MIRROR) {
+        out.push({ behind, aside: Math.abs(at.offset - me.offset) });
+      }
+    }
+    return out;
+  }
+
+  /** Самый крутой изгиб дороги на ближайших метрах. */
+  private bendAhead(r: number, metres: number): number {
+    let bend = 0;
+    for (let d = 0; d <= metres; d += 4) {
+      bend = Math.max(bend, Math.abs(this.route.center(r + d).curvature));
+    }
+    return bend;
+  }
+
+  /** С пустой батареей свернуть на полосу подзарядки, если она ещё не пройдена на этом круге. */
+  private chooseDetour(self: Racer, me: RoutePosition, hazards: readonly Hazard[]): void {
+    const { fight } = this;
+    this.detour = null;
+    if (!fight || self.race.lap === 0 || self.race.finish !== null) return;
+    if (self.fighter.energy > fight.recharge) return;
+    for (const strip of this.route.strips) {
+      if (self.race.strips.includes(strip.id)) continue;
+      const from = this.route.ahead(me.r, this.route.along(strip.path, strip.from)!);
+      const to = this.route.ahead(me.r, this.route.along(strip.path, strip.to)!);
+      if (from > DETOUR_FROM || to < 8) continue;
+      if (hazards.some((h) => Math.abs(h.offset - strip.offset) < h.reach)) continue;
+      this.detour = strip;
+      this.strip = strip.offset;
+    }
+  }
+
+  private chooseLane(
+    me: RoutePosition,
+    speed: number,
+    seen: readonly Seen[],
+    hazards: readonly Hazard[],
+  ): number {
     let best = this.lane;
     let bestCost = Infinity;
-    for (const lane of LANES) {
+    for (const lane of hazards.length > 0 ? WIDE_LANES : LANES) {
       let cost = Math.abs(lane) * 0.4 + (lane === this.lane ? 0 : 0.25);
       for (const o of seen) {
         const mine = this.offsetAt(me.r + o.gap, lane * LANE_WIDTH);
@@ -179,6 +306,11 @@ export class Bot {
           // Сзади догоняют: не бросаться под нос.
           cost += 1;
         }
+      }
+      for (const h of hazards) {
+        const aside = Math.abs(this.offsetAt(me.r + h.gap, lane * LANE_WIDTH) - h.offset);
+        // Если не объехать совсем, лучше задеть край.
+        if (aside < h.reach) cost += h.cost + (h.reach - aside);
       }
       if (cost < bestCost) {
         bestCost = cost;
@@ -209,7 +341,9 @@ export class Bot {
     const pace = this.skill.pace * (this.tick < this.slip.until ? this.slip.pace : 1);
     const stopping = (speed * speed) / (2 * def.brakeDecel) + 6;
     for (let d = 0; d <= stopping; d += 2) {
-      const bend = Math.abs(this.route.curvature(r + d, this.skill.line, this.shift));
+      const usual = this.route.curvature(r + d, this.skill.line, this.shift);
+      const onStrip = this.pull > 0 ? this.route.curvature(r + d, 0, this.strip) : usual;
+      const bend = Math.abs(usual + (onStrip - usual) * this.pull);
       const limit2 = (pace * def.grip) / Math.max(1e-4, bend);
       if (speed * speed > limit2 + 2 * def.brakeDecel * 0.8 * d) return true;
     }
@@ -228,7 +362,9 @@ export class Bot {
     this.forkLap = race.lap;
     // Короткая быстрее, но узкая: если впереди близко едут, длинная заманчивее.
     const busy = this.see(all, self, me).some((o) => o.gap > 4 && o.gap < 22);
-    const chance = this.skill.longWay + (busy ? 0.3 : 0);
+    // С пустой батареей длинная ветка с полосой нужнее быстрой.
+    const empty = this.fight !== null && self.fighter.energy <= this.fight.recharge;
+    const chance = empty ? 1 : this.skill.longWay + (busy ? 0.3 : 0);
     const route = this.random() < chance ? fork : this.routes[0];
     return route === this.route ? me : this.takeRoute(route, self);
   }

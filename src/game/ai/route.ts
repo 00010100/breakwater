@@ -1,3 +1,4 @@
+import type { ChargeStripDef } from "../content/types";
 import type { PathSample, Vec2 } from "../sim/spline";
 import { MAIN, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
 
@@ -38,6 +39,11 @@ export class Route {
     const n = Math.round(this.length);
     this.step = this.length / n;
     this.line = this.buildLine(n);
+  }
+
+  /** Полосы подзарядки на этом маршруте. */
+  get strips(): readonly ChargeStripDef[] {
+    return this.track.strips.filter((q) => this.along(q.path, q.from) !== null);
   }
 
   /** Метр главного пути, где маршрут уходит на ветку. */
@@ -100,6 +106,15 @@ export class Route {
       offset: a.offset + (b.offset - a.offset) * t,
       curvature: a.curvature + (b.curvature - a.curvature) * t,
     };
+  }
+
+  /** Метр маршрута для точки на пути трассы. null — маршрут там не проходит. */
+  along(path: string, s: number): number | null {
+    const b = this.branch;
+    if (path === this.id && b) return b.from + s;
+    if (path !== MAIN) return null;
+    if (!b || s <= b.from) return s;
+    return s >= b.to ? s + b.path.length - (b.to - b.from) : null;
   }
 
   /** Где машина на этом маршруте. null — она на другой ветке. */

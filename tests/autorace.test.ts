@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { LAPS } from "../src/game/match";
 import { loadPhysics } from "../src/game/sim/sim";
+import { createCommands } from "../src/game/sim/types";
 import { AutoRace, track } from "./helpers";
 
 beforeAll(loadPhysics);
@@ -64,7 +65,7 @@ describe("игрок мешает", () => {
     const race = new AutoRace(at);
     const { match } = race;
     const rivals = race.racers.slice(1);
-    const parked = { steer: 0, brake: true, reset: false };
+    const parked = { ...createCommands(), brake: true };
     race.run(() => match.player.race.lap >= 1 && match.player.location.progress > at);
     while (rivals.some((r) => r.race.finish === null) && match.sim.time < 180) match.step(parked);
     for (const r of rivals) expect(r.race.finish).toBeLessThan(125);

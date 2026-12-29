@@ -1,6 +1,7 @@
 // Симуляция работает в плоскости x/y (метры, секунды, радианы).
 // Рендер отображает x/y симуляции в x/z мира Three.js.
 // Здесь нет зависимостей от DOM или Three.js.
+import type { TrapId } from "../content/weapons";
 
 /** Команды одного такта. Человек и бот формируют одинаковые команды. */
 export interface Commands {
@@ -10,7 +11,20 @@ export interface Commands {
   brake: boolean;
   /** Вернуть машину на последнюю безопасную точку. */
   reset: boolean;
+  /** Выстрелить передним модулем. */
+  fire: boolean;
+  /** Сбросить ловушку заднего модуля. */
+  trap: boolean;
 }
+
+/** Модули: передний и задний. */
+export type Slot = "front" | "rear";
+/** Чем попали. */
+export type Cause = "rocket" | "mine" | "oil";
+/** Почему модуль не сработал. */
+export type Denial = "locked" | "energy" | "cooldown";
+/** hit — броня выдержала, breach — пробой, immune — машина под защитой. */
+export type HitResult = "hit" | "breach" | "immune";
 
 export interface CarState {
   x: number;
@@ -59,12 +73,34 @@ export interface RaceState {
   finish: number | null;
 }
 
+/** Событие одной машины. */
 export type SimEvent =
   | { type: "lap"; record: LapRecord }
   | { type: "strip"; id: string }
   | { type: "touch" }
   | { type: "bump" }
   | { type: "finish" }
-  | { type: "return" };
+  | { type: "return" }
+  /** Заряд восстановился сам. */
+  | { type: "charge" }
+  | { type: "denied"; slot: Slot; reason: Denial }
+  /** В эту машину попали. by — чья атака. */
+  | { type: "hurt"; by: string; cause: Cause; result: HitResult }
+  /** Эта машина попала в машину target. */
+  | { type: "scored"; target: string; cause: Cause; result: HitResult }
+  /** Пробой закончился, броня снова полная. */
+  | { type: "repaired" };
 
-export const createCommands = (): Commands => ({ steer: 0, brake: false, reset: false });
+/** Событие в точке трассы: для эффектов и звука. */
+export type WorldEvent =
+  | { type: "launch"; x: number; y: number; by: string }
+  | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
+  | { type: "blast"; x: number; y: number; cause: "rocket" | "mine"; hit: boolean };
+
+export const createCommands = (): Commands => ({
+  steer: 0,
+  brake: false,
+  reset: false,
+  fire: false,
+  trap: false,
+});

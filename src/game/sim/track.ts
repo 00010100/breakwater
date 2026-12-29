@@ -49,6 +49,8 @@ export interface Track {
   main: Path;
   branches: TrackBranch[];
   walls: Wall[];
+  /** Все отрезки стен подряд: ax, ay, bx, by. Для ракеты и прямой видимости. */
+  wallSegments: Float64Array;
   gates: Gate[];
   strips: ChargeStripDef[];
 }
@@ -187,7 +189,43 @@ export function buildTrack(def: TrackDef): Track {
     return { at, segments };
   });
 
-  return { def, main, branches, walls, gates, strips: [...def.strips] };
+  const wallSegments = Float64Array.from(
+    walls.flatMap(({ points }) =>
+      points.flatMap((a, i) => {
+        const b = points[(i + 1) % points.length];
+        return [a.x, a.y, b.x, b.y];
+      }),
+    ),
+  );
+  return { def, main, branches, walls, wallSegments, gates, strips: [...def.strips] };
+}
+
+/** Первая стена на отрезке from → to: доля отрезка 0–1 или null, если путь свободен. */
+export function firstWall(track: Track, from: Vec2, to: Vec2): number | null {
+  const w = track.wallSegments;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const minX = Math.min(from.x, to.x);
+  const maxX = Math.max(from.x, to.x);
+  const minY = Math.min(from.y, to.y);
+  const maxY = Math.max(from.y, to.y);
+  let first: number | null = null;
+  for (let i = 0; i < w.length; i += 4) {
+    const ax = w[i];
+    const ay = w[i + 1];
+    const bx = w[i + 2];
+    const by = w[i + 3];
+    if ((ax < minX && bx < minX) || (ax > maxX && bx > maxX)) continue;
+    if ((ay < minY && by < minY) || (ay > maxY && by > maxY)) continue;
+    const ex = bx - ax;
+    const ey = by - ay;
+    const cross = dx * ey - dy * ex;
+    if (cross === 0) continue;
+    const t = ((ax - from.x) * ey - (ay - from.y) * ex) / cross;
+    const u = ((ax - from.x) * dy - (ay - from.y) * dx) / cross;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && (first === null || t < first)) first = t;
+  }
+  return first;
 }
 
 export const pathOf = (track: Track, id: string): Path =>

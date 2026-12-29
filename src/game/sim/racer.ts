@@ -1,10 +1,13 @@
 import RAPIER from "@dimforge/rapier2d-compat";
 import type { CarDef } from "../content/cars";
 import type { GridSlot } from "../content/types";
+import { COMBAT, type Loadout, ROCKET, TRAPS } from "../content/weapons";
+import type { Aim } from "./arsenal";
 import { drive, localVelocity } from "./car";
+import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
 import { locate, MAIN, pathOf, type Track, type TrackLocation } from "./track";
-import type { CarState, Commands, RaceState, SimEvent } from "./types";
+import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
 const STUCK_SECONDS = 2;
@@ -30,9 +33,11 @@ export interface RacerEntry {
   id: string;
   def: CarDef;
   grid: GridSlot;
+  /** Модули. Если не указаны, ракета и масло. */
+  loadout?: Loadout;
 }
 
-/** Одна машина в заезде: кузов в физике, круги, возврат на трассу. */
+/** Одна машина в заезде: кузов в физике, круги, броня и заряды, возврат на трассу. */
 export class Racer {
   readonly id: string;
   readonly def: CarDef;
@@ -49,6 +54,11 @@ export class Racer {
   ghost = false;
   /** Номер кузова в физике: по нему находится пара в событиях столкновений. */
   readonly collider: number;
+  readonly fighter: Fighter;
+  /** Кто на прицеле у ракеты. */
+  aim: Aim | null = null;
+  /** Где машина была в начале такта. */
+  readonly from = { x: 0, y: 0 };
 
   private readonly track: Track;
   private readonly rules: RaceRules;
@@ -65,12 +75,12 @@ export class Racer {
   private stuckAt = { x: 0, y: 0 };
   private wrongWayTime = 0;
   private safe: { path: string; s: number };
-  private from = { x: 0, y: 0 };
 
   constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number) {
     this.track = track;
     this.id = entry.id;
     this.def = entry.def;
+    this.fighter = new Fighter(entry.loadout ?? { front: ROCKET, rear: TRAPS.oil }, entry.def.armour);
 
     const { mass, length, width } = this.def;
     this.inertia = (mass * (length * length + width * width)) / 12;
@@ -102,6 +112,11 @@ export class Racer {
 
   get race(): RaceState {
     return this.rules.state;
+  }
+
+  /** Оружие уже разрешено. Прозрачная после возврата машина в бою не участвует. */
+  get canFight(): boolean {
+    return !this.ghost && this.race.time >= COMBAT.lockSeconds;
   }
 
   /** Поставить машину на трассу носом по ходу движения. */
@@ -147,13 +162,25 @@ export class Racer {
     this.readBody();
   }
 
+  /** Попадание: броня, потеря скорости, пробой. */
+  takeHit(damage: number): HitResult {
+    const { vx, vy } = this.car;
+    const { result, keep } = this.fighter.hit(damage, Math.hypot(vx, vy));
+    if (keep < 1) {
+      const j = this.def.mass * (keep - 1);
+      this.body.applyImpulse({ x: vx * j, y: vy * j }, true);
+      this.readBody();
+    }
+    return result;
+  }
+
   /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
   applyCommands(cmd: Commands, dt: number): void {
     if (cmd.reset) this.returnToTrack();
     this.from.x = this.car.x;
     this.from.y = this.car.y;
 
-    const forces = drive(this.def, this.car, cmd, dt);
+    const forces = drive(this.def, this.car, cmd, dt, this.fighter.condition);
     const { mass } = this.def;
     this.body.applyImpulse({ x: forces.dvx * mass, y: forces.dvy * mass }, true);
     this.body.applyTorqueImpulse(-forces.dYaw * this.inertia, true);
@@ -175,9 +202,8 @@ export class Racer {
     this.bumpStarted = true;
   }
 
-  /** Конец такта: положение после физики, ворота и правила. */
+  /** Конец такта: ворота и правила, потом заряды и таймеры боя. */
   finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
-    this.readBody();
     this.updateContacts(dt);
     this.location = locate(this.track, this.car.x, this.car.y);
     this.rules.update(this.from, this.car, this.location, dt, this.events);
@@ -186,9 +212,11 @@ export class Racer {
     this.updateStuck(cmd, dt);
     this.updateGhost(dt, others);
     this.distance = this.rules.distance(this.location.progress);
+    this.fighter.settle(dt, this.events);
   }
 
-  private readBody(): void {
+  /** Забрать положение и скорость из физики. */
+  readBody(): void {
     const p = this.body.translation();
     const v = this.body.linvel();
     this.car.x = p.x;
