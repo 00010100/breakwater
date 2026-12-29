@@ -5,6 +5,8 @@ import { type CameraMode, CameraRig } from "./camera";
 import { CarFleet, type CarPose } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
 import { DebugOverlay } from "./debug";
+import { DriveEffects } from "./driveEffects";
+import { Particles, SkidMarks } from "./particles";
 import { cameraSubject } from "./subject";
 import { PortMaterials } from "./materials";
 import { PortWorld } from "./portWorld";
@@ -22,6 +24,9 @@ export class GameRenderer {
   private readonly port: PortWorld;
   private readonly cars: CarFleet;
   private readonly combat: CombatMesh;
+  private readonly particles = new Particles(320);
+  private readonly skids = new SkidMarks();
+  private readonly drive: DriveEffects;
   /** Где машины нарисованы в этом кадре. */
   private readonly drawn: CarPose[];
   private readonly match: Match;
@@ -62,10 +67,13 @@ export class GameRenderer {
       immune: 0,
       breached: false,
     }));
-    this.combat = new CombatMesh(racers[0].def);
+    this.combat = new CombatMesh(racers[0].def, this.particles);
+    this.drive = new DriveEffects(this.particles, this.skids, (...a) => this.combat.sparks(...a));
     this.scene.add(
       this.port.group,
       this.combat.group,
+      this.skids.mesh,
+      this.particles.mesh,
       this.cars.group,
       this.debug.group,
     );
@@ -88,11 +96,17 @@ export class GameRenderer {
   /** События такта: взрывы и пуски. */
   onEvents(events: readonly WorldEvent[]): void {
     this.combat.onEvents(events);
+    this.match.sim.racers.forEach((r, i) => {
+      if (r.events.length > 0) this.drive.onEvents(this.drawn[i], r.events);
+    });
   }
 
   /** Новый заезд: убрать дым и след прошлого, вернуть камеру на старт. */
   reset(): void {
     this.combat.clear();
+    this.particles.clear();
+    this.skids.clear();
+    this.drive.clear();
     this.cars.reset();
     this.debug.clear();
     this.snapCamera();
@@ -125,7 +139,9 @@ export class GameRenderer {
       this.rig.update(cameraSubject(sim.track, racer, x, y), frameSeconds);
     });
     this.cars.update(this.drawn, frameSeconds);
+    this.drive.update(sim, this.drawn, frameSeconds);
     this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
+    this.particles.update(frameSeconds);
     this.port.update(player.race.strips, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);

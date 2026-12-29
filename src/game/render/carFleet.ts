@@ -63,7 +63,7 @@ export class CarFleet {
 
   /** sun — направление на солнце: тени ложатся от него. */
   constructor(count: number, sun: THREE.Vector3) {
-    const livery = buildLivery(512);
+    const livery = buildLivery(512, true);
     this.models = buildCar(livery, "race");
     const { body, traps, wheel, shadow } = this.models;
     const whole = (trap: TrapId): THREE.BufferGeometry => {
@@ -86,10 +86,13 @@ export class CarFleet {
     this.bodies = Array.from({ length: count }, () => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map, vertexColors: true }));
       mesh.receiveShadow = true;
-      // Вывернутый силуэт чуть больше кузова виден только каймой вокруг него.
-      const outline = new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({ side: THREE.BackSide }));
-      outline.scale.set(1.24, 1.1, 1.12);
+      // Силуэт больше кузова рисуется до машин и не пишет глубину: от него
+      // остаётся только кайма вокруг кузова.
+      const outline = new THREE.Mesh(shadow, new THREE.MeshBasicMaterial({ depthWrite: false }));
+      outline.scale.set(1.3, 1.08, 1.14);
       outline.visible = false;
+      outline.renderOrder = 1;
+      mesh.renderOrder = 2;
       this.group.add(mesh, outline);
       return { mesh, outline, spin: 0, vx: 0, vy: 0, roll: 0, pitch: 0 };
     });
@@ -101,6 +104,7 @@ export class CarFleet {
       const mesh = new THREE.InstancedMesh(g, material, limit);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
       this.group.add(mesh);
       return mesh;
     };

@@ -153,14 +153,15 @@ export class PortKit {
     }
     const top = height + 7;
     for (const x of [-1.6, 1.6]) {
-      this.truss(out, [x, height + 0.5, d / 2 + 2], [x, height + 0.5, -reach], 1.5, 0.35, crane, 10);
+      this.truss(out, [x, height + 0.5, d / 2], [x, height + 0.5, -reach], 1.5, 0.35, crane, 10);
       out.beam([x * 2, height, d / 2 - 1], [0, top, 0], 0.4, 0.4, crane);
       out.beam([x * 2, height, -d / 2], [0, top, 0], 0.4, 0.4, crane);
       out.beam([0, top, 0], [x, height + 2, -reach * 0.62], 0.16, 0.16, craneDark);
       out.beam([0, top, 0], [x, height + 2, -reach * 0.96], 0.16, 0.16, craneDark);
     }
     for (let z = d / 2; z > -reach; z -= 3.2) out.box(3.2, 0.25, 0.3, crane, [0, height + 0.5, z]);
-    out.box(4.6, 2.6, 3.2, white, [0, height + 2, d / 2 + 0.4], 0.12);
+    // Машинный зал со стороны воды: над дорогой он закрывал бы машины.
+    out.box(4.6, 2.4, 3.4, white, [0, height + 3.2, -d / 2 - 3.4], 0.12);
     out.box(2.2, 0.8, 2.6, craneDark, [0, height + 0.2, -reach * 0.5], 0.08);
     out.box(1.5, 1.6, 1.4, white, [1.9, height - 1, -reach * 0.5], 0.08);
     for (const x of [-1, 1]) out.beam([x, height, -reach * 0.5], [x * 2, 9.2, -reach * 0.5], 0.07, 0.07, craneDark);

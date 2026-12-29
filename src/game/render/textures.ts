@@ -383,3 +383,41 @@ export function particleAtlas(size = 256): THREE.DataTexture {
   });
   return pic.texture({ anisotropy: 1 });
 }
+
+/** Лужа масла, вписанная в клетку: радужные разводы, лопасти и капли вокруг. */
+export function oilTexture(): THREE.DataTexture {
+  const w = 160;
+  const h = 256;
+  const pic = new Picture(w, h);
+  const drops: readonly RGB[] = [
+    [-0.88, 0.8, 0.09],
+    [0.9, -0.62, 0.07],
+    [0.82, 0.9, 0.06],
+    [-0.92, -0.86, 0.08],
+    [0.94, 0.3, 0.05],
+  ];
+  pic.paint(0, 0, w, h, (u, v) => {
+    const x = u * 2 - 1;
+    const y = v * 2 - 1;
+    const a = Math.atan2(y, x);
+    // Скруглённый прямоугольник: лужа занимает почти всю зону, где скользко.
+    const r = (Math.abs(x) ** 3.2 + Math.abs(y) ** 3.2) ** (1 / 3.2);
+    const edge = 0.83 + 0.07 * Math.sin(a * 5 + 1) + 0.05 * Math.sin(a * 9 + 2) + 0.03 * Math.sin(a * 14);
+    let depth = edge - r;
+    for (const [dx, dy, dr] of drops) depth = Math.max(depth, dr - Math.hypot(x - dx, (y - dy) * 1.6));
+    const alpha = smoothstep(-0.012, 0.012, depth);
+    const swirl = fbm(u * 3 + noise(u * 4, v * 6, 64, 121) * 1.6, v * 5 + noise(u * 5, v * 4, 64, 123) * 1.6, 4, 64, 125);
+    const phase = swirl * 15 + r * 3;
+    const rainbow: RGB = [
+      0.36 + 0.26 * Math.sin(phase),
+      0.3 + 0.2 * Math.sin(phase + 2.1),
+      0.42 + 0.26 * Math.sin(phase + 4.2),
+    ];
+    const film = smoothstep(0.44, 0.7, swirl + 0.12 * (1 - r)) * smoothstep(0.03, 0.2, depth);
+    const c = mixRgb([0.075, 0.07, 0.085], rainbow, film * 0.8);
+    // Светлый ободок: толщина лужи.
+    const rim = smoothstep(0, 0.02, depth) * (1 - smoothstep(0.03, 0.06, depth)) * 0.16;
+    return [c[0] + rim, c[1] + rim, c[2] + rim, alpha * 0.96];
+  });
+  return pic.texture({ anisotropy: 2 });
+}

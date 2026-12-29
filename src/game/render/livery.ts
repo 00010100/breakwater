@@ -28,7 +28,8 @@ const MUD: RGB = hexRgb(0x6a5540);
 /** Линия шириной w вокруг значения at. */
 const line = (x: number, at: number, w: number) => 1 - smoothstep(w * 0.5, w, Math.abs(x - at));
 
-export function buildLivery(size = 1024): Livery {
+/** calm — для гонки: издалека мелкие полосы сливаются, остаются только крупные. */
+export function buildLivery(size = 1024, calm = false): Livery {
   const pic = new Picture(size);
   const k = size / 1024;
   const cell = (x: number, y: number, w: number, h: number, draw: (u: number, v: number) => RGB) =>
@@ -48,14 +49,16 @@ export function buildLivery(size = 1024): Livery {
     let c: RGB = [1, 1, 1];
     // Капот: чёрные «ёлочкой» в середине.
     if (z < -0.6) {
-      const s = stripes((z + ax * 0.55) * 2.1 + 0.1, 0.04) * (1 - smoothstep(0.46, 0.48, ax));
+      const s = calm
+        ? smoothstep(0.1, 0.12, ax) * (1 - smoothstep(0.3, 0.32, ax))
+        : stripes((z + ax * 0.55) * 2.1 + 0.1, 0.04) * (1 - smoothstep(0.46, 0.48, ax));
       c = mixRgb(c, BLACK, s);
       const seam = Math.max(line(ax, 0.7, 0.018), line(z, -0.66, 0.03));
       c = mixRgb(c, BLACK, seam * 0.8);
     } else {
       // Крыша: две продольные полосы и косые по переднему краю.
       const band = smoothstep(0.17, 0.18, ax) * (1 - smoothstep(0.4, 0.41, ax));
-      const front = z < 0.28 ? stripes((x + z * 0.5) * 3.2, 0.05) : band;
+      const front = z < 0.28 && !calm ? stripes((x + z * 0.5) * 3.2, 0.05) : band;
       c = mixRgb(c, BLACK, front);
     }
     return worn(c, u, v * 2, 5, 0.9);

@@ -5,7 +5,9 @@ import type { Simulation } from "../sim/sim";
 import { threatsTo } from "../sim/threats";
 import { armed } from "../sim/traps";
 import type { WorldEvent } from "../sim/types";
-import { Batch, brackets, oilPatch, painted, ring, wedge } from "./effects";
+import { Batch, brackets, painted, ring, wedge } from "./effects";
+import { type Particles, SPRITE } from "./particles";
+import { oilTexture } from "./textures";
 
 const COLORS = {
   danger: 0xff3b24,
@@ -13,39 +15,23 @@ const COLORS = {
   own: 0xe9ecef,
   target: 0xffb020,
   targetIdle: 0x9aa3ad,
-  smoke: 0xc9ced4,
-  soot: 0x3a3d42,
-  fire: [0xffffff, 0xffe27a, 0xff9a2e, 0xd6421f, 0x4a4e55],
+  smoke: 0xd8d4cc,
+  soot: 0x2b2a2c,
+  fire: 0xffb43a,
+  ember: 0xe2430f,
+  flash: 0xfff1c0,
 };
 
-/** Предел частиц: дым, искры и огонь вместе. */
-const MAX_PUFFS = 90;
-const ROCKET_HEIGHT = 1.4;
+const ROCKET_HEIGHT = 1.5;
 /** Как далеко от середины машины стоит клин предупреждения. */
 const WEDGE_FROM = 3.4;
-
-interface Puff {
-  x: number;
-  y: number;
-  h: number;
-  vx: number;
-  vy: number;
-  vh: number;
-  age: number;
-  life: number;
-  size: number;
-  /** Дым растёт, огонь сжимается. */
-  grow: number;
-  hex: number | null;
+/** Прямоугольник на дороге с картинкой лужи. */
+function puddle(width: number, length: number): THREE.BufferGeometry {
+  return new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2);
 }
 
-interface Wave {
-  x: number;
-  y: number;
-  age: number;
-  life: number;
-  radius: number;
-}
+/** Метров между клубами дыма за ракетой. */
+const TRAIL_STEP = 0.75;
 
 /** Всё оружие на трассе: ракеты, ловушки, взрывы, прицел и предупреждение. */
 export class CombatMesh {
@@ -53,113 +39,136 @@ export class CombatMesh {
   private readonly rockets: Batch;
   private readonly oil: Batch;
   private readonly mines: Batch;
+  private readonly lamps: Batch;
   private readonly rings: Batch;
-  private readonly waves: Batch;
-  private readonly puffs: Batch;
+  private readonly debris: Batch;
   private readonly wedges: Batch;
   private readonly marker: Batch;
   private readonly batches: readonly Batch[];
-  private smoke: Puff[] = [];
-  private blasts: Wave[] = [];
+  private readonly particles: Particles;
+  private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number }[] = [];
   private clock = 0;
-  private trail = 0;
+  /** Где за каждой ракетой лёг последний клуб дыма. */
+  private readonly trails = new Map<object, { x: number; y: number }>();
 
-  constructor(car: { width: number; length: number }) {
+  constructor(car: { width: number; length: number }, particles: Particles) {
+    this.particles = particles;
     const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
     const plain = new THREE.MeshBasicMaterial();
     const overlay = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true });
-    const glass = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false });
 
-    const body = new THREE.CylinderGeometry(0.2, 0.2, 1.1, 8).rotateX(-Math.PI / 2);
-    const nose = new THREE.ConeGeometry(0.22, 0.5, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.8);
-    const fins = new THREE.BoxGeometry(0.8, 0.06, 0.35).translate(0, 0, 0.45);
-    const fin = new THREE.BoxGeometry(0.06, 0.8, 0.35).translate(0, 0, 0.45);
-    const flame = new THREE.ConeGeometry(0.2, 0.9, 6).rotateX(Math.PI / 2).translate(0, 0, 1);
+    const tube = (r0: number, r1: number, l: number, z: number, n = 10) =>
+      new THREE.CylinderGeometry(r1, r0, l, n).rotateX(-Math.PI / 2).translate(0, 0, z);
+    const fin = (angle: number) => new THREE.BoxGeometry(0.05, 0.42, 0.4).translate(0, 0.3, 0.5).rotateZ(angle);
     this.rockets = new Batch(
       painted([
-        [body, 0xe9ecef],
-        [nose, 0xe0452b],
-        [fins, 0xe0452b],
-        [fin, 0xe0452b],
-        [flame, 0xffd34d],
+        [tube(0.2, 0.2, 1.1, 0), 0xb9bec4],
+        [tube(0.215, 0.215, 0.2, 0.1), 0xf2b01c],
+        [tube(0.215, 0.215, 0.12, -0.42), 0x33373d],
+        [tube(0.2, 0.02, 0.55, -0.82), 0xe0381f],
+        [tube(0.14, 0.18, 0.16, 0.62), 0x25282d],
+        ...[0, 1, 2, 3].map((i): [THREE.BufferGeometry, number] => [fin((i * Math.PI) / 2 + Math.PI / 4), 0xe0381f]),
       ]),
       lit,
       8,
     );
     this.oil = new Batch(
-      oilPatch(TRAPS.oil.width, TRAPS.oil.length),
-      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      puddle(TRAPS.oil.width * 1.12, TRAPS.oil.length * 1.1),
+      new THREE.MeshLambertMaterial({ map: oilTexture(), transparent: true, depthWrite: false, emissive: 0x0b0a12 }),
       16,
     );
+    this.oil.mesh.receiveShadow = true;
     this.mines = new Batch(
       painted([
-        [new THREE.CylinderGeometry(0.55, 0.7, 0.3, 10).translate(0, 0.15, 0), 0x2a2d33],
-        [new THREE.CylinderGeometry(0.22, 0.28, 0.2, 8).translate(0, 0.4, 0), 0xff5a36],
+        [new THREE.CylinderGeometry(0.62, 0.8, 0.22, 14).translate(0, 0.11, 0), 0x3a3f46],
+        [new THREE.CylinderGeometry(0.5, 0.62, 0.14, 14).translate(0, 0.29, 0), 0xf2b01c],
+        [new THREE.CylinderGeometry(0.34, 0.42, 0.12, 12).translate(0, 0.42, 0), 0x25282d],
+        ...[0, 1, 2, 3, 4, 5].map((i): [THREE.BufferGeometry, number] => [
+          new THREE.BoxGeometry(0.26, 0.1, 0.14).translate(0.78, 0.08, 0).rotateY((i * Math.PI) / 3),
+          0x6b7178,
+        ]),
       ]),
       lit,
       16,
     );
-    this.rings = new Batch(ring(0.86), plain, 16);
-    this.waves = new Batch(ring(0.7), glass, 8);
-    this.puffs = new Batch(new THREE.IcosahedronGeometry(1, 0), plain, MAX_PUFFS);
+    this.lamps = new Batch(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10).translate(0, 0.54, 0), plain, 16);
+    this.rings = new Batch(ring(0.86), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), 32);
+    this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 24);
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
     this.marker = new Batch(brackets(car.width + 1.6, car.length + 1.6), plain, 1);
-    this.wedges.mesh.renderOrder = 2;
-    this.batches = [
-      this.oil,
-      this.rings,
-      this.mines,
-      this.rockets,
-      this.puffs,
-      this.waves,
-      this.marker,
-      this.wedges,
-    ];
+    this.wedges.mesh.renderOrder = 8;
+    this.oil.mesh.renderOrder = 3;
+    this.rings.mesh.renderOrder = 5;
+    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.wedges];
     this.group.add(...this.batches.map((b) => b.mesh));
   }
 
   /** Новый заезд: на экране ничего не остаётся от прошлого. */
   clear(): void {
-    this.smoke = [];
-    this.blasts = [];
+    this.chunks = [];
+    this.trails.clear();
   }
 
   onEvents(events: readonly WorldEvent[]): void {
     for (const e of events) {
-      if (e.type === "launch") this.burst(e.x, e.y, 5, 2.5, 0.45, 0.35, COLORS.smoke);
-      if (e.type !== "blast") continue;
-      const big = e.cause === "mine" || e.hit;
-      this.burst(e.x, e.y, big ? 12 : 6, big ? 7 : 4, 0.5, big ? 0.9 : 0.55, null);
-      this.burst(e.x, e.y, big ? 6 : 3, 2.5, 0.8, 0.6, COLORS.soot);
-      const radius = e.cause === "mine" ? TRAPS.mine.radius : big ? 2.4 : 1.4;
-      if (this.blasts.length < 8) this.blasts.push({ x: e.x, y: e.y, age: 0, life: 0.35, radius });
+      if (e.type === "launch") this.launch(e.x, e.y);
+      if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
+      if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
   }
 
-  private puff(p: Puff): void {
-    if (this.smoke.length >= MAX_PUFFS) this.smoke.shift();
-    this.smoke.push(p);
+  private launch(x: number, y: number): void {
+    const { particles: p } = this;
+    p.spawn({ x, y, h: ROCKET_HEIGHT, life: 0.12, from: 2.6, to: 1.2, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+    for (let i = 0; i < 6; i++) {
+      const a = p.random() * Math.PI * 2;
+      const v = 1.5 + p.random() * 3;
+      p.spawn({ x, y, h: ROCKET_HEIGHT, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.6, life: 0.6 + p.random() * 0.4, from: 0.6, to: 1.9, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.55, drag: 3 });
+    }
   }
 
-  /** Горсть частиц во все стороны. Направления разложены ровно, без случайности. */
-  private burst(x: number, y: number, n: number, speed: number, life: number, size: number, hex: number | null): void {
+  private splash(x: number, y: number): void {
+    const { particles: p } = this;
+    for (let i = 0; i < 8; i++) {
+      const a = p.random() * Math.PI * 2;
+      const v = 2 + p.random() * 2.5;
+      p.spawn({ x, y, h: 0.8, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 2 + p.random() * 2, life: 0.4 + p.random() * 0.25, from: 0.34, to: 0.14, sprite: SPRITE.dot, color: 0x0b0b12, alpha: 0.95, drag: 1, fall: 12, rise: 0 });
+    }
+  }
+
+  /** Вспышка, огненный шар, дым, искры, обломки и копоть на дороге. */
+  private blast(x: number, y: number, big: boolean, radius: number): void {
+    const { particles: p } = this;
+    const k = big ? 1 : 0.6;
+    const around = (v: number) => {
+      const a = p.random() * Math.PI * 2;
+      const s = v * (0.35 + 0.65 * p.random());
+      return { vx: Math.cos(a) * s, vy: Math.sin(a) * s };
+    };
+    p.spawn({ x, y, h: 0.05, life: big ? 9 : 5, from: radius * 1.5, to: radius * 1.6, sprite: SPRITE.dot, color: 0x08080a, alpha: 0.75, flat: true, rise: 0 });
+    p.spawn({ x, y, h: 0.1, life: 0.3, from: radius * 1.2, to: radius * 4.2, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.8, glow: 1, flat: true, rise: 0 });
+    p.spawn({ x, y, h: 0.12, life: 0.34, from: radius * 0.7, to: radius * 2.3, sprite: SPRITE.ring, color: COLORS.flash, fade: COLORS.fire, alpha: 0.95, glow: 0.7, flat: true, rise: 0 });
+    for (let i = 0; i < (big ? 9 : 5); i++) {
+      p.spawn({ x, y, h: 0.7 + p.random(), ...around(5 * k), vh: 1.5 + p.random() * 2, life: 1.1 + p.random() * 0.9, from: 1.2 * k, to: 4 * k, sprite: SPRITE.smoke, color: 0x3a3532, fade: 0x7d7771, alpha: 0.78, drag: 2.6, rise: 0.25 });
+    }
+    for (let i = 0; i < (big ? 9 : 5); i++) {
+      p.spawn({ x, y, h: 0.6 + p.random() * 0.8, ...around(7 * k), vh: 1 + p.random() * 2.5, life: 0.38 + p.random() * 0.34, from: 1.7 * k, to: 3 * k, sprite: SPRITE.smoke, color: 0xffc65a, fade: COLORS.ember, alpha: 0.95, glow: 0.75, drag: 4, rise: 0 });
+    }
+    p.spawn({ x, y, h: 1.2, life: 0.14, from: 5.4 * k, to: 3 * k, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+    this.sparks(x, y, 0.7, big ? 14 : 8, 13 * k);
+    for (let i = 0; i < (big ? 7 : 3) && this.chunks.length < 24; i++) {
+      this.chunks.push({ x, y, h: 0.6, ...around(9 * k), vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.16 + p.random() * 0.24 });
+    }
+  }
+
+  /** Сноп искр. */
+  sparks(x: number, y: number, h: number, n: number, speed: number): void {
+    const { particles: p } = this;
     for (let i = 0; i < n; i++) {
-      const a = i * 2.39996;
-      const v = speed * (0.5 + ((i * 7) % 10) / 20);
-      this.puff({
-        x,
-        y,
-        h: 0.8,
-        vx: Math.cos(a) * v,
-        vy: Math.sin(a) * v,
-        vh: 1 + (i % 3) * 1.4,
-        age: 0,
-        life: life * (0.7 + (i % 4) * 0.12),
-        size,
-        grow: hex === null ? -0.6 : 0.6,
-        hex,
-      });
+      const a = p.random() * Math.PI * 2;
+      const v = speed * (0.4 + 0.6 * p.random());
+      p.spawn({ x, y, h, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 1 + p.random() * 5, life: 0.22 + p.random() * 0.35, from: 0.34, to: 0.1, sprite: SPRITE.dot, color: 0xffd884, fade: 0xff7a1e, alpha: 1, glow: 1, drag: 1.6, fall: 14, rise: 0 });
     }
   }
 
@@ -174,12 +183,31 @@ export class CombatMesh {
     this.clock += frameSeconds;
     for (const b of this.batches) b.begin();
     this.drawTraps(sim, player);
-    this.drawRockets(sim, alpha, frameSeconds);
+    this.drawRockets(sim, alpha);
     this.drawBreaches(sim, cars, frameSeconds);
-    this.drawPuffs(frameSeconds);
+    this.drawDebris(frameSeconds);
     this.drawAim(sim, player, cars);
     this.drawThreats(sim, player, cars);
     for (const b of this.batches) b.end();
+  }
+
+  private drawDebris(dt: number): void {
+    for (const c of this.chunks) {
+      c.age += dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.vh -= 18 * dt;
+      c.h += c.vh * dt;
+      if (c.h < 0.1) {
+        c.h = 0.1;
+        c.vh = Math.abs(c.vh) * 0.35;
+        c.vx *= 0.6;
+        c.vy *= 0.6;
+      }
+      const k = c.size * Math.min(1, (1.4 - c.age) * 3);
+      if (k > 0) this.debris.add(c.x, c.y, c.h, c.spin + c.age * 11, k, k, k, 0x3a3d42);
+    }
+    this.chunks = this.chunks.filter((c) => c.age < 1.4);
   }
 
   private drawTraps(sim: Simulation, player: Racer): void {
@@ -188,13 +216,14 @@ export class CombatMesh {
       // Появляется быстро, перед исчезновением сжимается.
       const k = Math.min(1, 0.3 + t.age * 5, left * 2);
       if (t.def.kind === "oil") {
-        this.oil.add(t.x, t.y, 0.06, t.heading, k, 1, k, 0xffffff);
+        this.oil.add(t.x, t.y, 0.066, t.heading, k, 1, k, 0xffffff);
         continue;
       }
       const mine = t.owner === player.id;
       const live = armed(t);
       const beat = 0.5 + 0.5 * Math.sin(this.clock * 9 + t.id);
       this.mines.add(t.x, t.y, 0.02, t.heading, k, 1, k, 0xffffff);
+      this.lamps.add(t.x, t.y, 0.02, 0, k, 1, k, live && beat > 0.4 ? (mine ? 0xffffff : 0xff5a36) : 0x5a1a12);
       const r = t.halfWidth * (live ? 0.94 + 0.06 * beat : Math.min(1, t.age / t.def.arm) * 0.9);
       const hex = mine ? COLORS.own : live && beat > 0.35 ? COLORS.danger : COLORS.dangerDim;
       this.rings.add(t.x, t.y, 0.07, 0, r * k, 1, r * k, hex);
@@ -203,78 +232,46 @@ export class CombatMesh {
     }
   }
 
-  private drawRockets(sim: Simulation, alpha: number, frameSeconds: number): void {
-    this.trail += frameSeconds;
-    const drop = this.trail > 0.025;
-    if (drop) this.trail = 0;
+  private drawRockets(sim: Simulation, alpha: number): void {
+    const { particles: p } = this;
+    for (const id of this.trails.keys()) if (!sim.arsenal.rockets.some((r) => r === id)) this.trails.delete(id);
     for (const r of sim.arsenal.rockets) {
       const x = r.px + (r.x - r.px) * alpha;
       const y = r.py + (r.y - r.py) * alpha;
-      const flicker = 1 + 0.25 * Math.sin(this.clock * 70 + r.id);
-      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25 * flicker, 0xffffff);
-      if (!drop) continue;
-      this.puff({
-        x: x - Math.sin(r.heading) * 1.4,
-        y: y - Math.cos(r.heading) * 1.4,
-        h: ROCKET_HEIGHT,
-        vx: 0,
-        vy: 0,
-        vh: 0.5,
-        age: 0,
-        life: 0.55,
-        size: 0.32,
-        grow: 0.9,
-        hex: COLORS.smoke,
-      });
+      const s = Math.sin(r.heading);
+      const c = Math.cos(r.heading);
+      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, 0xffffff);
+      // Огонь живёт один-два кадра, поэтому всегда держится у сопла.
+      const at = (d: number) => ({ x: x - s * d, y: y - c * d, h: ROCKET_HEIGHT });
+      p.spawn({ ...at(1.1), life: 0.05, from: 1.5, to: 1.1, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+      p.spawn({ ...at(1.5), life: 0.07, from: 1.2 + p.random() * 0.5, to: 0.5, sprite: SPRITE.smoke, color: 0xffb64a, fade: COLORS.ember, alpha: 1, glow: 0.9, rise: 0 });
+      p.spawn({ ...at(1), h: 0.09, life: 0.05, from: 5.5, to: 5, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.35, glow: 1, flat: true, rise: 0 });
+      // Клубы ложатся через равные метры, какой бы ни была частота кадров.
+      const last = this.trails.get(r);
+      const from = last ?? { x, y };
+      const run = Math.hypot(x - from.x, y - from.y);
+      const n = Math.floor(run / TRAIL_STEP);
+      for (let i = 1; i <= n; i++) {
+        const t = (i * TRAIL_STEP) / run;
+        p.spawn({ x: from.x + (x - from.x) * t - s * 1.7, y: from.y + (y - from.y) * t - c * 1.7, h: ROCKET_HEIGHT, vx: (p.random() - 0.5) * 0.8, vy: (p.random() - 0.5) * 0.8, vh: 0.35, life: 0.8 + p.random() * 0.4, from: 0.55, to: 1.9, sprite: SPRITE.smoke, color: 0xf0e2cc, fade: 0xa9a49c, alpha: 0.55, rise: 0.1 });
+      }
+      if (!last) this.trails.set(r, { x, y });
+      else if (n > 0) {
+        const t = (n * TRAIL_STEP) / run;
+        this.trails.set(r, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
+      }
     }
   }
 
-  /** За пробитой машиной тянется чёрный дым. */
+  /** За пробитой машиной тянется чёрный дым с огнём. */
   private drawBreaches(sim: Simulation, cars: readonly { x: number; y: number }[], frameSeconds: number): void {
+    const { particles: p } = this;
     sim.racers.forEach((r, i) => {
-      if (r.fighter.breach === 0 || Math.floor(this.clock * 14) === Math.floor((this.clock - frameSeconds) * 14)) return;
-      this.puff({
-        x: cars[i].x,
-        y: cars[i].y,
-        h: 1.6,
-        vx: r.car.vx * 0.3,
-        vy: r.car.vy * 0.3,
-        vh: 2,
-        age: 0,
-        life: 0.8,
-        size: 0.45,
-        grow: 1,
-        hex: COLORS.soot,
-      });
+      if (r.fighter.breach === 0 || Math.floor(this.clock * 22) === Math.floor((this.clock - frameSeconds) * 22)) return;
+      const at = { x: cars[i].x + p.random() - 0.5, y: cars[i].y + p.random() - 0.5, h: 1.6, vx: r.car.vx * 0.35, vy: r.car.vy * 0.35 };
+      p.spawn({ ...at, vh: 2.4, life: 1.2, from: 0.7, to: 2.6, sprite: SPRITE.smoke, color: COLORS.soot, fade: 0x55504c, alpha: 0.7, drag: 1.5, rise: 0.12 });
+      p.spawn({ ...at, vh: 1.6, life: 0.3, from: 1, to: 0.4, sprite: SPRITE.smoke, color: 0xffb84a, fade: COLORS.ember, alpha: 0.9, glow: 0.8, rise: 0 });
     });
-  }
-
-  private drawPuffs(frameSeconds: number): void {
-    const { fire } = COLORS;
-    for (const p of this.smoke) {
-      p.age += frameSeconds;
-      const t = p.age / p.life;
-      if (t >= 1) continue;
-      p.x += p.vx * frameSeconds;
-      p.y += p.vy * frameSeconds;
-      p.h = Math.max(0.3, p.h + p.vh * frameSeconds);
-      const slow = Math.exp(-3 * frameSeconds);
-      p.vx *= slow;
-      p.vy *= slow;
-      // Непрозрачные частицы: к концу просто сходят на нет.
-      const s = p.size * (1 + p.grow * t) * Math.min(1, (1 - t) * 2.5);
-      const hex = p.hex ?? fire[Math.min(fire.length - 1, Math.floor(t * fire.length))];
-      this.puffs.add(p.x, p.y, p.h, p.age * 3, s, s, s, hex);
-    }
-    this.smoke = this.smoke.filter((p) => p.age < p.life);
-
-    for (const b of this.blasts) {
-      b.age += frameSeconds;
-      const t = Math.min(1, b.age / b.life);
-      const r = b.radius * (0.3 + 0.7 * Math.sqrt(t));
-      if (t < 1) this.waves.add(b.x, b.y, 0.09, 0, r, 1, r, t < 0.5 ? 0xffe27a : 0xff9a2e);
-    }
-    this.blasts = this.blasts.filter((b) => b.age < b.life);
   }
 
   /** Уголки вокруг цели: только при прямой видимости, ярче, когда ракета готова. */

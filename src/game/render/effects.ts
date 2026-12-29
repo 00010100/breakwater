@@ -83,46 +83,6 @@ export function ring(inner: number): THREE.BufferGeometry {
   return flat(pos, index);
 }
 
-/** Цвета масла от середины к краю: тёмное пятно с радужной каймой. */
-const OIL_RINGS: readonly [number, number][] = [
-  [0, 0x0c0d14],
-  [0.4, 0x141a2b],
-  [0.58, 0x47307a],
-  [0.7, 0x23707f],
-  [0.8, 0x7a5a2c],
-  [0.88, 0x14121c],
-  [1, 0x08090d],
-];
-
-/** Клякса, вписанная в прямоугольник width × length. */
-export function oilPatch(width: number, length: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const tint: number[] = [];
-  const index: number[] = [];
-  const n = 36;
-  OIL_RINGS.forEach(([k, hex], row) => {
-    color.setHex(hex);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      // Скруглённый прямоугольник: клякса занимает почти всю зону, где скользко.
-      const square = 1 / Math.pow(Math.pow(Math.abs(c), 3.5) + Math.pow(Math.abs(s), 3.5), 1 / 3.5);
-      const wobble = 1 - 0.07 * k * (1 + Math.sin(a * 5 + 1) * 0.7 + Math.sin(a * 8) * 0.3);
-      const r = k * square * wobble;
-      pos.push((c * r * width) / 2, 0, (s * r * length) / 2);
-      tint.push(color.r, color.g, color.b);
-      if (row === 0) continue;
-      const here = row * n + i;
-      const next = row * n + ((i + 1) % n);
-      index.push(here - n, next - n, here, here, next - n, next);
-    }
-  });
-  const g = flat(pos, index);
-  g.setAttribute("color", new THREE.Float32BufferAttribute(tint, 3));
-  return g;
-}
-
 /** Клин остриём вперёд (к -z), длина 1, ширина 1.3. */
 export const wedge = (): THREE.BufferGeometry =>
   flat([0, 0, -1, -0.65, 0, 0, 0, 0, -0.25, 0.65, 0, 0], [0, 1, 2, 0, 2, 3]);
