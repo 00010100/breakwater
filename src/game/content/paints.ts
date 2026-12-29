@@ -20,7 +20,7 @@ export type PaintId = string;
 export type LiveryId = "factory" | "port";
 export const LIVERIES: readonly { id: LiveryId; name: string }[] = [
   { id: "factory", name: "Заводська" },
-  { id: "port", name: "Портова команда" },
+  { id: "port", name: "Портова" },
 ];
 
 export const paintOf = (id: PaintId): PaintDef => PAINTS.find((p) => p.id === id) ?? PAINTS[0];

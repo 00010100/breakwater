@@ -25,6 +25,7 @@ export class HomeDeck {
   private readonly wallet: HTMLElement;
   private readonly map: MiniMap;
   private readonly name: HTMLElement;
+  private readonly length: HTMLElement;
   private readonly surface: HTMLElement;
   private readonly best: HTMLElement;
   private readonly dots: HTMLElement[];
@@ -34,11 +35,13 @@ export class HomeDeck {
   private readonly fitted: { icon: HTMLElement; name: HTMLElement }[];
   private readonly go: HTMLElement;
   private readonly shelf: TrackShelf;
+  private readonly laps: number;
   /** Чья карта сейчас нарисована. */
   private drawn: TrackId = "";
 
-  constructor(parent: HTMLElement, laps: number, cars: number, shelf: TrackShelf, actions: MenuActions) {
+  constructor(parent: HTMLElement, laps: number, shelf: TrackShelf, actions: MenuActions) {
     this.shelf = shelf;
+    this.laps = laps;
     this.root = el("div", "deck", parent);
     const tabs = el("div", "tabs", this.root);
     this.tabs = {
@@ -58,7 +61,7 @@ export class HomeDeck {
     this.map = new MiniMap(card);
     const about = el("div", "about", card);
     this.name = el("div", "title", about);
-    el("div", "facts", about, `${laps} кола · ${cars} машини`);
+    this.length = el("div", "facts", about);
     this.surface = el("div", "facts", about);
     this.best = el("div", "facts best", about);
     const dots = el("div", "steps", about);
@@ -101,9 +104,10 @@ export class HomeDeck {
     this.dots.forEach((dot, i) => dot.classList.toggle("on", i === at));
     setText(this.name, trackInfo(data.track).name);
     const kit = this.shelf.ready(data.track);
-    setText(this.surface, kit ? `${Math.round(kit.track.main.length)} м, ${kit.track.def.surface}` : "Завантажуємо…");
+    setText(this.length, `${this.laps} кола${kit ? ` · ${Math.round(kit.track.main.length)} м` : ""}`);
+    setText(this.surface, kit ? kit.track.def.surface : "Завантажуємо…");
     const best = data.best[data.track];
-    setText(this.best, best === undefined ? "Кола ще не їхали" : `Найкраще коло ${formatTime(best)}`);
+    setText(this.best, best === undefined ? "Ще без кола" : `Найкраще ${formatTime(best)}`);
     if (kit && this.drawn !== data.track) {
       this.drawn = data.track;
       this.map.setTrack(kit.track);
@@ -125,12 +129,19 @@ export class HomeDeck {
       this.fitted[i].icon.innerHTML = ICONS[id];
       setText(this.fitted[i].name, MODULE_NAME[id]);
     });
-    setText(this.go, startText(profile, mode));
+    fillStart(this.go, profile, mode);
   }
 }
 
-export const startText = (profile: Profile, mode: Mode): string =>
-  mode === "single" ? "До заїзду" : profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1} з ${CUP_TRACKS.length}`;
+const startText = (profile: Profile, mode: Mode): string =>
+  mode === "single" ? "До заїзду" : profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+
+/** Длинная надпись мельче, чтобы осталась в одну строку. */
+export function fillStart(node: HTMLElement, profile: Profile, mode: Mode): void {
+  const text = startText(profile, mode);
+  setText(node, text);
+  node.classList.toggle("long", text.length > 10);
+}
 
 /** Кошелёк: гайка и число. */
 export function purse(parent: HTMLElement): HTMLElement {
@@ -140,7 +151,7 @@ export function purse(parent: HTMLElement): HTMLElement {
 }
 
 export function fillPurse(node: HTMLElement, profile: Profile): void {
-  setText(node, profile.free ? "∞" : String(profile.data.credits));
+  setText(node, profile.free ? "вільно" : String(profile.data.credits));
   node.parentElement!.setAttribute("aria-label", profile.free ? "Вільний вибір: усе безкоштовно" : `Кредити: ${profile.data.credits}`);
 }
 

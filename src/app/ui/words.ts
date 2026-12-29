@@ -31,7 +31,7 @@ export const roman = (level: number): string => ROMAN[level];
 export const decimal = (x: number, digits = 1): string => x.toFixed(digits).replace(".", ",");
 
 const change = (name: string, now: string, next: string | null, unit: string): string =>
-  `${name} ${now}${next === null || next === now ? "" : ` → ${next}`}${unit}`;
+  `${name} ${now}${next === null || next === now ? "" : ` › ${next}`}${unit}`;
 
 /** Что даёт деталь сейчас и что даст следующий шаг. */
 export function partEffect(def: CarDef, levels: CarLevels, part: PartId): string {
@@ -39,7 +39,7 @@ export function partEffect(def: CarDef, levels: CarLevels, part: PartId): string
   const next = levels[part] < 3 ? tuneCar(def, { ...levels, [part]: levels[part] + 1 }) : null;
   const of = (f: (d: CarDef) => string): [string, string | null] => [f(now), next && f(next)];
   if (part === "engine") return change("0–80:", ...of((d) => decimal(sprintSeconds(d), 2)), " с");
-  if (part === "tyres") return change("Вихід із заносу", ...of((d) => decimal(recoverSeconds(d), 2)), " с");
+  if (part === "tyres") return change("Занос", ...of((d) => decimal(recoverSeconds(d), 2)), " с");
   return change("Броня", ...of((d) => String(d.armour)), "");
 }
 

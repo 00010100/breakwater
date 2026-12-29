@@ -276,8 +276,13 @@ button:focus-visible {
 
 .track .map {
   flex: none;
-  width: 92px;
+  width: 86px;
   height: 100px;
+}
+
+.track .title,
+.facts {
+  white-space: nowrap;
 }
 
 .about {
@@ -296,7 +301,7 @@ button:focus-visible {
   align-self: stretch;
   align-items: center;
   justify-content: center;
-  width: 40px;
+  width: 32px;
   color: var(--yellow);
 }
 
@@ -465,6 +470,11 @@ button:focus-visible {
   padding-right: 96px;
 }
 
+.go .long {
+  font-size: 25px;
+  white-space: nowrap;
+}
+
 .go .bars {
   position: absolute;
   top: 0;
@@ -592,6 +602,10 @@ button:focus-visible {
 
 .card.on.picked {
   border-color: var(--yellow);
+}
+
+.card.locked .pips {
+  display: none;
 }
 
 .card.locked .icon,
@@ -1255,6 +1269,11 @@ kbd {
   color: var(--muted);
 }
 
+.options.wide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
 .option b {
   color: var(--text);
   font-weight: 600;
@@ -1368,11 +1387,15 @@ kbd {
   flex: 1 1 0;
 }
 
-.results.with-cup .line span {
-  width: 80px;
+.results.with-cup .line span:nth-of-type(n + 3) {
+  width: 72px;
 }
 
-.results .standings .line span:nth-of-type(3) {
+.results .line.head {
+  white-space: nowrap;
+}
+
+.results.with-cup .standings .line span:nth-of-type(3) {
   width: 44px;
 }
 
@@ -1490,6 +1513,14 @@ kbd {
 
   .headline.mouse {
     display: none;
+  }
+}
+
+/* Рядом с панелью меню сообщение встаёт под машиной, а не на кнопку. */
+@media (orientation: landscape) {
+  #app:not([data-place="race"]) .toast {
+    left: 30%;
+    max-width: 54%;
   }
 }
 
@@ -1615,7 +1646,6 @@ kbd {
   }
 
   .track .map {
-    width: 84px;
     height: 88px;
   }
 
@@ -1631,6 +1661,66 @@ kbd {
 
   .prize {
     height: 28px;
+  }
+
+  .go.main {
+    padding: 0 76px 0 12px;
+  }
+
+  .go .bars {
+    right: 16px;
+  }
+
+  .go .bars i {
+    width: 16px;
+  }
+
+  .go .long {
+    font-size: 21px;
+  }
+
+  .step {
+    width: 26px;
+  }
+
+  .track {
+    gap: 6px;
+  }
+
+  .track .map {
+    width: 74px;
+  }
+
+  .card {
+    padding-left: 38px;
+  }
+
+  .card .icon {
+    top: 12px;
+    left: 6px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .card .title {
+    font-size: 16px;
+  }
+
+  .price {
+    min-width: 70px;
+    padding: 0 9px;
+  }
+
+  .part {
+    min-height: 48px;
+  }
+
+  .chassis {
+    min-height: 54px;
+  }
+
+  .chassis .state {
+    display: none;
   }
 
   .pane {

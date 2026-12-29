@@ -108,12 +108,12 @@ export class Results {
       if (color) dot.style.background = color;
       for (const text of cells) el("span", "", row, text);
     };
-    line(this.table, "line head", ["", "", "Час", "Найкраще коло"]);
+    line(this.table, "line head", ["", "", "Час", "Краще коло"]);
     for (const r of rows) line(this.table, r.me ? "line me" : "line", r.cells, r.color);
 
     this.cup.textContent = "";
     if (cup) {
-      line(this.cup, "line head", ["", `Кубок, гонка ${cup.race} з ${cup.races}`, "Очки"]);
+      line(this.cup, "line head", ["", `Кубок, гонка ${cup.race}/${cup.races}`, "Очки"]);
       cup.rows.forEach((r, i) => {
         const at = teams.findIndex((t) => t.id === r.id);
         line(this.cup, at === 0 ? "line me" : "line", [`${i + 1}`, teams[at].name, String(r.points)], cssColor(teams[at].color));

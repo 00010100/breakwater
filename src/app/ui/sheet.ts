@@ -37,6 +37,7 @@ export class Sheet {
   private readonly title: HTMLElement;
   private readonly moves: HTMLElement;
   private readonly done: HTMLElement;
+  private readonly list: HTMLElement;
   private readonly rows: Record<"sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
 
@@ -50,6 +51,7 @@ export class Sheet {
     button("second", this.moves, "Почати заново", actions.restart);
     button("second", this.moves, "У гараж", actions.garage);
     const list = el("div", "options", body);
+    this.list = list;
     const row = (name: string, onClick: () => void): HTMLElement => {
       const node = button("option", list, "", onClick);
       el("span", "", node, name);
@@ -62,7 +64,7 @@ export class Sheet {
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
       free: row("Вільний вибір", actions.toggleFree),
-      wipe: row("Почати з нуля", sure(() => this.rows.wipe, "Скинути", "Стерти прогрес? Натисни ще раз", actions.resetProgress)),
+      wipe: row("Почати з нуля", sure(() => this.rows.wipe, "Скинути", "Точно? Ще раз", actions.resetProgress)),
     };
     this.rows.free.parentElement!.title = "Усе відкрито і безкоштовно. Звичайний прогрес зберігається окремо.";
     setText(this.rows.wipe, "Скинути");
@@ -92,6 +94,7 @@ export class Sheet {
     const paused = session.paused && !session.turnScreen;
     this.root.classList.toggle("on", paused || (settings && place !== "race"));
     this.moves.classList.toggle("on", paused);
+    this.list.classList.toggle("wide", !paused);
     this.done.classList.toggle("on", !paused);
     // Посреди заезда профиль не меняется.
     for (const row of [this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);

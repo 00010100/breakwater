@@ -1,15 +1,15 @@
 import { CARS, type CarId, carOf } from "../../game/content/cars";
 import { MINE_AFTER_RACES, PRICES } from "../../game/content/economy";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS } from "../../game/content/paints";
-import { MAX_LEVEL, PART_IDS, type PartId, sprintSeconds } from "../../game/content/upgrades";
+import { MAX_LEVEL, PART_IDS, type PartId } from "../../game/content/upgrades";
 import { MODULE_IDS, type ModuleId } from "../../game/content/weapons";
 import type { Profile } from "../profile";
 import { button, el, icon, setText } from "./dom";
 import { cssColor } from "./format";
-import { fillPurse, type Mode, purse, startButton, startText } from "./home";
+import { fillPurse, fillStart, type Mode, purse, startButton } from "./home";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
-import { ALT, decimal, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
+import { ALT, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
 
 export type GarageTab = "weapons" | "car" | "look";
 const TAB_NAME: Record<GarageTab, string> = { weapons: "Зброя", car: "Авто", look: "Вигляд" };
@@ -177,7 +177,7 @@ export class GarageDeck {
   sync(profile: Profile, viewed: CarId, mode: Mode): void {
     const { data } = profile;
     fillPurse(this.wallet, profile);
-    setText(this.go, startText(profile, mode));
+    fillStart(this.go, profile, mode);
     setText(this.tag, carOf(viewed).name);
     this.syncWeapons(profile);
     this.syncCar(profile, viewed);
@@ -203,7 +203,7 @@ export class GarageDeck {
       root.classList.toggle("locked", !own);
       root.setAttribute("aria-pressed", String(on));
       pips.set(own?.level ?? 0);
-      setText(badge, on ? "Стоїть" : own ? "Поставити" : id === "mine" ? `Гонок: ${profile.data.races}/${MINE_AFTER_RACES}` : String(PRICES.shotgun));
+      setText(badge, on ? "Стоїть" : own ? "Обрати" : id === "mine" ? `Гонок: ${profile.data.races}/${MINE_AFTER_RACES}` : String(PRICES.shotgun));
     }
     const { picked: id, detail } = this;
     const own = profile.module(id);
@@ -223,8 +223,8 @@ export class GarageDeck {
     const own = profile.ownsCar(viewed);
     const { chassis } = this;
     setText(chassis.name, def.name);
-    setText(chassis.facts, `${Math.round(def.maxSpeed * 3.6)} км/год · 0–80 за ${decimal(sprintSeconds(def))} с · броня ${def.armour}`);
-    setText(chassis.state, own ? "Твоя машина" : def.dirt.speed > 0.8 ? "Їде ґрунтом майже як дорогою" : "Швидка на довгих прямих");
+    setText(chassis.facts, `${Math.round(def.maxSpeed * 3.6)} км/год · броня ${def.armour}`);
+    setText(chassis.state, own ? "Твоя машина" : def.dirt.speed > 0.8 ? "Ґрунтом їде майже як дорогою" : "Найшвидша на довгих прямих");
     chassis.price.set(own ? null : PRICES.car, profile.canPay(PRICES.car), `Купити: ${def.name}`);
     const levels = profile.levels(viewed);
     for (const [id, { effect, pips, price }] of this.parts) {

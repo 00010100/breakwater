@@ -209,7 +209,10 @@ export function startApp(root: HTMLElement): void {
       profile.dropCup();
       refresh();
     },
-    tab: (tab: GarageTab) => garage.show(shotOf(tab)),
+    tab(tab: GarageTab): void {
+      garage.show(shotOf(tab));
+      refresh();
+    },
     pickModule(id: ModuleId): void {
       menu.garage.picked = id;
       if (!profile.isFitted(id) && profile.fit(id)) audio.play("clank", 0.6);
@@ -315,7 +318,7 @@ export function startApp(root: HTMLElement): void {
   const cars = RIVALS.length + 1;
   const hud = new Hud(root, cars, actions.pause);
   const results = new Results(root, actions);
-  const menu = new Menu(root, LAPS, cars, shelf, actions);
+  const menu = new Menu(root, LAPS, shelf, actions);
   const sheet = new Sheet(root, actions);
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
@@ -327,7 +330,16 @@ export function startApp(root: HTMLElement): void {
     sheet.sync(settings);
     sheet.show(session, settingsOpen);
     const { paint, livery, front, rear } = profile.data;
-    garage.setCar({ car: viewed, color: paintOf(paint).color, design: livery, front, trap: rear });
+    // Выбранный в гараже модуль видно на машине, даже если он ещё не куплен.
+    const { picked, shown } = menu.garage;
+    const tried = session.place === "garage" && shown === "weapons" ? picked : null;
+    garage.setCar({
+      car: viewed,
+      color: paintOf(paint).color,
+      design: livery,
+      front: tried && isFront(tried) ? tried : front,
+      trap: tried && !isFront(tried) ? tried : rear,
+    });
     renderer.setSimple(settings.quality === "simple" || (settings.quality === "auto" && slow));
     const { right, bottom } = menu.insets(session.place);
     renderer.setInsets(right, bottom);

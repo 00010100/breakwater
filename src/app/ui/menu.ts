@@ -36,12 +36,12 @@ export class Menu {
   private readonly home: HomeDeck;
   readonly garage: GarageDeck;
 
-  constructor(parent: HTMLElement, laps: number, cars: number, shelf: TrackShelf, actions: MenuActions) {
+  constructor(parent: HTMLElement, laps: number, shelf: TrackShelf, actions: MenuActions) {
     const home = el("div", "screen home", parent);
     const brand = el("div", "brand", home);
     el("div", "logo", brand, "BREAKWATER");
     el("div", "motto", brand, "Портові перегони");
-    this.home = new HomeDeck(home, laps, cars, shelf, actions);
+    this.home = new HomeDeck(home, laps, shelf, actions);
     const garage = el("div", "screen garage", parent);
     this.garage = new GarageDeck(garage, actions);
     this.screens = { home, garage };

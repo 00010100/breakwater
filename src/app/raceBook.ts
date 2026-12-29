@@ -37,7 +37,8 @@ const offerText = (profile: Profile, offer: Offer | null): string => {
  */
 export class RaceBook {
   outcome: Outcome | null = null;
-  private profile!: Profile;
+  /** null — заезд уже закрыт: пока грузится следующая трасса, прошлый финиш не считается снова. */
+  private profile: Profile | null = null;
   private track: TrackId = "";
   /** Номер гонки кубка. null — обычный заезд. */
   private round: number | null = null;
@@ -58,8 +59,8 @@ export class RaceBook {
 
   /** Вызывать после каждого кадра заезда. */
   watch({ sim, player }: Match): void {
-    if (player.race.finish === null || !this.profile) return;
     const { profile, round } = this;
+    if (player.race.finish === null || !profile) return;
     if (!this.outcome) {
       const { reward, mine } = profile.finishRace(sim.placeOf(player), this.track, player.race.best);
       this.outcome = {
@@ -87,7 +88,7 @@ export class RaceBook {
     const first = verdict === CUP_WON && !profile.data.liveries.includes("port");
     this.outcome = {
       ...this.outcome,
-      news: first ? "Нова ліврея: Портова команда" : this.outcome.news,
+      news: first ? "Нова ліврея: Портова" : this.outcome.news,
       cup: { rows, race: round + 1, races, verdict },
       onward: last ? "До меню" : `Далі: ${trackInfo(CUP_TRACKS[round + 1]).name}`,
     };
@@ -95,7 +96,8 @@ export class RaceBook {
 
   /** Игрок ушёл с итогов: пройденный кубок закрывается, победа даёт ливрею. */
   leave(): void {
-    if (this.final) this.profile.settleCup();
+    if (this.final) this.profile?.settleCup();
+    this.profile = null;
     this.outcome = null;
     this.round = null;
     this.order = "";
