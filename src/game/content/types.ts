@@ -45,6 +45,12 @@ export interface PropDef {
   angle: number;
 }
 
+/** Место на стартовой решётке: метры от финиша (минус — до линии) и сдвиг вправо. */
+export interface GridSlot {
+  at: number;
+  offset: number;
+}
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -54,8 +60,8 @@ export interface TrackDef {
   /** Обязательные ворота по порядку, метры. Первые (0) — финиш. */
   gates: readonly number[];
   strips: readonly ChargeStripDef[];
-  /** Где стоит машина на старте: метры от финиша (минус — до линии) и сдвиг вправо. */
-  start: { at: number; offset: number };
+  /** Стартовая решётка от первого места к последнему. */
+  grid: readonly GridSlot[];
   sections: readonly SectionDef[];
   /** Участок, где справа от дороги вода: метры начала и конца, запас суши за бортом. */
   shore: { from: number; to: number; margin: number };

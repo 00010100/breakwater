@@ -51,12 +51,20 @@ export interface RaceState {
   returns: number;
   laps: LapRecord[];
   best: number | null;
+  /** Время гонки с зелёного сигнала, секунды. */
+  time: number;
+  /** Время гонки на каждых пройденных воротах: по ним считается отрыв. */
+  splits: number[];
+  /** Время финиша. null — машина ещё едет. */
+  finish: number | null;
 }
 
 export type SimEvent =
   | { type: "lap"; record: LapRecord }
   | { type: "strip"; id: string }
   | { type: "touch" }
+  | { type: "bump" }
+  | { type: "finish" }
   | { type: "return" };
 
 export const createCommands = (): Commands => ({ steer: 0, brake: false, reset: false });

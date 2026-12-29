@@ -70,7 +70,13 @@ export const TERMINAL_07: TrackDef = {
     { id: "hairpin", path: "main", from: 148, to: 188, offset: 4.2, width: 3.4 },
     { id: "long", path: "long", from: 60, to: 105, offset: 0, width: 3.4 },
   ],
-  start: { at: -14, offset: 0 },
+  // Два ряда уступом: первый поворот левый, первое место стоит с внутренней стороны.
+  grid: [
+    { at: -8, offset: -2.8 },
+    { at: -14, offset: 2.8 },
+    { at: -20, offset: -2.8 },
+    { at: -26, offset: 2.8 },
+  ],
   sections: [
     { name: "Причал", from: 0, to: 125 },
     { name: "Шпилька", from: 125, to: 211 },

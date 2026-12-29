@@ -69,5 +69,16 @@ export function validateTrack(track: Track): string[] {
       }
     }
   }
+
+  def.grid.forEach((slot, i) => {
+    if (slot.at >= -3) errors.push(`место ${i + 1} на решётке заходит за линию старта`);
+    if (Math.abs(slot.offset) > main.at(slot.at).halfWidth - 1.5) {
+      errors.push(`место ${i + 1} на решётке слишком близко к борту`);
+    }
+    for (const other of def.grid.slice(0, i)) {
+      const apart = Math.hypot(slot.at - other.at, slot.offset - other.offset);
+      if (apart < 6) errors.push(`места на решётке слишком близко: ${apart.toFixed(1)} м`);
+    }
+  });
   return errors;
 }

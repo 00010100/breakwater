@@ -11,28 +11,37 @@ const newRace = (): RaceState => ({
   returns: 0,
   laps: [],
   best: null,
+  time: 0,
+  splits: [],
+  finish: null,
 });
 
 /**
- * Правила круга: ворота по порядку, таймер, полосы подзарядки.
+ * Правила для одной машины: ворота по порядку, круги, финиш, полосы подзарядки.
  * Не знает про физику: получает только движение машины за такт.
  */
 export class RaceRules {
   readonly state: RaceState = newRace();
   private readonly track: Track;
+  /** Сколько кругов в гонке. */
+  private readonly total: number;
 
-  constructor(track: Track) {
+  constructor(track: Track, total = Infinity) {
     this.track = track;
+    this.total = total;
   }
 
   update(from: Vec2, to: Vec2, location: TrackLocation, dt: number, events: SimEvent[]): void {
     const { state, track } = this;
+    state.time += dt;
     if (state.lap > 0) state.lapTime += dt;
 
     // Ворота засчитываются только по порядку и только по ходу движения.
     const t = crossGate(track.gates[state.nextGate], from, to);
     if (t !== null) {
-      if (state.nextGate === 0) this.crossFinish((1 - t) * dt, events);
+      const after = (1 - t) * dt;
+      if (state.finish === null) state.splits.push(state.time - after);
+      if (state.nextGate === 0) this.crossFinish(after, events);
       state.nextGate = (state.nextGate + 1) % track.gates.length;
     }
 
@@ -61,17 +70,35 @@ export class RaceRules {
    * Только туда можно возвращать машину, чтобы возврат ничего не срезал.
    */
   allows(progress: number): boolean {
+    const { last, span } = this.section();
+    return this.track.main.wrap(progress - last) <= span;
+  }
+
+  /**
+   * Метры от линии старта: пройденные круги, последние засчитанные ворота и
+   * место между ними и следующими. Срезка и езда назад вперёд не продвигают.
+   */
+  distance(progress: number): number {
+    const { main } = this.track;
+    const { last, span } = this.section();
+    let past = main.wrap(progress - last);
+    // Вне своего участка: откатилась за последние ворота или оказалась за следующими.
+    if (past > span) past = past > (span + main.length) / 2 ? 0 : span;
+    return (this.state.lap - 1) * main.length + last + past;
+  }
+
+  /** Участок между последними пройденными и следующими воротами. */
+  private section(): { last: number; span: number } {
     const { gates, main } = this.track;
     const { nextGate } = this.state;
     const last = gates[(nextGate + gates.length - 1) % gates.length].at;
-    const span = main.wrap(gates[nextGate].at - last) || main.length;
-    return main.wrap(progress - last) <= span;
+    return { last, span: main.wrap(gates[nextGate].at - last) || main.length };
   }
 
   /** after — сколько секунд такта прошло уже за линией. */
   private crossFinish(after: number, events: SimEvent[]): void {
     const { state } = this;
-    if (state.lap > 0) {
+    if (state.lap > 0 && state.finish === null) {
       const record: LapRecord = {
         time: state.lapTime - after,
         touches: state.touches,
@@ -81,6 +108,10 @@ export class RaceRules {
       state.laps.push(record);
       state.best = state.best === null ? record.time : Math.min(state.best, record.time);
       events.push({ type: "lap", record });
+      if (state.laps.length === this.total) {
+        state.finish = state.time - after;
+        events.push({ type: "finish" });
+      }
     }
     state.lap += 1;
     state.lapTime = after;

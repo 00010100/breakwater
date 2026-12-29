@@ -1,0 +1,259 @@
+import RAPIER from "@dimforge/rapier2d-compat";
+import type { CarDef } from "../content/cars";
+import type { GridSlot } from "../content/types";
+import { drive, localVelocity } from "./car";
+import { RaceRules } from "./race";
+import { locate, MAIN, pathOf, type Track, type TrackLocation } from "./track";
+import type { CarState, Commands, RaceState, SimEvent } from "./types";
+
+/** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
+const STUCK_SECONDS = 2;
+/** Если за это время машина сдвинулась меньше, она застряла. */
+const STUCK_DISTANCE = 1.5;
+/** Касания чаще этого интервала считаются одним. */
+const TOUCH_GAP_SECONDS = 0.5;
+/** После возврата машина хотя бы столько секунд проходит сквозь соперников. */
+const GHOST_SECONDS = 1.5;
+/** И не становится твёрдой, пока кто-то ближе этого расстояния, метры. */
+const GHOST_CLEARANCE = 5;
+
+// Группы столкновений Rapier: старшие 16 бит — кто я, младшие — с кем сталкиваюсь.
+const WALL = 0x0001;
+const CAR = 0x0002;
+const GHOST = 0x0004;
+export const WALL_GROUPS = (WALL << 16) | WALL | CAR | GHOST;
+const CAR_GROUPS = (CAR << 16) | WALL | CAR;
+const GHOST_GROUPS = (GHOST << 16) | WALL;
+
+/** Участник заезда: чем управляет и откуда стартует. */
+export interface RacerEntry {
+  id: string;
+  def: CarDef;
+  grid: GridSlot;
+}
+
+/** Одна машина в заезде: кузов в физике, круги, возврат на трассу. */
+export class Racer {
+  readonly id: string;
+  readonly def: CarDef;
+  car: CarState;
+  /** Где машина на трассе. */
+  location: TrackLocation;
+  /** Метры от линии старта с учётом кругов. По ним считаются места. */
+  distance: number;
+  /** События последнего такта. */
+  events: SimEvent[] = [];
+  /** Машина едет против движения. */
+  wrongWay = false;
+  /** После возврата машина прозрачна для соперников. */
+  ghost = false;
+  /** Номер кузова в физике: по нему находится пара в событиях столкновений. */
+  readonly collider: number;
+
+  private readonly track: Track;
+  private readonly rules: RaceRules;
+  private readonly body: RAPIER.RigidBody;
+  private readonly shape: RAPIER.Collider;
+  private readonly inertia: number;
+  private readonly touching = new Set<number>();
+  private sinceTouch = Infinity;
+  private sinceBump = Infinity;
+  private touchStarted = false;
+  private bumpStarted = false;
+  private ghostTime = 0;
+  private stuckTime = 0;
+  private stuckAt = { x: 0, y: 0 };
+  private wrongWayTime = 0;
+  private safe: { path: string; s: number };
+  private from = { x: 0, y: 0 };
+
+  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number) {
+    this.track = track;
+    this.id = entry.id;
+    this.def = entry.def;
+
+    const { mass, length, width } = this.def;
+    this.inertia = (mass * (length * length + width * width)) / 12;
+    this.body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setAdditionalMassProperties(mass, { x: 0, y: 0 }, this.inertia)
+        .setCcdEnabled(true)
+        .setCanSleep(false),
+    );
+    const round = 0.3;
+    this.shape = world.createCollider(
+      RAPIER.ColliderDesc.roundCuboid(width / 2 - round, length / 2 - round, round)
+        .setDensity(0)
+        .setFriction(0.05)
+        .setRestitution(0)
+        .setCollisionGroups(CAR_GROUPS)
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+      this.body,
+    );
+    this.collider = this.shape.handle;
+
+    const { at, offset } = entry.grid;
+    this.rules = new RaceRules(track, laps);
+    this.safe = { path: MAIN, s: track.main.wrap(at) };
+    this.car = this.place(track.main.wrap(at), MAIN, offset);
+    this.location = locate(track, this.car.x, this.car.y);
+    this.distance = this.rules.distance(this.location.progress);
+  }
+
+  get race(): RaceState {
+    return this.rules.state;
+  }
+
+  /** Поставить машину на трассу носом по ходу движения. */
+  private place(s: number, pathId: string, offset = 0): CarState {
+    const path = pathOf(this.track, pathId);
+    const p = path.at(s);
+    const { x, y } = path.offsetPoint(s, offset);
+    const heading = Math.atan2(p.tx, p.ty);
+    this.body.setTranslation({ x, y }, true);
+    this.body.setRotation(-heading, true);
+    this.body.setLinvel({ x: 0, y: 0 }, true);
+    this.body.setAngvel(0, true);
+    this.touching.clear();
+    this.stuckTime = 0;
+    this.stuckAt = { x, y };
+    this.wrongWayTime = 0;
+    this.wrongWay = false;
+    return { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, touchingWall: false };
+  }
+
+  /** Вернуть машину на последнюю безопасную точку. Пройденные ворота не меняются. */
+  private returnToTrack(): void {
+    this.car = this.place(this.safe.s, this.safe.path);
+    this.location = locate(this.track, this.car.x, this.car.y);
+    this.rules.returned(this.events);
+    // Точка возврата может быть занята, а машина стоит на пути у остальных.
+    this.setGhost(true);
+    this.ghostTime = GHOST_SECONDS;
+  }
+
+  private setGhost(on: boolean): void {
+    if (on === this.ghost) return;
+    this.ghost = on;
+    this.shape.setCollisionGroups(on ? GHOST_GROUPS : CAR_GROUPS);
+  }
+
+  /** Толчок сбоку, м/с. Плюс — вправо. Для отладки и тестов бокового удара. */
+  shove(speed: number): void {
+    const fx = Math.sin(this.car.heading);
+    const fy = Math.cos(this.car.heading);
+    const j = this.def.mass * speed;
+    this.body.applyImpulse({ x: fy * j, y: -fx * j }, true);
+    this.readBody();
+  }
+
+  /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
+  applyCommands(cmd: Commands, dt: number): void {
+    if (cmd.reset) this.returnToTrack();
+    this.from.x = this.car.x;
+    this.from.y = this.car.y;
+
+    const forces = drive(this.def, this.car, cmd, dt);
+    const { mass } = this.def;
+    this.body.applyImpulse({ x: forces.dvx * mass, y: forces.dvy * mass }, true);
+    this.body.applyTorqueImpulse(-forces.dYaw * this.inertia, true);
+    this.car.steer = forces.steer;
+  }
+
+  /** Касание стены началось или закончилось. */
+  onWall(wall: number, on: boolean): void {
+    if (on) {
+      this.touching.add(wall);
+      this.touchStarted = true;
+    } else {
+      this.touching.delete(wall);
+    }
+  }
+
+  /** Столкновение с другой машиной. */
+  onCar(): void {
+    this.bumpStarted = true;
+  }
+
+  /** Конец такта: положение после физики, ворота и правила. */
+  finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
+    this.readBody();
+    this.updateContacts(dt);
+    this.location = locate(this.track, this.car.x, this.car.y);
+    this.rules.update(this.from, this.car, this.location, dt, this.events);
+    this.updateWrongWay(dt);
+    this.updateSafePoint();
+    this.updateStuck(cmd, dt);
+    this.updateGhost(dt, others);
+    this.distance = this.rules.distance(this.location.progress);
+  }
+
+  private readBody(): void {
+    const p = this.body.translation();
+    const v = this.body.linvel();
+    this.car.x = p.x;
+    this.car.y = p.y;
+    this.car.heading = -this.body.rotation();
+    this.car.vx = v.x;
+    this.car.vy = v.y;
+    this.car.yawRate = -this.body.angvel();
+  }
+
+  private updateContacts(dt: number): void {
+    this.car.touchingWall = this.touching.size > 0;
+    if (this.touchStarted && this.sinceTouch >= TOUCH_GAP_SECONDS) this.rules.touch(this.events);
+    this.sinceTouch = this.car.touchingWall ? 0 : this.sinceTouch + dt;
+    this.touchStarted = false;
+
+    this.sinceBump += dt;
+    if (this.bumpStarted) {
+      if (this.sinceBump >= TOUCH_GAP_SECONDS) this.events.push({ type: "bump" });
+      this.sinceBump = 0;
+    }
+    this.bumpStarted = false;
+  }
+
+  private updateWrongWay(dt: number): void {
+    const p = pathOf(this.track, this.location.path).at(this.location.s);
+    const along = this.car.vx * p.tx + this.car.vy * p.ty;
+    this.wrongWayTime = along < -2 ? this.wrongWayTime + dt : 0;
+    this.wrongWay = this.wrongWayTime > 0.7;
+  }
+
+  /** Запомнить точку, где машина уверенно едет по трассе. */
+  private updateSafePoint(): void {
+    const { track, car, location } = this;
+    if (car.touchingWall) return;
+    const path = pathOf(track, location.path);
+    const p = path.at(location.s);
+    if (Math.abs(location.offset) > p.halfWidth - 1.5) return;
+    if (localVelocity(car).forward < 5) return;
+    if (car.vx * p.tx + car.vy * p.ty < 0.8 * Math.hypot(car.vx, car.vy)) return;
+    if (!this.rules.allows(location.progress)) return;
+    this.safe = { path: location.path, s: location.s };
+  }
+
+  private updateStuck(cmd: Commands, dt: number): void {
+    const { x, y } = this.car;
+    if (Math.hypot(x - this.stuckAt.x, y - this.stuckAt.y) > STUCK_DISTANCE) {
+      this.stuckAt = { x, y };
+      this.stuckTime = 0;
+    } else if (!cmd.brake) {
+      this.stuckTime += dt;
+    }
+    const p = pathOf(this.track, this.location.path).at(this.location.s);
+    const outside = Math.abs(this.location.offset) > p.halfWidth + 3;
+    if (outside || this.stuckTime >= STUCK_SECONDS) this.returnToTrack();
+  }
+
+  private updateGhost(dt: number, others: readonly Racer[]): void {
+    if (!this.ghost) return;
+    this.ghostTime -= dt;
+    if (this.ghostTime > 0) return;
+    const { x, y } = this.car;
+    const near = others.some(
+      (o) => o !== this && Math.hypot(o.car.x - x, o.car.y - y) < GHOST_CLEARANCE,
+    );
+    if (!near) this.setGhost(false);
+  }
+}
