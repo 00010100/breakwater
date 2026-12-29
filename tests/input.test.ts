@@ -6,6 +6,7 @@ import { createCommands } from "../src/game/sim/types";
 const SCREEN = { width: 667, height: 375 };
 const box = (right: number, bottom: number, size: number) => ({
   left: SCREEN.width - right - size,
+  right: SCREEN.width - right,
   top: SCREEN.height - bottom - size,
   width: size,
   height: size,
@@ -13,9 +14,11 @@ const box = (right: number, bottom: number, size: number) => ({
 const element = (rect: object) =>
   Object.assign(new EventTarget(), { getBoundingClientRect: () => rect }) as unknown as HTMLElement;
 
-const FIRE = box(112, 88, 72);
-const TRAP = box(24, 88, 72);
-const BRAKE = box(72, 14, 64);
+const FIRE = box(114, 100, 76);
+const TRAP = box(24, 100, 76);
+const BRAKE = box(72, 24, 62);
+const LEFT = box(559, 30, 88);
+const RIGHT = box(457, 30, 88);
 const middle = (r: ReturnType<typeof box>) => [r.left + r.width / 2, r.top + r.height / 2] as const;
 
 let canvas: HTMLElement;
@@ -115,5 +118,37 @@ describe("касания", () => {
     key("keydown", "Space");
     input.clear();
     expect(read().fire).toBe(false);
+  });
+});
+
+describe("нарисованные кнопки руля", () => {
+  beforeEach(() => {
+    canvas = element({ left: 0, top: 0, ...SCREEN });
+    input = new BrowserInput(
+      canvas,
+      "buttons",
+      { fire: element(FIRE), trap: element(TRAP), brake: element(BRAKE) },
+      { left: element(LEFT), right: element(RIGHT) },
+    );
+  });
+
+  it("палец на кнопке поворачивает в её сторону, граница между кнопками", () => {
+    touch("pointerdown", 1, ...middle(LEFT));
+    expect(read().steer).toBe(-1);
+    // Палец соскользнул на соседнюю кнопку.
+    touch("pointermove", 1, ...middle(RIGHT));
+    expect(read().steer).toBe(1);
+    touch("pointermove", 1, LEFT.right - 2, 300);
+    expect(read().steer).toBe(-1);
+    touch("pointerup", 1, 0, 0);
+    expect(read().steer).toBe(0);
+  });
+
+  it("руль, тормоз и ракета работают тремя пальцами сразу", () => {
+    touch("pointerdown", 1, ...middle(RIGHT));
+    touch("pointerdown", 2, ...middle(BRAKE));
+    touch("pointerdown", 3, ...middle(FIRE));
+    expect(read()).toMatchObject({ steer: 1, brake: true, fire: true, trap: false });
+    expect(read()).toMatchObject({ steer: 1, brake: true, fire: false });
   });
 });
