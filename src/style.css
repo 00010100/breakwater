@@ -825,7 +825,17 @@ button:focus-visible {
   font-size: 14px;
 }
 
+/* Имя игрока бывает длинным: отрыв важнее. */
+.standing .name {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .standing .gap {
+  flex: none;
   margin-left: auto;
   color: var(--muted);
 }
@@ -1461,8 +1471,23 @@ kbd {
   margin-bottom: auto;
 }
 
+/* Как играть с другом: вызов или гонка вдвоём. */
+.friendly .second {
+  height: 36px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  clip-path: none;
+}
+
+.friendly .second.on {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
 .fit.off,
 .how.off,
+.row.off,
+.final.off,
 .standing .line.off {
   display: none;
 }
@@ -1501,9 +1526,39 @@ kbd {
   color: var(--yellow);
 }
 
-.duel-results .row .go {
+.duel-results .row .go,
+.duo-sheet .row .go {
   flex: 1.6 1 0;
   font-size: 22px;
+}
+
+.duo-sheet .lines .line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  font-size: 16px;
+}
+
+.duo-sheet .lines .line span:nth-of-type(3) {
+  width: 110px;
+}
+
+/* Время пути до сервера в сетевой гонке. */
+.corner .net {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  width: 48px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.corner .net.bad {
+  color: var(--yellow);
 }
 
 /* Заезд на время: оружия нет, без призрака нет и места. */

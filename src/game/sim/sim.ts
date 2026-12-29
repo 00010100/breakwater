@@ -2,6 +2,7 @@ import RAPIER from "@dimforge/rapier2d-compat";
 import { Arsenal } from "./arsenal";
 import { Racer, type RacerEntry, WALL_GROUPS } from "./racer";
 import { standings } from "./standings";
+import type { StateIO } from "./state";
 import type { Track } from "./track";
 import type { CarState, Commands, WorldEvent } from "./types";
 
@@ -114,6 +115,17 @@ export class Simulation {
     for (const r of this.racers) r.readBody();
     this.arsenal.update(SIM_DT, this.events);
     this.racers.forEach((r, i) => r.finishStep(commands[i], SIM_DT, this.racers));
+    this.order = standings(this.racers);
+    this.arsenal.aim();
+  }
+
+  /** Весь заезд: записать в снимок или восстановить из него. */
+  sync(io: StateIO): void {
+    this.tick = io.num(this.tick);
+    for (const r of this.racers) r.sync(io);
+    this.arsenal.sync(io);
+    if (!io.reading) return;
+    this.events = [];
     this.order = standings(this.racers);
     this.arsenal.aim();
   }

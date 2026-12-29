@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { inviteFrom, inviteLink } from "../src/app/online/invite";
+import { duoOptions, inviteFrom, inviteLink, withInvite } from "../src/app/online/invite";
 import { TrialRide } from "../src/app/trialRide";
 import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
@@ -33,6 +33,16 @@ describe("ссылка на вызов", () => {
     const link = inviteLink({ kind: "duel", id: "AB12CD34" }, at);
     expect(link).toBe("http://192.168.0.5:5173/?c=AB12CD34");
     expect(inviteFrom(new URL(link).search)).toEqual({ kind: "duel", id: "AB12CD34" });
+  });
+});
+
+describe("адрес страницы", () => {
+  it("помнит приглашение и не теряет остального", () => {
+    const at = "http://localhost:5173/?lag=180&c=AB12CD34#tgWebAppData=x";
+    const next = withInvite({ kind: "room", id: "QWERTY" }, at);
+    expect(next).toBe("http://localhost:5173/?lag=180&r=QWERTY#tgWebAppData=x");
+    expect(withInvite(null, next)).toBe("http://localhost:5173/?lag=180#tgWebAppData=x");
+    expect(withInvite(null, "http://localhost:5173/?r=QWERTY")).toBe("http://localhost:5173/");
   });
 });
 
@@ -80,5 +90,13 @@ describe("заезд на время", () => {
       expect(trial.rival!.color).not.toBe(paintOf(PAINTS[0].id).color);
       trial.dispose();
     }
+  });
+});
+
+describe("параметры проверки в адресе", () => {
+  it("читаются, а мусор не мешает", () => {
+    expect(duoOptions("?r=AB12&lag=180&rivals=past")).toEqual({ lag: 180, view: "past" });
+    for (const bad of ["", "?lag=-5", "?lag=abc&rivals=1"]) expect(duoOptions(bad)).toEqual({ lag: 0, view: "now" });
+    expect(duoOptions("?lag=99999").lag).toBe(2000);
   });
 });

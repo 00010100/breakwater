@@ -1,5 +1,6 @@
 import { COMBAT, type Loadout } from "../content/weapons";
 import { type Condition, HEALTHY } from "./car";
+import type { StateIO } from "./state";
 import type { Denial, HitResult, SimEvent, Slot } from "./types";
 
 /**
@@ -92,6 +93,21 @@ export class Fighter {
       grip: this.slide > 0 ? this.grip : 1,
       topSpeed: this.breach > 0 ? this.topSpeed : Infinity,
     };
+  }
+
+  sync(io: StateIO): void {
+    this.armour = io.num(this.armour);
+    this.energy = io.int(this.energy);
+    this.cooldown.front = io.num(this.cooldown.front);
+    this.cooldown.rear = io.num(this.cooldown.rear);
+    this.breach = io.num(this.breach);
+    this.immune = io.num(this.immune);
+    this.slide = io.num(this.slide);
+    this.charging = io.num(this.charging);
+    this.grip = io.num(this.grip);
+    this.topSpeed = io.num(this.topSpeed);
+    this.sinceSlowed = io.num(this.sinceSlowed);
+    this.oilBlock = io.num(this.oilBlock);
   }
 
   /** Конец такта: таймеры, починка после пробоя и подзарядка. */

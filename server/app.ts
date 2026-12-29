@@ -30,6 +30,7 @@ import type { Judge } from "./judge";
 import { Limiter } from "./limiter";
 import { act, readProfile } from "./profiles";
 import { finishRace, startRace } from "./races";
+import { openSockets } from "./socket";
 import { checkInitData } from "./telegram";
 
 export interface Services {
@@ -83,6 +84,8 @@ export function buildApp(services: Services): FastifyInstance {
     await db.query("select 1");
     return { telegram: botToken !== "", sim: SIM_VERSION };
   });
+
+  openSockets(app, db);
 
   // ─── Вход ─────────────────────────────────────────────────────────────
 

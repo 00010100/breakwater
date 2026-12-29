@@ -53,6 +53,8 @@ export class Hud {
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
   private readonly best: HTMLElement;
+  /** Время пути до сервера в сетевой гонке. */
+  private readonly net: HTMLElement;
   private readonly rows: Row[];
   private readonly note: HTMLElement;
   private readonly lights: HTMLElement;
@@ -99,6 +101,7 @@ export class Hud {
     icon(ICONS.pause, pause);
     this.time = el("div", "time", corner);
     this.best = el("div", "best", corner);
+    this.net = el("div", "net", corner);
 
     this.note = el("div", "note", root);
     this.lights = el("div", "lights", root);
@@ -141,11 +144,18 @@ export class Hud {
     this.names = new Map(race.teams.map((t) => [t.id, t.name]));
     this.solo = solo;
     this.rival = rival;
+    this.setNet(null);
     this.root.classList.toggle("solo", solo);
     this.root.classList.toggle("alone", solo && rival === null);
     const cars = solo ? 2 : race.sim.racers.length;
     setText(this.cars, `/${cars}`);
     this.rows.forEach(({ row }, i) => row.classList.toggle("off", i >= cars));
+  }
+
+  /** Связь в сетевой гонке. seconds — путь до сервера и обратно, null — связи нет или гонка не сетевая. */
+  setNet(seconds: number | null): void {
+    setText(this.net, seconds === null ? "" : `${Math.round(seconds * 1000)} мс`);
+    this.net.classList.toggle("bad", seconds !== null && seconds > 0.2);
   }
 
   show(on: boolean): void {

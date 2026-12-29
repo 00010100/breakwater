@@ -1,4 +1,5 @@
 import type { Vec2 } from "./spline";
+import { list, maybe, type StateIO } from "./state";
 import { crossGate, type Track, type TrackLocation } from "./track";
 import type { LapRecord, RaceState, SimEvent } from "./types";
 
@@ -53,6 +54,26 @@ export class RaceRules {
       state.strips.push(strip.id);
       events.push({ type: "strip", id: strip.id });
     }
+  }
+
+  sync(io: StateIO): void {
+    const { state: s, track } = this;
+    s.lap = io.int(s.lap);
+    s.nextGate = io.int(s.nextGate);
+    s.lapTime = io.num(s.lapTime);
+    s.touches = io.int(s.touches);
+    s.strips = track.strips.map((strip) => strip.id).filter((id) => io.flag(s.strips.includes(id)));
+    s.returns = io.int(s.returns);
+    s.laps = list(io, s.laps, (l) => ({
+      time: io.num(l?.time ?? 0),
+      touches: io.int(l?.touches ?? 0),
+      strips: io.int(l?.strips ?? 0),
+      returns: io.int(l?.returns ?? 0),
+    }));
+    s.best = maybe(io, s.best);
+    s.time = io.num(s.time);
+    s.splits = list(io, s.splits, (t) => io.num(t ?? 0));
+    s.finish = maybe(io, s.finish);
   }
 
   touch(events: SimEvent[]): void {

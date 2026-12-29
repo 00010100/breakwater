@@ -11,9 +11,19 @@ import type { MenuActions } from "./menu";
 import { MiniMap } from "./minimap";
 import { MODULE_NAME } from "./words";
 
-/** Во что играем: гонка на выбранной трассе, кубок или заезд на время с вызовом другу. */
-export type Mode = "single" | "cup" | "duel";
-const MODES: readonly Mode[] = ["single", "cup", "duel"];
+/** Во что играем: гонка на выбранной трассе, кубок, заезд на время с вызовом другу или гонка вдвоём по сети. */
+export type Mode = "single" | "cup" | "duel" | "duo";
+/** Игра с другом. */
+type Friendly = "duel" | "duo";
+const FRIENDLY: readonly [Friendly, string][] = [
+  ["duel", "Виклик"],
+  ["duo", "Гонка вдвох"],
+];
+const isFriendly = (mode: Mode): mode is Friendly => mode === "duel" || mode === "duo";
+const HOW: Record<Friendly, string> = {
+  duel: "Проїдь три кола на час. Друг поїде на такій самій машині проти твого привида.",
+  duo: "Наживо: ви двоє і два боти. Машина твоя, але без покращень.",
+};
 
 interface CupRound {
   root: HTMLElement;
@@ -23,10 +33,14 @@ interface CupRound {
 /** Панель главного экрана: трасса или кубок, оружие и старт. */
 export class HomeDeck {
   readonly root: HTMLElement;
-  private readonly tabs: Record<Mode, HTMLButtonElement>;
+  private readonly tabs: Record<"single" | "cup" | "friends", HTMLButtonElement>;
   private readonly panes: { track: HTMLElement; cup: HTMLElement };
   private readonly duel: DuelCard;
   private readonly how: HTMLElement;
+  /** Вызов или гонка вдвоём. */
+  private readonly friendly: HTMLElement;
+  private readonly choices: Record<Friendly, HTMLButtonElement>;
+  private lastFriendly: Friendly = "duel";
   private readonly fit: HTMLElement;
   private readonly wallet: HTMLElement;
   private readonly map: MiniMap;
@@ -53,7 +67,7 @@ export class HomeDeck {
     this.tabs = {
       single: button("tab", tabs, "Гонка", () => actions.chooseMode("single")),
       cup: button("tab", tabs, "Кубок", () => actions.chooseMode("cup")),
-      duel: button("tab", tabs, "Виклик", () => actions.chooseMode("duel")),
+      friends: button("tab", tabs, "Друзі", () => actions.chooseMode(this.lastFriendly)),
     };
     this.wallet = purse(tabs);
 
@@ -88,7 +102,11 @@ export class HomeDeck {
     this.drop = button("link", foot, "Спочатку", sure(() => this.drop, "Спочатку", "Кинути кубок?", actions.dropCup));
     this.panes = { track: single, cup };
     this.duel = new DuelCard(this.root, actions.closeDuel);
-    this.how = el("div", "text how", this.root, "Проїдь три кола на час і кинь виклик. Друг поїде на такій самій машині проти твого привида.");
+    this.how = el("div", "text how", this.root);
+    this.friendly = el("div", "row friendly", this.root);
+    this.choices = Object.fromEntries(
+      FRIENDLY.map(([id, name]) => [id, button("second small", this.friendly, name, () => actions.chooseMode(id))]),
+    ) as Record<Friendly, HTMLButtonElement>;
 
     const fit = button("fit", this.root, "", actions.garage);
     this.fit = fit;
@@ -104,14 +122,21 @@ export class HomeDeck {
   }
 
   sync(profile: Profile, mode: Mode, challenge: Challenge | null): void {
-    for (const id of MODES) this.tabs[id].classList.toggle("on", id === mode);
+    const friendly = isFriendly(mode);
+    if (friendly) this.lastFriendly = mode;
+    this.tabs.single.classList.toggle("on", mode === "single");
+    this.tabs.cup.classList.toggle("on", mode === "cup");
+    this.tabs.friends.classList.toggle("on", friendly);
+    for (const [id] of FRIENDLY) this.choices[id].classList.toggle("on", id === mode);
     const dared = mode === "duel" ? challenge : null;
     this.panes.track.classList.toggle("on", mode !== "cup" && !dared);
     this.panes.cup.classList.toggle("on", mode === "cup");
     this.duel.sync(dared);
-    // В испытании оружия нет.
-    this.fit.classList.toggle("off", mode === "duel");
-    this.how.classList.toggle("off", mode !== "duel" || dared !== null);
+    // С другом вместо оружия выбирают, как играть.
+    this.fit.classList.toggle("off", friendly);
+    this.friendly.classList.toggle("off", !friendly || dared !== null);
+    this.how.classList.toggle("off", !friendly || dared !== null);
+    if (friendly) setText(this.how, HOW[mode]);
     fillPurse(this.wallet, profile);
     const { data } = profile;
     const at = CUP_TRACKS.indexOf(data.track);
@@ -147,8 +172,13 @@ export class HomeDeck {
   }
 }
 
-const startText = (profile: Profile, mode: Mode, dared: Challenge | null): string =>
-  mode === "duel" ? (!dared ? "На час" : dared.table.some((l) => l.me) ? "Ще раз" : "Прийняти") : mode === "single" ? "До заїзду" : profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+function startText(profile: Profile, mode: Mode, dared: Challenge | null): string {
+  if (mode === "single") return "До заїзду";
+  if (mode === "duo") return "Створити";
+  if (mode === "cup") return profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+  if (!dared) return "На час";
+  return dared.table.some((l) => l.me) ? "Ще раз" : "Прийняти";
+}
 
 /** Длинная надпись мельче, чтобы осталась в одну строку. */
 export function fillStart(node: HTMLElement, profile: Profile, mode: Mode, dared: Challenge | null = null): void {

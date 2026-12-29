@@ -38,6 +38,8 @@ export class Sheet {
   private readonly root: HTMLElement;
   private readonly title: HTMLElement;
   private readonly moves: HTMLElement;
+  private readonly restart: HTMLButtonElement;
+  private readonly quit: HTMLButtonElement;
   private readonly done: HTMLElement;
   private readonly list: HTMLElement;
   private readonly rows: Record<"account" | "sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
@@ -50,8 +52,8 @@ export class Sheet {
     const body = el("div", "columns", card);
     this.moves = el("div", "moves", body);
     button("go", this.moves, "Продовжити", actions.resume);
-    button("second", this.moves, "Почати заново", actions.restart);
-    button("second", this.moves, "У гараж", actions.garage);
+    this.restart = button("second", this.moves, "Почати заново", actions.restart);
+    this.quit = button("second", this.moves, "У гараж", actions.garage);
     const list = el("div", "options", body);
     this.list = list;
     const row = (name: string, onClick: () => void): HTMLElement => {
@@ -93,8 +95,8 @@ export class Sheet {
     setText(this.rows.debug, s.debug ? "Так" : "Ні");
   }
 
-  /** settings — настройки открыты из меню, а не паузой. */
-  show(session: Session, settings: boolean): void {
+  /** settings — настройки открыты из меню, а не паузой. shared — едем с другом, гонку не остановить. */
+  show(session: Session, settings: boolean, shared: boolean): void {
     const place: Place = session.place;
     const paused = session.paused && !session.turnScreen;
     this.root.classList.toggle("on", paused || (settings && place !== "race"));
@@ -103,7 +105,9 @@ export class Sheet {
     this.done.classList.toggle("on", !paused);
     // Посреди заезда профиль не меняется.
     for (const row of [this.rows.account, this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
-    setText(this.title, paused ? "Пауза" : "Налаштування");
+    this.restart.classList.toggle("off", shared);
+    setText(this.quit, shared ? "Вийти з гонки" : "У гараж");
+    setText(this.title, !paused ? "Налаштування" : shared ? "Гонка триває" : "Пауза");
     this.turn.classList.toggle("on", session.turnScreen);
   }
 }

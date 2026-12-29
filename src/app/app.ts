@@ -15,6 +15,7 @@ import { FixedStepLoop } from "../game/sim/loop";
 import { cloneCar } from "../game/sim/sim";
 import type { CarState } from "../game/sim/types";
 import { createCommands } from "../game/sim/types";
+import type { DuoCar, DuoRefusal } from "../online/duo";
 import { InputTape } from "../online/inputs";
 import { applyOp, type Op } from "../online/ops";
 import type { AttemptReply, LinkChoice, LinkCode, RaceTicket } from "../online/protocol";
@@ -22,7 +23,8 @@ import { FpsCounter } from "./fps";
 import { AccountDesk } from "./online/account";
 import { Api, type ApiError, refusalText } from "./online/api";
 import { Duels } from "./online/duels";
-import { inviteFrom, inviteLink } from "./online/invite";
+import { Duo } from "./online/duo";
+import { duoOptions, type Invite, inviteFrom, inviteLink, withInvite } from "./online/invite";
 import { ServerSync } from "./online/sync";
 import { BrowserInput, typing } from "./platform/input";
 import { browserStore } from "./platform/storage";
@@ -36,6 +38,7 @@ import { TrackShelf } from "./tracks";
 import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet } from "./ui/account";
 import { type DuelOutcome, DuelResults } from "./ui/duel";
+import { DuoSheet } from "./ui/duo";
 import { carBeside, type GarageTab } from "./ui/garage";
 import type { Mode } from "./ui/home";
 import { Hud } from "./ui/hud";
@@ -45,6 +48,18 @@ import { Results } from "./ui/results";
 import { CAMERA_NAME, Sheet } from "./ui/sheet";
 
 const QUALITIES: readonly Quality[] = ["auto", "simple", "full"];
+const NO_TRACK = "Не вдалося завантажити трасу. Перевір інтернет і спробуй ще раз.";
+/** Почему комната на двоих закрылась. */
+const DUO_CLOSED: Record<DuoRefusal | "track", string> = {
+  track: NO_TRACK,
+  "not-found": "Такої гонки вже немає. Попроси нове посилання",
+  full: "У цій гонці вже двоє",
+  taken: "Гонку відкрито в іншому вікні",
+  "old-rules": "Гра і сервер різних версій. Онови сторінку",
+  unauthorized: "Сервер не впізнав профіль",
+  "bad-request": "Сервер не зрозумів запит",
+  busy: "Сервер зайнятий. Спробуй за хвилину",
+};
 /** Столько первых заездов идут с подсказкой по кнопкам. */
 const TEACH_RACES = 2;
 
@@ -77,6 +92,8 @@ export function startApp(root: HTMLElement): void {
   /** Испытание, которое сейчас на экране. null — едет гонка с ботами. */
   let trial: TrialRide | null = null;
   let duel: DuelOutcome | null = null;
+  /** Играют в другом окне: в сетевой гонке машину этого окна ведёт сервер. */
+  let away = false;
   /** Ждём трассу под шторкой: кнопки и клавиши не работают. */
   let loading = false;
   /** Начатый кубок зовёт продолжить. */
@@ -94,10 +111,11 @@ export function startApp(root: HTMLElement): void {
 
   const carsNow = ({ sim }: RaceLike) => sim.racers.map((r) => cloneCar(r.car));
   /** Что едет на экране. */
-  const riding = (): RaceLike | null => trial?.race ?? stage?.match ?? null;
+  const riding = (): RaceLike | null => duo.race ?? trial?.race ?? stage?.match ?? null;
+  /** Гонка идёт и ждёт игрока. Сетевая не ждёт никого. */
   const live = (): boolean => {
     const race = riding();
-    return race !== null && race.sim.countdown === 0 && race.player.race.finish === null;
+    return race !== null && !duo.race && race.sim.countdown === 0 && race.player.race.finish === null;
   };
   const nextTrack = (): TrackId =>
     mode === "cup" ? profile.cupTrack : ((mode === "duel" && duels.challenge?.track) || profile.data.track);
@@ -156,6 +174,53 @@ export function startApp(root: HTMLElement): void {
     trial?.dispose();
     trial = null;
     duel = null;
+  };
+
+  /** Гонка вдвоём: комнату и заезды в ней ведёт сервер. */
+  const duo = new Duo(
+    api,
+    desk,
+    browserStore(true),
+    {
+      prepare: async (track) => {
+        await ready(track);
+        return shelf.get(track);
+      },
+      begin(race): void {
+        if (!stage) return;
+        dropTrial();
+        book.leave();
+        run = null;
+        stage.view.show(race);
+        hud.bind(race);
+        hud.reset(settings.races < TEACH_RACES, race.player.fighter.loadout);
+        settings.races += 1;
+        present(race, stage.view);
+      },
+      changed: () => refresh(),
+      closed(reason): void {
+        keepInvite(null);
+        if (session.place === "race") go("home");
+        notice.say(DUO_CLOSED[reason], "bad");
+        refresh();
+      },
+    },
+    duoOptions(location.search),
+  );
+  const duoCar = (): DuoCar => {
+    const { car, paint, front, rear } = profile.data;
+    return { car, paint, front, trap: rear };
+  };
+
+  /** Открыть комнату или войти в неё по коду. */
+  const enterDuo = async (code: string | null): Promise<void> => {
+    mode = "duo";
+    try {
+      await behindVeil("З'єднуємося з сервером…", () => duo.enter(code, profile.data.track, duoCar()));
+    } catch (error) {
+      notice.say(`Гонка вдвох не відкрилася: ${refusalText(error)}`, "bad");
+    }
+    refresh();
   };
 
   /** Показать подготовленный заезд с чистого листа. */
@@ -223,23 +288,24 @@ export function startApp(root: HTMLElement): void {
     try {
       const { challenge } = await send();
       update({ state: "done", challenge, link: inviteLink({ kind: "duel", id: challenge.id }) });
-      keepInvite(challenge.id);
+      keepInvite({ kind: "duel", id: challenge.id });
     } catch (error) {
       update({ state: "failed", why: refusalText(error) });
     }
     refresh();
   };
 
-  /** Адрес страницы помнит открытый вызов: перезагрузка его не теряет. */
-  const keepInvite = (id: string | null): void => {
-    history.replaceState(null, "", id ? inviteLink({ kind: "duel", id }) : `${location.pathname}${location.hash}`);
+  /** Адрес страницы помнит открытый вызов или комнату: перезагрузка их не теряет. */
+  const keepInvite = (invite: Invite | null): void => {
+    const next = withInvite(invite, location.href);
+    if (next !== location.href) history.replaceState(null, "", next);
   };
 
   const openChallenge = async (id: string): Promise<void> => {
     try {
       await behindVeil("Відкриваємо виклик…", () => duels.open(id));
       mode = "duel";
-      keepInvite(id);
+      keepInvite({ kind: "duel", id });
       // Трасса друга может быть не та, что собрана заранее.
       mount(nextTrack()).catch(() => undefined);
     } catch (error) {
@@ -283,24 +349,28 @@ export function startApp(root: HTMLElement): void {
     begin(ticket);
   };
 
+  /** Собрать трассу под шторкой, если она ещё не собрана. */
+  const ready = async (track: TrackId): Promise<void> => {
+    if (stage?.track === track && wanted === track) return;
+    await behindVeil(`Готуємо трасу «${trackInfo(track).name}»…`, () => mount(track));
+  };
+
   const startRace = async (): Promise<void> => {
     if (loading) return;
+    if (mode === "duo") return enterDuo(null);
     if (mode === "duel" && duels.challenge && !duels.challenge.open) {
       notice.say("Умови цього виклику вже змінилися. Закрий його і кинь новий.", "bad");
       return;
     }
     // Итог кубка закрывается до того, как спросим следующую трассу.
     book.leave();
-    const track = nextTrack();
-    if (stage?.track !== track || wanted !== track) {
-      try {
-        await behindVeil(`Готуємо трасу «${trackInfo(track).name}»…`, () => mount(track));
-      } catch (error) {
-        console.error(error);
-        notice.say("Не вдалося завантажити трасу. Перевір інтернет і спробуй ще раз.", "bad");
-        go("home");
-        return;
-      }
+    try {
+      await ready(nextTrack());
+    } catch (error) {
+      console.error(error);
+      notice.say(NO_TRACK, "bad");
+      go("home");
+      return;
     }
     if (mode === "duel") beginTrial();
     else await race();
@@ -320,7 +390,7 @@ export function startApp(root: HTMLElement): void {
 
   /** Другой профиль или стёртый прогресс: всё показать заново. */
   const reload = (): void => {
-    if (mode !== "duel") mode = profile.cupRace > 0 ? "cup" : "single";
+    if (mode === "single" || mode === "cup") mode = profile.cupRace > 0 ? "cup" : "single";
     viewed = profile.data.car;
     menu.garage.picked = profile.data.front;
     refresh();
@@ -427,12 +497,13 @@ export function startApp(root: HTMLElement): void {
     },
     restart: () => {
       // Гонку кубка после финиша не переигрывают.
-      if (!stage || loading) return;
+      if (!stage || loading || duo.race) return;
       if (trial) beginTrial();
       else if (!book.final) void race();
     },
     home: () => go("home"),
     garage: () => {
+      if (duo.race) return actions.leaveDuo();
       const from = session.place;
       go("garage");
       if (from === "race") garage.snap();
@@ -451,6 +522,12 @@ export function startApp(root: HTMLElement): void {
       keepInvite(null);
       refresh();
     },
+    leaveDuo(): void {
+      duo.leave();
+      keepInvite(null);
+      go("home");
+    },
+    readyDuo: (on: boolean) => duo.ready(on, duoCar()),
     again: () => void startRace(),
     dare(): void {
       const record = trial?.record;
@@ -580,6 +657,7 @@ export function startApp(root: HTMLElement): void {
   const menu = new Menu(root, LAPS, shelf, actions);
   const sheet = new Sheet(root, actions);
   const accountSheet = new AccountSheet(root, account);
+  const duoSheet = new DuoSheet(root, actions);
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
 
@@ -588,7 +666,8 @@ export function startApp(root: HTMLElement): void {
     menu.sync(profile, viewed, mode, duels.challenge);
     hud.sync(settings);
     sheet.sync(settings, online() ? (desk.account?.name ?? "") : "Гість");
-    sheet.show(session, settingsOpen);
+    sheet.show(session, settingsOpen, duo.race !== null);
+    if (duo.room) keepInvite({ kind: "room", id: duo.room.code });
     accountSheet.sync({
       name: desk.account?.name ?? null,
       server: online(),
@@ -620,9 +699,12 @@ export function startApp(root: HTMLElement): void {
     const race = riding();
     if (!stage || !race) return;
     const { match, view: scene } = stage;
+    // Снимок сервера меняет и прошлый такт, поэтому сначала он.
+    duo.race?.settle();
     prev = carsNow(race);
     input.read(commands);
-    if (trial) {
+    if (duo.race) duo.race.step(session.running && !away ? commands : null);
+    else if (trial) {
       const before = trial.record;
       trial.step(commands);
       if (!before && trial.record) finishTrial(trial);
@@ -672,6 +754,7 @@ export function startApp(root: HTMLElement): void {
       if (e.code === "KeyT") actions.restart();
       if (e.code === "Enter") {
         if (session.paused) actions.resume();
+        else if (duo.race) duoSheet.confirm();
         else if (trial) duelResults.press();
         else results.press();
       }
@@ -683,6 +766,10 @@ export function startApp(root: HTMLElement): void {
       else if (place === "garage") actions.home();
     }
     if (settingsOpen || accountOpen) return;
+    if (duo.room) {
+      if (e.code === "Enter") duoSheet.confirm();
+      return;
+    }
     if (e.code === "KeyX" && place === "garage") actions.pickModule(profile.data.rear === "oil" ? "mine" : "oil");
     if (e.code === "KeyG" && place === "home") actions.garage();
     // На кнопке Enter уже нажимает саму кнопку.
@@ -701,6 +788,9 @@ export function startApp(root: HTMLElement): void {
     dragFrom = e.clientX;
   });
   for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, () => (dragFrom = null));
+
+  window.addEventListener("blur", () => (away = true));
+  for (const type of ["focus", "pointerdown", "keydown"]) window.addEventListener(type, () => (away = false), true);
 
   const measure = (): void => {
     session.setTall(window.innerHeight > window.innerWidth, live());
@@ -733,7 +823,16 @@ export function startApp(root: HTMLElement): void {
       openProfile();
     }
     if (invite?.kind === "duel") await openChallenge(invite.id);
+    if (invite?.kind === "room") await enterDuo(invite.id);
   })();
+
+  /** Связь в сетевой гонке: время пути, ожидание соперника, обрыв. */
+  function showNet(race: NonNullable<typeof duo.race>): void {
+    hud.setNet(duo.online ? duo.delay : null);
+    if (!duo.online) hud.say("Зв'язок пропав. Повертаємось…", 0.3, "warn");
+    else if (race.stats.snapshots === 0) hud.say("Чекаємо на суперника…", 0.3);
+    else if (race.substituted && race.player.race.finish === null) hud.say("Машину веде автопілот", 0.3);
+  }
 
   function frame(now: number): void {
     const seconds = Math.min(0.25, Math.max(0, now - last) / 1000);
@@ -742,21 +841,26 @@ export function startApp(root: HTMLElement): void {
     if (session.place === "race" && stage && race) {
       const { match, view: scene } = stage;
       session.tick(seconds);
-      const { running } = session;
-      const alpha = running ? loop.advance(seconds) : 1;
+      const net = duo.race;
+      // Сетевую гонку пауза и поворот телефона не останавливают.
+      const running = session.running || net !== null;
+      const alpha = running ? loop.advance(seconds * (net?.rate ?? 1)) : 1;
+      net?.ease(seconds, alpha);
       const ghostAt = trial?.ghostAt(alpha) ?? null;
       if (scene.ghost) scene.ghost.pose = ghostAt;
-      scene.update(running ? prev : carsNow(race), alpha, running ? seconds : 0);
+      scene.update(running ? prev : carsNow(race), alpha, running ? seconds : 0, net?.nudges);
       renderer.draw(scene);
       hud.frame(race, running ? seconds : 0, session.resume, ghostAt);
       if (running) audio.frame(race, seconds);
       const calm = !session.paused && !session.tall && !loading;
-      if (trial) duelResults.frame(duel, seconds, calm);
+      if (net) showNet(net);
+      if (net) duoSheet.frame(duo, seconds, calm, true);
+      else if (trial) duelResults.frame(duel, seconds, calm);
       else {
         book.watch(match);
         results.frame(match, book.outcome, seconds, calm);
       }
-      hud.show(!results.open && !duelResults.open && !session.tall);
+      hud.show(!results.open && !duelResults.open && !duoSheet.open && !session.tall);
       if (session.running && settings.quality === "auto" && !slow && watch.tick(seconds)) {
         slow = true;
         hud.say("Графіку спрощено");
@@ -766,6 +870,7 @@ export function startApp(root: HTMLElement): void {
     } else {
       results.hide();
       duelResults.hide();
+      duoSheet.frame(duo, seconds, !loading && !settingsOpen && !accountOpen, false);
       garage.update(seconds);
       renderer.draw(garage);
     }

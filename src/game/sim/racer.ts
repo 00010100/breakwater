@@ -7,6 +7,7 @@ import type { Aim } from "./arsenal";
 import { clamp, type Condition, drive, localVelocity } from "./car";
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
+import type { StateIO } from "./state";
 import { locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
 import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
 
@@ -14,6 +15,8 @@ import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types
 const STUCK_SECONDS = 2;
 /** Если за это время машина сдвинулась меньше, она застряла. */
 const STUCK_DISTANCE = 1.5;
+/** Столько секунд задом наперёд, и машина едет не туда. */
+const WRONG_WAY_SECONDS = 0.7;
 /** Касания чаще этого интервала считаются одним. */
 const TOUCH_GAP_SECONDS = 0.5;
 /** После возврата машина хотя бы столько секунд проходит сквозь соперников. */
@@ -220,9 +223,7 @@ export class Racer {
   /** Конец такта: ворота и правила, потом заряды и таймеры боя. */
   finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
     this.updateContacts(dt);
-    this.location = locate(this.track, this.car.x, this.car.y);
-    const off = offPavement(this.track, this.location, this.car.x, this.car.y);
-    this.dirt = clamp(off / this.def.width + 0.5, 0, 1);
+    this.findRoad();
     this.rules.update(this.from, this.car, this.location, dt, this.events);
     this.updateWrongWay(dt);
     this.updateSafePoint();
@@ -230,6 +231,51 @@ export class Racer {
     this.updateGhost(dt, others);
     this.distance = this.rules.distance(this.location.progress);
     this.fighter.settle(dt, this.events);
+  }
+
+  /** Где машина на трассе и что у неё под колёсами. */
+  private findRoad(): void {
+    const { x, y } = this.car;
+    this.location = locate(this.track, x, y);
+    this.dirt = clamp(offPavement(this.track, this.location, x, y) / this.def.width + 0.5, 0, 1);
+  }
+
+  /** Состояние машины: записать в снимок или восстановить из него. Касания стен физика находит сама. */
+  sync(io: StateIO): void {
+    const { car, body, track } = this;
+    car.x = io.num(car.x);
+    car.y = io.num(car.y);
+    car.heading = io.num(car.heading);
+    car.vx = io.num(car.vx);
+    car.vy = io.num(car.vy);
+    car.yawRate = io.num(car.yawRate);
+    car.steer = io.num(car.steer);
+    car.touchingWall = io.flag(car.touchingWall);
+    this.rules.sync(io);
+    this.fighter.sync(io);
+    const ghost = io.flag(this.ghost);
+    this.ghostTime = io.num(this.ghostTime);
+    this.stuckTime = io.num(this.stuckTime);
+    this.stuckAt = { x: io.num(this.stuckAt.x), y: io.num(this.stuckAt.y) };
+    this.wrongWayTime = io.num(this.wrongWayTime);
+    this.sinceTouch = io.num(this.sinceTouch);
+    this.sinceBump = io.num(this.sinceBump);
+    const paths = [track.main, ...track.branches.map((b) => b.path)];
+    const ids = [MAIN, ...track.branches.map((b) => b.id)];
+    const path = io.int(ids.indexOf(this.safe.path));
+    this.safe = { path: ids[path], s: io.num(this.safe.s) };
+    if (!io.reading) return;
+
+    if (!paths[path]) throw new RangeError("В снимке другая трасса");
+    this.setGhost(ghost);
+    body.setTranslation({ x: car.x, y: car.y }, true);
+    body.setRotation(-car.heading, true);
+    body.setLinvel({ x: car.vx, y: car.vy }, true);
+    body.setAngvel(-car.yawRate, true);
+    this.wrongWay = this.wrongWayTime > WRONG_WAY_SECONDS;
+    this.events = [];
+    this.findRoad();
+    this.distance = this.rules.distance(this.location.progress);
   }
 
   /** Забрать положение и скорость из физики. */
@@ -262,7 +308,7 @@ export class Racer {
     const p = pathOf(this.track, this.location.path).at(this.location.s);
     const along = this.car.vx * p.tx + this.car.vy * p.ty;
     this.wrongWayTime = along < -2 ? this.wrongWayTime + dt : 0;
-    this.wrongWay = this.wrongWayTime > 0.7;
+    this.wrongWay = this.wrongWayTime > WRONG_WAY_SECONDS;
   }
 
   /** Запомнить точку, где машина уверенно едет по трассе. */

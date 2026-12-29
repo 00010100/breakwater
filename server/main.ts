@@ -1,6 +1,9 @@
+import { TRACKS } from "../src/game/content/tracks";
+import { loadPhysics } from "../src/game/sim/sim";
 import { buildApp } from "./app";
 import { readConfig } from "./config";
 import { migrate, openDb } from "./db";
+import { kitOf } from "./jobs";
 import { WorkerJudge } from "./judge";
 
 try {
@@ -23,6 +26,9 @@ try {
   process.exit(1);
 }
 
+// Трассы собираем заранее: иначе первая комната на каждой остановила бы чужие гонки.
+await loadPhysics();
+await Promise.all(TRACKS.map((t) => kitOf(t.id)));
 const judge = new WorkerJudge(new URL("./worker.js", import.meta.url));
 const app = buildApp({ db, judge, botToken: config.botToken });
 await app.listen({ host: config.host, port: config.port });

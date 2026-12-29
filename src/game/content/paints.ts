@@ -26,16 +26,20 @@ export const LIVERIES: readonly { id: LiveryId; name: string }[] = [
 export const paintOf = (id: PaintId): PaintDef => PAINTS.find((p) => p.id === id) ?? PAINTS[0];
 
 /**
- * Цвета на заезд. Соперник, чей цвет выбрал игрок, берёт тот, что остался
- * свободным: на трассе всегда четыре разных цвета.
+ * Цвета на заезд. Каждый по очереди берёт свой, занятый меняет на тот, который
+ * никому не нужен: на трассе всегда четыре разных цвета.
  */
-export function assignPaints(teams: readonly TeamDef[], playerPaint: PaintId): TeamDef[] {
-  const mine = paintOf(playerPaint).color;
-  const [player, ...rivals] = teams;
-  const taken = new Set([mine, ...rivals.map((r) => r.color).filter((c) => c !== mine)]);
-  const free = PAINTS.map((p) => p.color).filter((c) => !taken.has(c));
-  return [
-    { ...player, color: mine },
-    ...rivals.map((r) => (r.color === mine ? { ...r, color: free.shift() ?? r.color } : r)),
-  ];
+export function distinct(teams: readonly TeamDef[]): TeamDef[] {
+  const wanted = new Set(teams.map((t) => t.color));
+  const spare = PAINTS.map((p) => p.color).filter((c) => !wanted.has(c));
+  const taken = new Set<number>();
+  return teams.map((team) => {
+    const color = taken.has(team.color) ? (spare.shift() ?? team.color) : team.color;
+    taken.add(color);
+    return { ...team, color };
+  });
 }
+
+/** Гонка с ботами: игрок в выбранном цвете, соперник с таким же перекрашивается. */
+export const assignPaints = ([player, ...rivals]: readonly TeamDef[], paint: PaintId): TeamDef[] =>
+  distinct([{ ...player, color: paintOf(paint).color }, ...rivals]);

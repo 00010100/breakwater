@@ -52,7 +52,7 @@ export class CombatMesh {
   private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number }[] = [];
   private clock = 0;
   /** Где за каждой ракетой лёг последний клуб дыма. */
-  private readonly trails = new Map<object, { x: number; y: number }>();
+  private readonly trails = new Map<number, { x: number; y: number }>();
 
   constructor(particles: Particles) {
     this.particles = particles;
@@ -265,7 +265,7 @@ export class CombatMesh {
 
   private drawRockets(sim: Simulation, alpha: number): void {
     const { particles: p } = this;
-    for (const id of this.trails.keys()) if (!sim.arsenal.rockets.some((r) => r === id)) this.trails.delete(id);
+    for (const id of this.trails.keys()) if (!sim.arsenal.rockets.some((r) => r.id === id)) this.trails.delete(id);
     for (const r of sim.arsenal.rockets) {
       const x = r.px + (r.x - r.px) * alpha;
       const y = r.py + (r.y - r.py) * alpha;
@@ -278,7 +278,7 @@ export class CombatMesh {
       p.spawn({ ...at(1.5), life: 0.07, from: 1.2 + p.random() * 0.5, to: 0.5, sprite: SPRITE.smoke, color: 0xffb64a, fade: COLORS.ember, alpha: 1, glow: 0.9, rise: 0 });
       p.spawn({ ...at(1), h: 0.09, life: 0.05, from: 5.5, to: 5, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.35, glow: 1, flat: true, rise: 0 });
       // Клубы ложатся через равные метры, какой бы ни была частота кадров.
-      const last = this.trails.get(r);
+      const last = this.trails.get(r.id);
       const from = last ?? { x, y };
       const run = Math.hypot(x - from.x, y - from.y);
       const n = Math.floor(run / TRAIL_STEP);
@@ -286,10 +286,10 @@ export class CombatMesh {
         const t = (i * TRAIL_STEP) / run;
         p.spawn({ x: from.x + (x - from.x) * t - s * 1.7, y: from.y + (y - from.y) * t - c * 1.7, h: ROCKET_HEIGHT, vx: (p.random() - 0.5) * 0.8, vy: (p.random() - 0.5) * 0.8, vh: 0.35, life: 0.8 + p.random() * 0.4, from: 0.55, to: 1.9, sprite: SPRITE.smoke, color: 0xf0e2cc, fade: 0xa9a49c, alpha: 0.55, rise: 0.1 });
       }
-      if (!last) this.trails.set(r, { x, y });
+      if (!last) this.trails.set(r.id, { x, y });
       else if (n > 0) {
         const t = (n * TRAIL_STEP) / run;
-        this.trails.set(r, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
+        this.trails.set(r.id, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
       }
     }
   }

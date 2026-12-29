@@ -1,19 +1,23 @@
 import type { Store } from "../store";
 
-/** Хранилище браузера. Если оно недоступно, запись живёт до перезагрузки. */
-export function browserStore(): Store {
+/**
+ * Хранилище браузера. Если оно недоступно, запись живёт до перезагрузки.
+ * tab — помнит только эта вкладка, пока её не закроют.
+ */
+export function browserStore(tab = false): Store {
+  const storage = () => (tab ? sessionStorage : localStorage);
   const memory = new Map<string, string>();
   return {
     read(key) {
       try {
-        return localStorage.getItem(key) ?? memory.get(key) ?? null;
+        return storage().getItem(key) ?? memory.get(key) ?? null;
       } catch {
         return memory.get(key) ?? null;
       }
     },
     write(key, value) {
       try {
-        localStorage.setItem(key, value);
+        storage().setItem(key, value);
         memory.delete(key);
       } catch {
         // Приватный режим, запрет или переполнение: помним до перезагрузки.
@@ -23,7 +27,7 @@ export function browserStore(): Store {
     remove(key) {
       memory.delete(key);
       try {
-        localStorage.removeItem(key);
+        storage().removeItem(key);
       } catch {
         // Нечего убирать.
       }

@@ -2,7 +2,8 @@ import type { RocketDef, ShotgunDef } from "../content/weapons";
 import { atan2, cos, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
-import { firstWall, type Track } from "./track";
+import { list, type StateIO } from "./state";
+import { firstWall, locate, type Track } from "./track";
 import { armed, inBlast, layTrap, type Trap, wheelsInOil } from "./traps";
 import type { Cause, Commands, Slot, WorldEvent } from "./types";
 
@@ -39,6 +40,36 @@ export class Arsenal {
   constructor(track: Track, racers: readonly Racer[]) {
     this.track = track;
     this.racers = racers;
+  }
+
+  /** Что летит и лежит. Оружие хозяина известно заранее, в снимке его нет. */
+  sync(io: StateIO): void {
+    const ownerOf = (id = this.racers[0].id): Racer => {
+      const owner = this.racers[io.int(this.racers.findIndex((r) => r.id === id))];
+      if (!owner) throw new RangeError("В снимке чужая машина");
+      return owner;
+    };
+    this.nextId = io.int(this.nextId);
+    this.rockets = list(io, this.rockets, (r) => {
+      const owner = ownerOf(r?.owner.id);
+      const id = io.int(r?.id ?? 0);
+      const x = io.num(r?.x ?? 0);
+      const y = io.num(r?.y ?? 0);
+      const heading = io.num(r?.heading ?? 0);
+      const left = io.num(r?.left ?? 0);
+      return r ?? { id, def: owner.fighter.loadout.front as RocketDef, owner, x, y, px: x, py: y, heading, left };
+    });
+    this.traps = list(io, this.traps, (t) => {
+      const owner = ownerOf(t?.owner);
+      const id = io.int(t?.id ?? 0);
+      const x = io.num(t?.x ?? 0);
+      const y = io.num(t?.y ?? 0);
+      const heading = io.num(t?.heading ?? 0);
+      const halfWidth = io.num(t?.halfWidth ?? 0);
+      const age = io.num(t?.age ?? 0);
+      const def = owner.fighter.loadout.rear;
+      return t ?? { id, def, owner: owner.id, x, y, heading, location: locate(this.track, x, y), halfWidth, age };
+    });
   }
 
   /** Пуск и сброс по командам машин. */
