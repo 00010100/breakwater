@@ -1,4 +1,3 @@
-import type { Store } from "../src/app/platform/storage";
 import { Bot } from "../src/game/ai/bot";
 import { Driver, type DriverOptions } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
@@ -159,16 +158,7 @@ export const TRACK_KITS = await Promise.all(
 );
 export type TrackKit = (typeof TRACK_KITS)[number];
 
-/** Хранилище в памяти: вместо браузера. Переживает «перезапуск» профиля. */
-export function memoryStore(initial: Record<string, string> = {}): Store & { data: Map<string, string> } {
-  const data = new Map(Object.entries(initial));
-  return {
-    data,
-    read: (key) => data.get(key) ?? null,
-    write: (key, value) => void data.set(key, value),
-    remove: (key) => void data.delete(key),
-  };
-}
+export { memoryStore } from "../src/app/store";
 
 /** Игрок-бот на любой машине и трассе. strong — хорошо знает трассу. */
 export function drive(match: Match, seed: number, strong = true, until = () => match.sim.racers.every((r) => r.race.finish !== null)): void {

@@ -9,17 +9,27 @@
   "scripts": {
     "dev": "vite",
     "dev:host": "vite --host",
-    "build": "tsc --noEmit && vite build",
+    "db": "docker compose up -d --wait",
+    "server:build": "vite build --config server/vite.config.ts --logLevel warn",
+    "server": "npm run server:build && node dist-server/main.js",
+    "telegram:fake": "npm run server:build && node dist-server/telegram.js",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview --host",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "test": "vitest run --testTimeout=30000"
   },
   "dependencies": {
     "@dimforge/rapier2d-compat": "0.21.0",
-    "three": "0.187.0"
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "three": "0.187.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "@types/three": "0.187.0",
+    "@types/ws": "^8.18.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

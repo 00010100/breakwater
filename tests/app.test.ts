@@ -108,6 +108,7 @@ describe("настройки", () => {
       quality: "auto",
       races: 0,
       free: false,
+      server: false,
     });
   });
 

@@ -121,7 +121,7 @@ export class Results {
     }
 
     const { prize } = this;
-    setText(prize.reward, outcome.reward === null ? "Вільний вибір" : `+${outcome.reward}`);
+    setText(prize.reward, outcome.reward === null ? outcome.why : `+${outcome.reward}`);
     setText(prize.total, outcome.reward === null ? "без нагород" : `усього ${outcome.credits}`);
     setText(prize.words, outcome.news);
     setText(this.hint, outcome.offer || "змінити зброю або колір");

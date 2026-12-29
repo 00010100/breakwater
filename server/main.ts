@@ -1,0 +1,41 @@
+import { buildApp } from "./app";
+import { readConfig } from "./config";
+import { migrate, openDb } from "./db";
+import { WorkerJudge } from "./judge";
+
+try {
+  process.loadEnvFile(".env");
+} catch {
+  // Файла нет: работают значения по умолчанию.
+}
+
+const config = readConfig();
+const db = openDb(config.databaseUrl);
+// Обрыв свободного соединения с базой не должен ронять сервер.
+db.on("error", (error) => console.error("База:", error.message));
+
+try {
+  await migrate(db);
+} catch (error) {
+  const { code, message } = error as { code?: string; message: string };
+  console.error(`Не могу подключиться к PostgreSQL (${new URL(config.databaseUrl).host}): ${code ?? message}`);
+  console.error("Запусти базу: docker compose up -d. Другой адрес задаётся в .env, DATABASE_URL.");
+  process.exit(1);
+}
+
+const judge = new WorkerJudge(new URL("./worker.js", import.meta.url));
+const app = buildApp({ db, judge, botToken: config.botToken });
+await app.listen({ host: config.host, port: config.port });
+console.log(`Сервер Breakwater: http://${config.host}:${config.port}, вход через Telegram ${config.botToken ? "включён" : "выключен"}`);
+
+let closing = false;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, async () => {
+    if (closing) process.exit(1);
+    closing = true;
+    await app.close();
+    await judge.close();
+    await db.end();
+    process.exit(0);
+  });
+}

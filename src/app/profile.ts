@@ -6,18 +6,19 @@ import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import {
   type CarLevels,
   type Level,
-  loadoutOf,
   MAX_LEVEL,
   type ModuleState,
   PART_IDS,
   type PartId,
+  type SetupSpec,
+  setupOf,
   STOCK,
   tuneCar,
 } from "../game/content/upgrades";
 import { FRONT_IDS, type FrontId, isFront, MODULE_IDS, type ModuleId, TRAP_IDS, type TrapId } from "../game/content/weapons";
 import { CUP_TRACKS, type CupRow, cupTable } from "../game/cup";
 import type { Setup } from "../game/match";
-import type { Store } from "./platform/storage";
+import { memoryStore, type Store } from "./store";
 
 export const PROFILE_VERSION = 1;
 const KEY = "breakwater.profile";
@@ -204,6 +205,11 @@ export class Profile {
     this.save();
   }
 
+  /** Профиль из готовых данных, без браузера: так его ведёт сервер. */
+  static of(data: unknown): Profile {
+    return new Profile(memoryStore({ [KEY]: JSON.stringify(data ?? {}) }));
+  }
+
   save(): void {
     this.store.write(this.free ? FREE_KEY : KEY, JSON.stringify(this.data));
   }
@@ -330,10 +336,15 @@ export class Profile {
     this.save();
   }
 
-  /** На чём игрок выедет в следующий заезд. */
+  /** На чём игрок выедет в следующий заезд: названия и уровни. */
+  get spec(): SetupSpec {
+    const { car, front, rear, modules } = this.data;
+    return { car, levels: this.levels(), front, rear, modules: { [front]: modules[front], [rear]: modules[rear] } };
+  }
+
+  /** То же самое готовыми числами. */
   get setup(): Setup {
-    const { front, rear, modules } = this.data;
-    return { car: this.tuned(), loadout: loadoutOf(front, rear, modules) };
+    return setupOf(this.spec);
   }
 
   // ─── Гонки и кубок ────────────────────────────────────────────────────

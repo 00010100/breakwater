@@ -1364,10 +1364,6 @@ kbd {
   height: 58px;
 }
 
-.option.off {
-  display: none;
-}
-
 /* Таблица кубка рядом с таблицей гонки. */
 .results.with-cup .panel {
   width: 640px;
@@ -1427,6 +1423,84 @@ kbd {
 
 .second small.offer {
   color: var(--cyan);
+}
+
+/* ─── Профиль ────────────────────────────────────────────────────────── */
+
+.account .panel {
+  width: 480px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.field span {
+  flex: none;
+}
+
+.field input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  background: var(--ink);
+  color: var(--text);
+  font: 600 17px/1 var(--font);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field input:focus {
+  border-color: var(--yellow);
+  outline: none;
+}
+
+.field input.code {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.field .second {
+  flex: none;
+  height: 40px;
+}
+
+.link-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-box > .second {
+  flex: none;
+}
+
+.link-code {
+  color: var(--yellow);
+  font-size: 32px;
+  letter-spacing: 3px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option.off,
+.second.off,
+.field.off,
+.link-box.off,
+.link-code.off,
+.text.off,
+.choice.off {
+  display: none;
 }
 
 /* ─── Сообщения и загрузка ───────────────────────────────────────────── */

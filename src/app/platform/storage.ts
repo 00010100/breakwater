@@ -1,9 +1,4 @@
-/** Где лежат настройки и профиль. */
-export interface Store {
-  read(key: string): string | null;
-  write(key: string, value: string): void;
-  remove(key: string): void;
-}
+import type { Store } from "../store";
 
 /** Хранилище браузера. Если оно недоступно, запись живёт до перезагрузки. */
 export function browserStore(): Store {

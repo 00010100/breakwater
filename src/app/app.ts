@@ -15,15 +15,23 @@ import { FixedStepLoop } from "../game/sim/loop";
 import { cloneCar } from "../game/sim/sim";
 import type { CarState } from "../game/sim/types";
 import { createCommands } from "../game/sim/types";
+import { InputTape } from "../online/inputs";
+import { applyOp, type Op } from "../online/ops";
+import type { LinkChoice, LinkCode, RaceTicket } from "../online/protocol";
 import { FpsCounter } from "./fps";
-import { BrowserInput } from "./platform/input";
+import { AccountDesk } from "./online/account";
+import { Api, type ApiError, refusalText } from "./online/api";
+import { ServerSync } from "./online/sync";
+import { BrowserInput, typing } from "./platform/input";
 import { browserStore } from "./platform/storage";
+import { telegramLaunch } from "./platform/telegram";
 import { Profile } from "./profile";
 import { FrameWatch } from "./quality";
 import { RaceBook } from "./raceBook";
 import { type Place, Session } from "./session";
 import { loadSettings, type Quality, saveSettings } from "./settings";
 import { TrackShelf } from "./tracks";
+import { type AccountActions, AccountSheet } from "./ui/account";
 import { carBeside, type GarageTab } from "./ui/garage";
 import type { Mode } from "./ui/home";
 import { Hud } from "./ui/hud";
@@ -39,8 +47,15 @@ const TEACH_RACES = 2;
 /** Запуск игры: меню, гараж и заезды на одном canvas. Вызывать после загрузки физики. */
 export function startApp(root: HTMLElement): void {
   const settings = loadSettings();
+  const store = browserStore();
   // Профиль читает старые настройки, поэтому создаётся до их перезаписи.
-  let profile = new Profile(browserStore(), settings.free);
+  let profile = new Profile(store, settings.free);
+  const api = new Api();
+  const desk = new AccountDesk(api, store, telegramLaunch());
+  /** Профиль на сервере. null — ещё не подключались. */
+  let sync: ServerSync | null = null;
+  /** Заезд, который проверит сервер: билет и запись нажатий. */
+  let run: { ticket: RaceTicket; tape: InputTape } | null = null;
   const session = new Session();
   const shelf = new TrackShelf();
   const book = new RaceBook();
@@ -63,12 +78,19 @@ export function startApp(root: HTMLElement): void {
   let prev: CarState[] = [];
   /** Настройки открыты из меню. */
   let settingsOpen = false;
+  let accountOpen = false;
+  let linkCode: string | null = null;
+  let linkChoice: (LinkChoice & { code: string }) | null = null;
   /** Автоматика уже упростила графику. */
   let slow = false;
 
   const carsNow = (match: Match) => match.sim.racers.map((r) => cloneCar(r.car));
   const live = () => stage !== null && stage.match.sim.countdown === 0 && stage.match.player.race.finish === null;
   const nextTrack = (): TrackId => (mode === "cup" ? profile.cupTrack : profile.data.track);
+  /** Сейчас открыт профиль с сервера. */
+  const online = (): boolean => sync !== null && profile === sync.profile;
+  /** Изменить профиль. На сервер уходит само действие, а не то, что получилось. */
+  const act = (op: Op): boolean => (sync && online() ? sync.act(op) : applyOp(profile, op));
 
   /** Собрать сцену заезда на трассе. Прежняя освобождается, машины и эффекты остаются. */
   const mount = (track: TrackId): Promise<void> => {
@@ -103,6 +125,7 @@ export function startApp(root: HTMLElement): void {
   const go = (place: Place): void => {
     session.go(place);
     settingsOpen = false;
+    accountOpen = false;
     root.dataset.place = place;
     menu.show(place);
     hud.show(place === "race");
@@ -116,17 +139,18 @@ export function startApp(root: HTMLElement): void {
     refresh();
   };
 
-  /** Новый заезд на уже собранной трассе. */
-  const begin = (): void => {
+  /** Новый заезд на уже собранной трассе. ticket — билет сервера: зерно и право на награду. */
+  const begin = (ticket: RaceTicket | null): void => {
     if (!stage) return;
     const { track, match, view } = stage;
     match.choosePaint(profile.data.paint);
     match.equip(profile.setup);
-    match.restart();
+    match.restart(ticket?.seed);
+    run = ticket && { ticket, tape: new InputTape() };
     view.dress(profile.data.livery);
     view.reset();
     prev = carsNow(match);
-    book.open(profile, mode, track);
+    book.open(profile, mode, track, online() && !ticket);
     input.clear();
     loop.reset();
     watch.reset();
@@ -135,28 +159,57 @@ export function startApp(root: HTMLElement): void {
     go("race");
   };
 
+  /** Долгое дело под шторкой: кнопки и клавиши ждут. */
+  const behindVeil = async <T>(text: string, work: () => Promise<T>): Promise<T> => {
+    loading = true;
+    notice.busy(text);
+    await painted();
+    try {
+      return await work();
+    } finally {
+      loading = false;
+      notice.busy(null);
+    }
+  };
+
+  /** Взять у сервера билет и поехать. Без сервера обычная гонка идёт без награды, а кубок ждёт. */
+  const race = async (): Promise<void> => {
+    if (!sync || !online()) return begin(null);
+    const track = nextTrack();
+    loading = true;
+    let ticket: RaceTicket | null = null;
+    try {
+      ticket = await sync.ticket(mode === "cup" ? null : track);
+      if (ticket.track !== track) await sync.refresh();
+    } catch (error) {
+      notice.say(`${refusalText(error)}: ${mode === "cup" ? "кубок почекає" : "заїзд без нагороди"}`, "bad");
+      if (mode === "cup") return go("home");
+    } finally {
+      loading = false;
+    }
+    if (ticket && ticket.track !== track) {
+      notice.say("Кубок уже поїхав далі в іншому вікні", "bad");
+      return go("home");
+    }
+    begin(ticket);
+  };
+
   const startRace = async (): Promise<void> => {
     if (loading) return;
     // Итог кубка закрывается до того, как спросим следующую трассу.
     book.leave();
     const track = nextTrack();
     if (stage?.track !== track || wanted !== track) {
-      loading = true;
-      notice.busy(`Готуємо трасу «${trackInfo(track).name}»…`);
-      await painted();
       try {
-        await mount(track);
+        await behindVeil(`Готуємо трасу «${trackInfo(track).name}»…`, () => mount(track));
       } catch (error) {
         console.error(error);
         notice.say("Не вдалося завантажити трасу. Перевір інтернет і спробуй ще раз.", "bad");
         go("home");
         return;
-      } finally {
-        loading = false;
-        notice.busy(null);
       }
     }
-    begin();
+    await race();
   };
 
   /** Покупка: звук и ответ, если денег не хватило. */
@@ -179,6 +232,97 @@ export function startApp(root: HTMLElement): void {
     refresh();
   };
 
+  /** Открыть профиль по настройкам: пробный, с сервера или из браузера. */
+  const openProfile = (): void => {
+    profile = settings.free ? new Profile(store, true) : settings.server && sync ? sync.profile : new Profile(store);
+    reload();
+  };
+
+  /** Сервер прислал профиль, который отличается от нашего, или отказал. */
+  const onServer = (error: ApiError | null): void => {
+    if (error) notice.say(refusalText(error), "bad");
+    if (session.place === "race") return;
+    sync?.profile.settleCup();
+    refresh();
+  };
+
+  /** Войти на сервер. Не вышло — игра идёт дальше с прогрессом браузера. */
+  const connect = async (): Promise<boolean> => {
+    try {
+      sync = new ServerSync(api, store, await behindVeil("З'єднуємося з сервером…", () => desk.enter()), onServer);
+      if (desk.launch && desk.telegramReady) settings.server = true;
+      void sync.deliver();
+      return true;
+    } catch (error) {
+      notice.say(`${refusalText(error)}. Граємо з прогресом браузера.`, "bad");
+      return false;
+    }
+  };
+
+  /** Запрос из панели профиля: ошибку показать, панель обновить. */
+  const ask = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      notice.say(refusalText(error), "bad");
+    }
+    refresh();
+  };
+
+  const account: AccountActions = {
+    toggleServer(): void {
+      void ask(async () => {
+        if (!settings.server && !sync && !(await connect())) return;
+        settings.server = !settings.server;
+        settings.free = false;
+        openProfile();
+      });
+    },
+    rename: (name) =>
+      void ask(async () => {
+        await desk.rename(name);
+        notice.say("Ім'я збережено", "good");
+      }),
+    askCode: () =>
+      void ask(async () => {
+        const { code, seconds } = await api.post<LinkCode>("link");
+        linkCode = code;
+        void waitForLink(code, seconds);
+      }),
+    lookCode: (code) => void ask(async () => void (linkChoice = { code, ...(await api.post<LinkChoice>("link/look", { code })) })),
+    confirmLink: (keep) =>
+      void ask(async () => {
+        if (!linkChoice) return;
+        await api.post("link/confirm", { code: linkChoice.code, keep });
+        linkChoice = null;
+        if (await connect()) openProfile();
+        notice.say("Готово: тепер профіль один", "good");
+      }),
+    closeAccount(): void {
+      accountOpen = false;
+      linkCode = null;
+      linkChoice = null;
+      refresh();
+    },
+  };
+
+  /** Пока код на экране, спрашиваем сервер, не ввели ли его в Telegram. */
+  const waitForLink = async (code: string, seconds: number): Promise<void> => {
+    const until = performance.now() + seconds * 1000;
+    while (linkCode === code && performance.now() < until) {
+      await new Promise((done) => setTimeout(done, 3000));
+      const me = await desk.enter().catch(() => null);
+      if (linkCode !== code || !me?.account.telegram) continue;
+      linkCode = null;
+      sync = new ServerSync(api, store, me, onServer);
+      openProfile();
+      notice.say("Telegram прив'язано", "good");
+      return;
+    }
+    if (linkCode === code) linkCode = null;
+    refresh();
+  };
+
   const actions = {
     race: () => void startRace(),
     onward: () => {
@@ -189,7 +333,7 @@ export function startApp(root: HTMLElement): void {
     },
     restart: () => {
       // Гонку кубка после финиша не переигрывают.
-      if (stage && !book.final && !loading) begin();
+      if (stage && !book.final && !loading) void race();
     },
     home: () => go("home"),
     garage: () => {
@@ -203,11 +347,11 @@ export function startApp(root: HTMLElement): void {
     },
     stepTrack(by: number): void {
       const at = TRACKS.findIndex((t) => t.id === profile.data.track);
-      profile.chooseTrack(TRACKS[(at + by + TRACKS.length) % TRACKS.length].id);
+      act({ type: "chooseTrack", track: TRACKS[(at + by + TRACKS.length) % TRACKS.length].id });
       refresh();
     },
     dropCup(): void {
-      profile.dropCup();
+      act({ type: "dropCup" });
       refresh();
     },
     tab(tab: GarageTab): void {
@@ -216,52 +360,51 @@ export function startApp(root: HTMLElement): void {
     },
     pickModule(id: ModuleId): void {
       menu.garage.picked = id;
-      if (!profile.isFitted(id) && profile.fit(id)) audio.play("clank", 0.6);
+      if (!profile.isFitted(id) && act({ type: "fit", module: id })) audio.play("clank", 0.6);
       garage.show(isFront(id) ? "front" : "rear");
       refresh();
     },
     upgradeModule(id: ModuleId): void {
       const own = profile.module(id);
-      if (own) buy(profile.modulePrice(id), () => profile.upgradeModule(id), "");
-      else buy(PRICES.shotgun, () => profile.buyModule(id), "Дробовик твій і вже на даху");
+      if (own) buy(profile.modulePrice(id), () => act({ type: "upgradeModule", module: id }), "");
+      else buy(PRICES.shotgun, () => act({ type: "buyModule", module: id }), "Дробовик твій і вже на даху");
       refresh();
     },
     toggleAlt(id: ModuleId): void {
-      if (profile.setAlt(id, !profile.module(id)?.alt)) audio.play("clank", 0.6);
+      if (act({ type: "setAlt", module: id, alt: !profile.module(id)?.alt })) audio.play("clank", 0.6);
       refresh();
     },
     stepCar(by: number): void {
       viewed = carBeside(viewed, by);
-      profile.chooseCar(viewed);
+      act({ type: "chooseCar", car: viewed });
       audio.play("drop", 0.5);
       refresh();
     },
     buyCar(): void {
-      buy(PRICES.car, () => profile.buyCar(viewed), `«${carOf(viewed).name}» твій`);
+      buy(PRICES.car, () => act({ type: "buyCar", car: viewed }), `«${carOf(viewed).name}» твій`);
       refresh();
     },
     upgradePart(id: PartId): void {
-      if (profile.ownsCar(viewed)) buy(profile.partPrice(id), () => profile.upgradePart(id), "");
+      if (profile.ownsCar(viewed)) buy(profile.partPrice(id), () => act({ type: "upgradePart", part: id }), "");
       refresh();
     },
     choosePaint(paint: PaintId): void {
       if (paint !== profile.data.paint) audio.play("drop", 0.5);
-      profile.choosePaint(paint);
+      act({ type: "choosePaint", paint });
       refresh();
     },
     chooseLivery(id: LiveryId): void {
-      if (profile.chooseLivery(id)) audio.play("drop", 0.5);
+      if (act({ type: "chooseLivery", livery: id })) audio.play("drop", 0.5);
       else notice.say("Цю ліврею дають за перемогу в кубку");
       refresh();
     },
     toggleFree(): void {
       settings.free = !settings.free;
-      profile = new Profile(browserStore(), settings.free);
-      reload();
+      openProfile();
       notice.say(settings.free ? "Усе відкрито. Нагороди й прогрес не змінюються." : "Звичайний прогрес повернуто");
     },
     resetProgress(): void {
-      profile.reset();
+      act({ type: "reset" });
       reload();
       notice.say("Прогрес стерто");
     },
@@ -272,6 +415,13 @@ export function startApp(root: HTMLElement): void {
     close(): void {
       settingsOpen = false;
       refresh();
+    },
+    account(): void {
+      settingsOpen = false;
+      accountOpen = true;
+      refresh();
+      // Имя и вход через Telegram знает только сервер.
+      if (!desk.account) void ask(async () => void (await desk.enter()));
     },
     pause(): void {
       if (loading || stage?.match.player.race.finish !== null) return;
@@ -321,6 +471,7 @@ export function startApp(root: HTMLElement): void {
   const results = new Results(root, actions);
   const menu = new Menu(root, LAPS, shelf, actions);
   const sheet = new Sheet(root, actions);
+  const accountSheet = new AccountSheet(root, account);
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
 
@@ -328,8 +479,18 @@ export function startApp(root: HTMLElement): void {
   function refresh(): void {
     menu.sync(profile, viewed, mode);
     hud.sync(settings);
-    sheet.sync(settings);
+    sheet.sync(settings, online() ? (desk.account?.name ?? "") : "Гість");
     sheet.show(session, settingsOpen);
+    accountSheet.sync({
+      name: desk.account?.name ?? null,
+      server: online(),
+      inTelegram: desk.launch !== null,
+      telegramReady: desk.telegramReady === true,
+      linked: desk.account?.telegram === true,
+      code: linkCode,
+      choice: linkChoice,
+    });
+    accountSheet.show(accountOpen && session.place !== "race");
     const { paint, livery, front, rear } = profile.data;
     // Выбранный в гараже модуль видно на машине, даже если он ещё не куплен.
     const { picked, shown } = menu.garage;
@@ -352,7 +513,12 @@ export function startApp(root: HTMLElement): void {
     const { match, view: scene } = stage;
     prev = carsNow(match);
     input.read(commands);
+    run?.tape.push(commands);
     match.step(commands);
+    if (run && match.player.race.finish !== null) {
+      void sync?.finish(run.ticket, run.tape.encode());
+      run = null;
+    }
     match.sim.racers.forEach((racer, i) => {
       // Машину переставили: не тянуть кадр через полтрассы.
       if (racer.events.some((e) => e.type === "return")) prev[i] = cloneCar(racer.car);
@@ -375,7 +541,7 @@ export function startApp(root: HTMLElement): void {
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.repeat) return;
+    if (e.repeat || typing(e)) return;
     if (loading) return;
     const { place } = session;
     if (e.code === "KeyM") actions.toggleSound();
@@ -394,10 +560,11 @@ export function startApp(root: HTMLElement): void {
       return;
     }
     if (e.code === "Escape") {
-      if (settingsOpen) actions.close();
+      if (accountOpen) account.closeAccount();
+      else if (settingsOpen) actions.close();
       else if (place === "garage") actions.home();
     }
-    if (settingsOpen) return;
+    if (settingsOpen || accountOpen) return;
     if (e.code === "KeyX" && place === "garage") actions.pickModule(profile.data.rear === "oil" ? "mine" : "oil");
     if (e.code === "KeyG" && place === "home") actions.garage();
     // На кнопке Enter уже нажимает саму кнопку.
@@ -441,6 +608,7 @@ export function startApp(root: HTMLElement): void {
   measure();
   go("home");
   garage.snap();
+  if (settings.server || desk.launch) void connect().then(openProfile);
 
   function frame(now: number): void {
     const seconds = Math.min(0.25, Math.max(0, now - last) / 1000);

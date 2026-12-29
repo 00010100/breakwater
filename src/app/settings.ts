@@ -12,6 +12,8 @@ export interface Settings {
   races: number;
   /** Режим свободного выбора для тестовых сборок. */
   free: boolean;
+  /** Прогресс ведёт сервер. */
+  server: boolean;
 }
 
 export type Quality = "auto" | "simple" | "full";
@@ -25,6 +27,7 @@ const DEFAULTS: Settings = {
   quality: "auto",
   races: 0,
   free: false,
+  server: false,
 };
 
 /** Настройки живут в браузере. Если хранилище недоступно, работают до перезагрузки. */
@@ -40,6 +43,7 @@ export function loadSettings(): Settings {
       quality: saved.quality === "simple" || saved.quality === "full" ? saved.quality : DEFAULTS.quality,
       races: Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0,
       free: saved.free === true,
+      server: saved.server === true,
     };
   } catch {
     return { ...DEFAULTS };

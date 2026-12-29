@@ -29,6 +29,8 @@ export interface SheetActions {
   /** Тестовый режим: всё открыто и ничего не стоит. */
   toggleFree(): void;
   resetProgress(): void;
+  /** Имя, сервер, Telegram. */
+  account(): void;
 }
 
 /** Пауза и настройки, а ещё просьба повернуть экран. */
@@ -38,7 +40,7 @@ export class Sheet {
   private readonly moves: HTMLElement;
   private readonly done: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly rows: Record<"sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
+  private readonly rows: Record<"account" | "sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
 
   constructor(parent: HTMLElement, actions: SheetActions) {
@@ -58,6 +60,7 @@ export class Sheet {
       return el("b", "", node);
     };
     this.rows = {
+      account: row("Профіль", actions.account),
       sound: row("Звук", actions.toggleSound),
       steering: row("Кермо на телефоні", actions.toggleSteering),
       camera: row("Камера", actions.nextCamera),
@@ -79,7 +82,9 @@ export class Sheet {
     button("second", ask, "У гараж", actions.garage);
   }
 
-  sync(s: Settings): void {
+  /** who — чей сейчас прогресс. */
+  sync(s: Settings, who: string): void {
+    setText(this.rows.account, who);
     setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
     setText(this.rows.steering, STEERING[s.steering]);
@@ -97,7 +102,7 @@ export class Sheet {
     this.list.classList.toggle("wide", !paused);
     this.done.classList.toggle("on", !paused);
     // Посреди заезда профиль не меняется.
-    for (const row of [this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
+    for (const row of [this.rows.account, this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
     setText(this.title, paused ? "Пауза" : "Налаштування");
     this.turn.classList.toggle("on", session.turnScreen);
   }

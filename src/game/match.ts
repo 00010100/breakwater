@@ -14,6 +14,15 @@ import { type Commands, createCommands } from "./sim/types";
 export const LAPS = 3;
 export const COUNTDOWN_SECONDS = 3;
 
+/** Заезд, каким его видят экран, звук и камера: гонка, испытание или сетевая гонка. */
+export interface RaceLike {
+  readonly sim: Simulation;
+  /** Название и цвет каждой машины, по тем же номерам, что в sim.racers. */
+  readonly teams: readonly TeamDef[];
+  /** Машина этого игрока. */
+  readonly player: Racer;
+}
+
 /** На чём и с чем выезжает игрок: уже с купленными улучшениями. */
 export interface Setup {
   car: CarDef;
@@ -27,7 +36,7 @@ export const STARTER: Setup = { car: SHERSHEN, loadout: loadoutOf("rocket", "oil
  * Гонка целиком: игрок и три бота, старт с решётки, три круга, реванш.
  * Не знает про DOM, поэтому автогонки в тестах идут по тому же коду.
  */
-export class Match {
+export class Match implements RaceLike {
   readonly sim: Simulation;
   /** Команды по номерам машин. Игрок всегда первый. */
   teams: readonly TeamDef[] = [PLAYER, ...RIVALS];

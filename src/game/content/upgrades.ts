@@ -1,4 +1,4 @@
-import type { CarDef } from "./cars";
+import { type CarDef, type CarId, carOf } from "./cars";
 import { FRONTS, type FrontDef, type FrontId, type Loadout, type ModuleId, type RearDef, TRAPS, type TrapId } from "./weapons";
 
 // Улучшения: три уровня вместе с базовым. Что именно меняется, задано здесь,
@@ -71,6 +71,21 @@ export const tuneTrap = (id: TrapId, state: ModuleState = BASIC): RearDef => tun
 export const loadoutOf = (front: FrontId, rear: TrapId, states: Partial<Record<ModuleId, ModuleState>> = {}): Loadout => ({
   front: tuneFront(front, states[front]),
   rear: tuneTrap(rear, states[rear]),
+});
+
+/** Машина и модули названиями и уровнями: так их хранят и передают на сервер. */
+export interface SetupSpec {
+  car: CarId;
+  levels: CarLevels;
+  front: FrontId;
+  rear: TrapId;
+  /** Уровни модулей. Нет в списке — базовый. */
+  modules: Partial<Record<ModuleId, ModuleState>>;
+}
+
+export const setupOf = ({ car, levels, front, rear, modules }: SetupSpec): { car: CarDef; loadout: Loadout } => ({
+  car: tuneCar(carOf(car), levels),
+  loadout: loadoutOf(front, rear, modules),
 });
 
 /** Секунды разгона с места до скорости v, м/с. Та же формула тяги, что в физике. */

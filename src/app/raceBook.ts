@@ -9,8 +9,10 @@ import { MODULE_NAME, PART_NAME, roman } from "./ui/words";
 
 /** Что рассказать после финиша кроме таблицы гонки. */
 export interface Outcome {
-  /** null — в режиме свободного выбора наград нет. */
+  /** null — наград за этот заезд нет. */
   reward: number | null;
+  /** Почему наград нет. */
+  why: string;
   credits: number;
   /** Что открылось: «Відкрито: Міна». */
   news: string;
@@ -43,10 +45,13 @@ export class RaceBook {
   /** Номер гонки кубка. null — обычный заезд. */
   private round: number | null = null;
   private order = "";
+  /** Награды не будет: сервер не выдал билет. */
+  private unpaid = false;
 
-  /** Начался новый заезд. */
-  open(profile: Profile, mode: Mode, track: TrackId): void {
+  /** Начался новый заезд. unpaid — в профиль он не пойдёт. */
+  open(profile: Profile, mode: Mode, track: TrackId, unpaid = false): void {
     this.leave();
+    this.unpaid = unpaid;
     this.profile = profile;
     this.track = track;
     this.round = mode === "cup" ? profile.cupRace : null;
@@ -62,9 +67,12 @@ export class RaceBook {
     const { profile, round } = this;
     if (player.race.finish === null || !profile) return;
     if (!this.outcome) {
-      const { reward, mine } = profile.finishRace(sim.placeOf(player), this.track, player.race.best);
+      const { reward, mine } = this.unpaid
+        ? { reward: 0, mine: false }
+        : profile.finishRace(sim.placeOf(player), this.track, player.race.best);
       this.outcome = {
-        reward: profile.free ? null : reward,
+        reward: profile.free || this.unpaid ? null : reward,
+        why: this.unpaid ? "Сервер не відповідав" : "Вільний вибір",
         credits: profile.data.credits,
         news: mine ? `Відкрито: ${MODULE_NAME.mine}` : "",
         offer: offerText(profile, profile.offer),

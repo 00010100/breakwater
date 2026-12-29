@@ -1,0 +1,20 @@
+# База для локального сервера: docker compose up -d
+# Порт 5434, чтобы не спорить с PostgreSQL, который уже стоит на компьютере.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: breakwater
+      POSTGRES_PASSWORD: breakwater
+      POSTGRES_DB: breakwater
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U breakwater"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db:

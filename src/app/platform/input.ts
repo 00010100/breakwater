@@ -24,6 +24,9 @@ export interface SteerPads {
   right: HTMLElement;
 }
 
+/** Клавишу нажали в поле ввода: это текст, а не управление. */
+export const typing = (e: Event): boolean => (e.target as Partial<Element> | null)?.tagName === "INPUT";
+
 interface Pointer {
   zone: "left" | "right" | "drag" | "brake" | "weapon";
   /** Откуда считается сдвиг в режиме drag. */
@@ -66,6 +69,7 @@ export class BrowserInput {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (typing(e)) return;
     if (!e.repeat) {
       if (e.code === "KeyR") this.requestReset();
       if (e.code === "Space") this.requested.fire = true;
