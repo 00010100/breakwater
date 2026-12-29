@@ -3,11 +3,12 @@ import { BrowserInput } from "./app/platform/input";
 import { hasWebGL2 } from "./app/platform/webgl";
 import { loadSettings, saveSettings } from "./app/settings";
 import { Hud } from "./app/ui/hud";
-import { SHERSHEN } from "./game/content/cars";
+import { Results } from "./app/ui/results";
 import { TERMINAL_07 } from "./game/content/terminal07";
+import { Match } from "./game/match";
 import { GameRenderer } from "./game/render/scene";
 import { FixedStepLoop } from "./game/sim/loop";
-import { cloneCar, loadPhysics, Simulation } from "./game/sim/sim";
+import { cloneCar, loadPhysics } from "./game/sim/sim";
 import { buildTrack } from "./game/sim/track";
 import { createCommands } from "./game/sim/types";
 
@@ -37,11 +38,12 @@ async function boot(): Promise<void> {
 
 function start(): void {
   const settings = loadSettings();
-  const sim = new Simulation(buildTrack(TERMINAL_07), SHERSHEN);
-  const renderer = new GameRenderer(app, sim, settings.camera);
+  const match = new Match(buildTrack(TERMINAL_07), Date.now() % 1e6);
+  const renderer = new GameRenderer(app, match, settings.camera);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering);
   const commands = createCommands();
-  let prevCar = cloneCar(sim.car);
+  const carsNow = () => match.sim.racers.map((r) => cloneCar(r.car));
+  let prev = carsNow();
 
   const actions = {
     toggleCamera(): void {
@@ -60,8 +62,19 @@ function start(): void {
       applySettings();
     },
     reset: () => input.requestReset(),
+    /** Новый заезд по той же трассе: страница, сцена и модели не перезагружаются. */
+    restart(): void {
+      match.restart();
+      prev = carsNow();
+      input.clear();
+      loop.reset();
+      hud.reset();
+      renderer.debug.clear();
+      renderer.snapCamera();
+    },
   };
-  const hud = new Hud(app, actions);
+  const hud = new Hud(app, match, actions);
+  const results = new Results(app, actions.restart);
 
   function applySettings(): void {
     renderer.debug.group.visible = settings.debug;
@@ -71,17 +84,20 @@ function start(): void {
   applySettings();
 
   const loop = new FixedStepLoop(() => {
-    prevCar = cloneCar(sim.car);
+    prev = carsNow();
     input.read(commands);
-    sim.step(commands);
-    renderer.debug.record(sim.car);
-    if (sim.events.some((e) => e.type === "return")) {
-      // Машину переставили: не тянуть кадр и камеру через полтрассы.
-      prevCar = cloneCar(sim.car);
+    match.step(commands);
+    match.sim.racers.forEach((racer, i) => {
+      // Машину переставили: не тянуть кадр через полтрассы.
+      if (racer.events.some((e) => e.type === "return")) prev[i] = cloneCar(racer.car);
+    });
+    const { player } = match;
+    if (player.events.some((e) => e.type === "return")) {
       renderer.debug.clear();
       renderer.snapCamera();
     }
-    hud.onEvents(sim.events);
+    renderer.debug.record(player.car);
+    hud.onEvents(player.events);
   });
 
   window.addEventListener("keydown", (e) => {
@@ -89,6 +105,8 @@ function start(): void {
     if (e.code === "KeyC") actions.toggleCamera();
     if (e.code === "KeyV") actions.toggleSteering();
     if (e.code === "KeyF") actions.toggleDebug();
+    if (e.code === "KeyT") actions.restart();
+    if (e.code === "Enter") results.press();
   });
 
   const fps = new FpsCounter();
@@ -102,15 +120,16 @@ function start(): void {
     last = performance.now();
   });
 
-  hud.slow(sim, fps, settings.debug);
+  hud.slow(match, fps, settings.debug);
 
   function frame(now: number): void {
     const frameSeconds = Math.min(0.25, Math.max(0, now - last) / 1000);
     last = now;
     const alpha = loop.advance(frameSeconds);
-    renderer.render(prevCar, alpha, frameSeconds);
-    hud.frame(sim, frameSeconds);
-    if (fps.tick(frameSeconds)) hud.slow(sim, fps, settings.debug);
+    renderer.render(prev, alpha, frameSeconds);
+    hud.frame(match, frameSeconds);
+    results.frame(match, frameSeconds);
+    if (fps.tick(frameSeconds)) hud.slow(match, fps, settings.debug);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

@@ -38,18 +38,57 @@ body {
   top: calc(8px + env(safe-area-inset-top));
 }
 
-.race .lap {
+.race .top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.race .place {
   color: #f2c230;
-  font: 700 18px/1.2 system-ui, sans-serif;
+  font: 800 30px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.race .lap {
+  font: 700 15px/1.2 system-ui, sans-serif;
 }
 
 .race .time {
-  font-size: 22px;
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
 
 .race .best {
   color: #27d3f5;
+}
+
+.race .table {
+  margin-top: 4px;
+}
+
+.race .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 150px;
+}
+
+.race .row .gap {
+  margin-left: auto;
+  color: #b6bdc5;
+  font-variant-numeric: tabular-nums;
+}
+
+.race .row.me {
+  font-weight: 700;
+}
+
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 .stats {
@@ -77,6 +116,95 @@ body {
 
 .note.warn {
   background: #d6322b;
+}
+
+/* Отсчёт перед стартом. */
+.lights {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #f2c230;
+  font: 800 84px/1 system-ui, sans-serif;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lights.on {
+  opacity: 1;
+}
+
+.lights.go {
+  color: #7ee08a;
+  font-size: 64px;
+}
+
+.results {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  place-items: center;
+  background: rgba(12, 14, 17, 0.45);
+}
+
+.results.on {
+  display: grid;
+}
+
+.results .card {
+  display: grid;
+  gap: 12px;
+  min-width: 320px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: rgba(20, 22, 26, 0.92);
+}
+
+.results .title {
+  color: #f2c230;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.results .line {
+  display: grid;
+  grid-template-columns: 9px 1.2em 1fr 5.5em 7.5em;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.results .line span:nth-of-type(n + 3) {
+  text-align: right;
+}
+
+.results .line.head {
+  color: #9aa3ad;
+  font-size: 12px;
+}
+
+.results .line.me {
+  color: #f2c230;
+  font-weight: 700;
+}
+
+.results .again {
+  min-height: 48px;
+  border: 0;
+  border-radius: 8px;
+  background: #f2c230;
+  color: #1c1f24;
+  font: 700 17px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.results .again:disabled {
+  opacity: 0.5;
 }
 
 .menu {
