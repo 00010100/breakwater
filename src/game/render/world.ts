@@ -93,10 +93,10 @@ export function alongWall(wall: Wall, inset: number): RibbonPoint[] {
   });
 }
 
-/** Точки через равные промежутки вдоль замкнутой линии. */
-export function* everyMetres(points: readonly RibbonPoint[], step: number): Generator<RibbonPoint> {
+/** Точки через равные промежутки вдоль линии. closed — последняя точка соединена с первой. */
+export function* everyMetres(points: readonly RibbonPoint[], step: number, closed = true): Generator<RibbonPoint> {
   let left = step / 2;
-  for (let i = 0; i < points.length; i++) {
+  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
     const a = points[i];
     const b = points[(i + 1) % points.length];
     const len = Math.hypot(b.x - a.x, b.y - a.y);

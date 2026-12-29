@@ -48,7 +48,7 @@ export const DRY_DOCK_PORT: readonly PropDef[] = [
   // Цех внутри правого полукольца.
   { kind: "warehouse", x: 118, y: 83, angle: 0, length: 52, width: 16, height: 7.5, color: 0x6f8a8c, number: 2 },
   { kind: "crates", x: 87, y: 80, angle: 0.3, seed: 6 },
-  { kind: "container", x: 86, y: 88, angle: 1.4, color: SAND },
+  { kind: "container", x: 88, y: 86, angle: 1.4, color: SAND },
   { kind: "forklift", x: 149, y: 78, angle: 1 },
   { kind: "yard", x: 154, y: 86, angle: 0, cols: 1, rows: 3, levels: 1, seed: 15 },
 
@@ -69,7 +69,7 @@ export const DRY_DOCK_PORT: readonly PropDef[] = [
   { kind: "yard", x: -57, y: 92, angle: 1.5, cols: 1, rows: 3, levels: 2, seed: 31 },
   { kind: "container", x: -57, y: 74, angle: 1.62, color: SAND },
   { kind: "crates", x: -58, y: 62, angle: 0, seed: 9 },
-  { kind: "container", x: -53, y: 48, angle: 1.95, color: BLUE },
+  { kind: "container", x: -57.5, y: 50, angle: 1.85, color: BLUE },
   { kind: "container", x: -54, y: 110, angle: 1.2, color: TEAL },
 
   // Море: суда на рейде и у стенки, волнорез с маяком.
@@ -91,7 +91,7 @@ export const DRY_DOCK_PORT: readonly PropDef[] = [
   { kind: "yard", x: 186, y: 126, angle: 1.5708, cols: 2, rows: 3, levels: 2, seed: 44 },
   { kind: "warehouse", x: 186, y: 98, angle: 1.3, length: 26, width: 16, height: 7, color: 0x6f8a8c, number: 2 },
   { kind: "container", x: 172, y: 100, angle: 0.8, color: RED },
-  { kind: "yard", x: 176, y: 156, angle: 0.9, cols: 2, rows: 3, levels: 2, seed: 45 },
+  { kind: "yard", x: 186, y: 156, angle: 0.9, cols: 2, rows: 3, levels: 2, seed: 45 },
   { kind: "crates", x: 172, y: 90, angle: 0, seed: 13 },
   { kind: "bay", x: 164, y: 96, angle: 0.9, length: 10, width: 6 },
 ];

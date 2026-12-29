@@ -1,3 +1,4 @@
+import type { Store } from "../src/app/platform/storage";
 import { Bot } from "../src/game/ai/bot";
 import { Driver, type DriverOptions } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
@@ -5,6 +6,7 @@ import { buildRoutes } from "../src/game/ai/route";
 import { SHERSHEN } from "../src/game/content/cars";
 import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
+import { TRACKS } from "../src/game/content/tracks";
 import type { TrapId } from "../src/game/content/weapons";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match, STARTER } from "../src/game/match";
@@ -145,5 +147,49 @@ export class Battle {
     const { sim, player } = this.match;
     if (sim.countdown === 0) this.bot.drive(player, sim.racers, this.cmd, sim.arsenal.traps);
     this.match.step(this.cmd);
+  }
+}
+
+/** Все трассы игры, собранные один раз на файл тестов. */
+export const TRACK_KITS = await Promise.all(
+  TRACKS.map(async (info) => {
+    const built = buildTrack(await info.load());
+    return { id: info.id, name: info.name, track: built, routes: buildRoutes(built) };
+  }),
+);
+export type TrackKit = (typeof TRACK_KITS)[number];
+
+/** Хранилище в памяти: вместо браузера. Переживает «перезапуск» профиля. */
+export function memoryStore(initial: Record<string, string> = {}): Store & { data: Map<string, string> } {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    read: (key) => data.get(key) ?? null,
+    write: (key, value) => void data.set(key, value),
+    remove: (key) => void data.delete(key),
+  };
+}
+
+/** Игрок-бот на любой машине и трассе. strong — хорошо знает трассу. */
+export function drive(match: Match, seed: number, strong = true, until = () => match.sim.racers.every((r) => r.race.finish !== null)): void {
+  const skill = strong
+    ? { pace: 0.75, line: 0.8, reaction: 0.15, mistakes: 0.5, longWay: 0 }
+    : { pace: 0.62, line: 0.5, reaction: 0.2, mistakes: 1, longWay: 0.1 };
+  const { front, rear } = match.player.fighter.loadout;
+  const bot = new Bot(match.routes, skill, seeded(seed + 900), {
+    front: front.kind,
+    trap: rear.kind,
+    aim: 0.25,
+    straightOnly: false,
+    reserve: 0,
+    tail: 0.6,
+    recharge: -1,
+    notice: 0.9,
+  });
+  const cmd = createCommands();
+  const { sim, player } = match;
+  while (!until() && sim.time < 200) {
+    if (sim.countdown === 0) bot.drive(player, sim.racers, cmd, sim.arsenal.traps);
+    match.step(cmd);
   }
 }

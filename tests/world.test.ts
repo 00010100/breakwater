@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { buildRoutes } from "../src/game/ai/route";
+import { CARS } from "../src/game/content/cars";
 import { buildCar } from "../src/game/render/carModel";
 import { buildLivery } from "../src/game/render/livery";
 import { PortMaterials } from "../src/game/render/materials";
-import { PortWorld } from "../src/game/render/portWorld";
+import type { World } from "../src/game/render/world";
+import { buildWorld } from "../src/game/render/worlds";
 import type { Path } from "../src/game/sim/spline";
-import { track } from "./helpers";
+import { TRACK_KITS } from "./helpers";
 
 /** Высота, на которой предмет над дорогой заденет машину или закроет её. */
 const LOW = 0.6;
@@ -54,10 +55,12 @@ class Road {
   }
 }
 
-describe("порт вокруг трассы", () => {
-  let world: PortWorld;
-  beforeAll(() => {
-    world = new PortWorld(track, buildRoutes(track), new PortMaterials());
+const kits = TRACK_KITS.map((k) => [k.name, k] as const);
+
+describe.each(kits)("окружение: %s", (_, { track, routes }) => {
+  let world: World;
+  beforeAll(async () => {
+    world = await buildWorld(track, routes, new PortMaterials());
   });
   const solid = () => world.group.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh && m.castShadow);
 
@@ -88,31 +91,48 @@ describe("порт вокруг трассы", () => {
     expect([...found]).toEqual([]);
   });
 
-  it("весь порт укладывается в бюджет треугольников и отрисовок", () => {
+  it("всё укладывается в бюджет треугольников и отрисовок", () => {
     const meshes = world.group.children.filter((m): m is THREE.Mesh => m instanceof THREE.Mesh);
     const triangles = meshes.reduce((sum, { geometry: g }) => sum + (g.index?.count ?? g.attributes.position.count) / 3, 0);
-    expect(triangles).toBeLessThan(100_000);
+    expect(triangles).toBeLessThan(120_000);
     // Клетки карты: камера видит лишь несколько из них.
     expect(meshes.length).toBeLessThan(110);
   });
 
-  it("порт собирается одинаково при каждом запуске", () => {
-    const again = new PortWorld(track, buildRoutes(track), new PortMaterials());
-    const shape = (w: PortWorld) => w.group.children.map((m) => (m as THREE.Mesh).geometry.attributes.position.count);
+  it("собирается одинаково при каждом запуске", async () => {
+    const again = await buildWorld(track, routes, new PortMaterials());
+    const shape = (w: World) => w.group.children.map((m) => (m as THREE.Mesh).geometry.attributes.position.count);
     expect(shape(again)).toEqual(shape(world));
+  });
+
+  it("после смены трассы ничего не остаётся: геометрия и свои материалы освобождены", async () => {
+    const gone = await buildWorld(track, routes, new PortMaterials());
+    const parts = new Set<THREE.EventDispatcher<{ dispose: object }>>();
+    gone.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) parts.add(o.geometry);
+    });
+    const total = parts.size;
+    for (const p of parts) p.addEventListener("dispose", () => parts.delete(p));
+    const scene = new THREE.Scene();
+    scene.add(gone.group);
+    gone.dispose();
+    expect(total).toBeGreaterThan(20);
+    expect(parts.size).toBe(0);
+    expect(scene.children).toEqual([]);
   });
 });
 
-describe("машина", () => {
+describe.each(CARS.map((c) => [c.name, c.id] as const))("машина «%s»", (_, id) => {
   const count = (g: THREE.BufferGeometry) => (g.index?.count ?? g.attributes.position.count) / 3;
 
-  it("для заезда лёгкая, для гаража подробная", () => {
-    const livery = buildLivery(256);
-    const race = buildCar(livery, "race");
-    const garage = buildCar(livery, "garage");
+  it("для заезда лёгкая, для гаража подробная, оба оружия на месте", () => {
+    const livery = buildLivery(256, false, { car: id, design: "factory", color: 0xffffff });
+    const race = buildCar(livery, "race", id);
+    const garage = buildCar(livery, "garage", id);
     const body = (m: typeof race) => count(m.body.build()) + 4 * count(m.wheel.build());
-    expect(body(race)).toBeLessThan(6_000);
+    expect(body(race)).toBeLessThan(6_500);
     expect(body(garage)).toBeLessThan(30_000);
     expect(body(garage)).toBeGreaterThan(body(race));
+    for (const part of [...Object.values(race.fronts), ...Object.values(race.traps)]) expect(count(part.build())).toBeGreaterThan(50);
   });
 });

@@ -86,9 +86,7 @@ export class PortWorld extends World {
       .cylinder(0.75, 0.75, 0.4, 12, dark, [0, -0.9, 0.25], "z")
       .cylinder(0.32, 0.32, 0.42, 8, 0x8a8175, [0, -0.9, 0.26], "z");
     let i = 0;
-    for (const p of everyMetres(pts, 7)) {
-      // Замыкающий отрезок ломаной идёт через весь порт, там причала нет.
-      if (!pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 13)) continue;
+    for (const p of everyMetres(pts, 7, false)) {
       const angle = Math.atan2(p.ty, p.tx);
       const inset = i++ % 2 ? null : bollard;
       if (inset) this.add(inset, placed(p.x - p.ty * 1.3, p.y + p.tx * 1.3, angle));
