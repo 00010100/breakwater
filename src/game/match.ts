@@ -1,0 +1,76 @@
+import { Bot } from "./ai/bot";
+import { seeded } from "./ai/random";
+import { buildRoutes, type Route } from "./ai/route";
+import { SHERSHEN } from "./content/cars";
+import { AUTOPILOT, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
+import type { Racer, RacerEntry } from "./sim/racer";
+import { Simulation } from "./sim/sim";
+import type { Track } from "./sim/track";
+import { type Commands, createCommands } from "./sim/types";
+
+export const LAPS = 3;
+export const COUNTDOWN_SECONDS = 3;
+
+/**
+ * Гонка целиком: игрок и три бота, старт с решётки, три круга, реванш.
+ * Не знает про DOM, поэтому автогонки в тестах идут по тому же коду.
+ */
+export class Match {
+  readonly sim: Simulation;
+  /** Команды по номерам машин. Игрок всегда первый. */
+  readonly teams: readonly TeamDef[] = [PLAYER, ...RIVALS];
+  private readonly routes: readonly Route[];
+  private readonly commands: Commands[] = this.teams.map(createCommands);
+  private bots: Bot[] = [];
+  private autopilot!: Bot;
+  private seed: number;
+
+  constructor(track: Track, seed: number) {
+    this.seed = seed;
+    this.routes = buildRoutes(track);
+    this.sim = new Simulation(track, this.lineUp(track), {
+      laps: LAPS,
+      countdown: COUNTDOWN_SECONDS,
+    });
+  }
+
+  get player(): Racer {
+    return this.sim.racers[0];
+  }
+
+  /** Расставить машины и посадить новых водителей. Игрок стартует последним. */
+  private lineUp(track: Track): RacerEntry[] {
+    const random = seeded(this.seed);
+    const { grid } = track.def;
+    const slots = grid.slice(0, RIVALS.length);
+    for (let i = slots.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [slots[i], slots[j]] = [slots[j], slots[i]];
+    }
+    this.bots = RIVALS.map((r) => new Bot(this.routes, r.skill, random));
+    this.autopilot = new Bot(this.routes, AUTOPILOT, random);
+    return [
+      { id: PLAYER.id, def: SHERSHEN, grid: grid[RIVALS.length] },
+      ...RIVALS.map((r, i) => ({ id: r.id, def: SHERSHEN, grid: slots[i] })),
+    ];
+  }
+
+  /** Один такт. После финиша машину игрока ведёт автопилот. */
+  step(player: Commands): void {
+    const { sim, commands } = this;
+    if (sim.countdown === 0) {
+      this.bots.forEach((bot, i) => bot.drive(sim.racers[i + 1], sim.racers, commands[i + 1]));
+      if (this.player.race.finish !== null) {
+        this.autopilot.drive(this.player, sim.racers, commands[0]);
+      }
+    }
+    if (this.player.race.finish === null) Object.assign(commands[0], player);
+    sim.step(commands);
+  }
+
+  /** Реванш: та же трасса, новая расстановка и новые решения ботов. */
+  restart(seed = this.seed + 1): void {
+    this.seed = seed;
+    this.sim.restart(this.lineUp(this.sim.track));
+  }
+}

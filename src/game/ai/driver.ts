@@ -1,5 +1,6 @@
 import type { CarDef } from "../content/cars";
 import { clamp, localVelocity, maxYawRate } from "../sim/car";
+import type { Vec2 } from "../sim/spline";
 import { MAIN, pathOf, type Track, type TrackLocation } from "../sim/track";
 import type { CarState, Commands } from "../sim/types";
 
@@ -14,10 +15,26 @@ export interface DriverOptions {
   neverBrake: boolean;
 }
 
+/** На сколько метров вперёд смотреть: чем быстрее, тем дальше. */
+export const reachFor = (def: CarDef, speed: number): number =>
+  6 + 10 * clamp(speed / def.maxSpeed, 0, 1);
+
+/** Положение руля, с которым дуга приведёт машину в точку. */
+export function steerTo(def: CarDef, car: CarState, speed: number, goal: Vec2): number {
+  const dx = goal.x - car.x;
+  const dy = goal.y - car.y;
+  let angle = Math.atan2(dx, dy) - car.heading;
+  angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+  if (Math.abs(angle) > Math.PI / 2) return Math.sign(angle);
+  const v = Math.max(speed, 3);
+  const wanted = (2 * Math.sin(angle) * v) / Math.hypot(dx, dy);
+  return clamp(wanted / Math.max(0.1, maxYawRate(def, v, false)), -1, 1);
+}
+
 /**
  * Простой водитель: целится в точку впереди и тормозит перед поворотом.
- * Формирует те же команды, что и человек. Нужен для автопроверок трассы,
- * из него же вырастут боты.
+ * Формирует те же команды, что и человек. Едет один и соперников не видит:
+ * нужен для автопроверок трассы. В гонке едут боты из bot.ts.
  */
 export class Driver {
   private readonly track: Track;
@@ -51,17 +68,9 @@ export class Driver {
     const { forward } = localVelocity(car);
     const speed = Math.max(0, forward);
 
-    const reach = 6 + 10 * clamp(speed / this.car.maxSpeed, 0, 1);
-    const goal = this.ahead(at, reach);
+    const goal = this.ahead(at, reachFor(this.car, speed));
     const p = pathOf(this.track, goal.path).offsetPoint(goal.s, this.options.line(goal.path, goal.s));
-    const dx = p.x - car.x;
-    const dy = p.y - car.y;
-    let angle = Math.atan2(dx, dy) - car.heading;
-    angle = Math.atan2(Math.sin(angle), Math.cos(angle));
-    // Угловая скорость, с которой дуга приведёт в точку.
-    const wanted = (2 * Math.sin(angle) * Math.max(speed, 3)) / Math.hypot(dx, dy);
-    out.steer = clamp(wanted / Math.max(0.1, maxYawRate(this.car, Math.max(speed, 3), false)), -1, 1);
-    if (Math.abs(angle) > Math.PI / 2) out.steer = Math.sign(angle);
+    out.steer = steerTo(this.car, car, speed, p);
 
     out.brake = false;
     out.reset = false;

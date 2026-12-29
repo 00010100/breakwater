@@ -1,0 +1,177 @@
+import type { PathSample, Vec2 } from "../sim/spline";
+import { MAIN, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
+
+/** Ближе к борту середину машины не вести, метры. */
+const WALL_MARGIN = 1.9;
+/** Шаг узлов, по которым подбирается линия, метры. */
+const KNOT_STEP = 6;
+const RELAX_STEPS = 3000;
+/** Полуокно, на котором меряется кривизна линии, метры. */
+const BEND_WINDOW = 4;
+
+/** Место на маршруте: метры от начала круга и сдвиг вправо от центра дороги. */
+export interface RoutePosition {
+  r: number;
+  offset: number;
+}
+
+/**
+ * Замкнутый маршрут бота на один круг: главный путь или круг через ветку.
+ * Поверх центральной линии строится гоночная: она шире входит в поворот
+ * и срезает его внутри, поэтому радиус больше и тормозить нужно меньше.
+ */
+export class Route {
+  readonly id: string;
+  readonly length: number;
+  private readonly track: Track;
+  private readonly branch: TrackBranch | undefined;
+  /** Гоночная линия с шагом около метра: сдвиг вправо и кривизна. */
+  private readonly line: { offset: number; curvature: number }[];
+  private readonly step: number;
+
+  constructor(track: Track, id: string) {
+    this.track = track;
+    this.id = id;
+    this.branch = track.branches.find((b) => b.id === id);
+    const b = this.branch;
+    this.length = track.main.length + (b ? b.path.length - (b.to - b.from) : 0);
+    const n = Math.round(this.length);
+    this.step = this.length / n;
+    this.line = this.buildLine(n);
+  }
+
+  /** Метр главного пути, где маршрут уходит на ветку. */
+  get forkAt(): number {
+    return this.branch?.from ?? Infinity;
+  }
+
+  wrap(r: number): number {
+    return ((r % this.length) + this.length) % this.length;
+  }
+
+  /** Насколько b впереди a, с учётом замкнутости круга. */
+  ahead(a: number, b: number): number {
+    const d = this.wrap(b - a);
+    return d > this.length / 2 ? d - this.length : d;
+  }
+
+  /** Центр дороги на маршруте. */
+  center(r: number): PathSample {
+    const s = this.wrap(r);
+    const b = this.branch;
+    if (!b || s <= b.from) return this.track.main.at(s);
+    const on = s - b.from;
+    return on < b.path.length ? b.path.at(on) : this.track.main.at(b.to + on - b.path.length);
+  }
+
+  point(r: number, offset: number): Vec2 {
+    const p = this.center(r);
+    return { x: p.x + p.ty * offset, y: p.y - p.tx * offset };
+  }
+
+  /** Самый большой сдвиг от центра, при котором машина не цепляет борт. */
+  limit(r: number): number {
+    return Math.max(0, this.center(r).halfWidth - WALL_MARGIN);
+  }
+
+  /** Сдвиг гоночной линии вправо от центра. */
+  ideal(r: number): number {
+    return this.sample(r).offset;
+  }
+
+  /**
+   * Кривизна там, где едет бот. blend — насколько он держится гоночной линии:
+   * 0 — центр дороги, 1 — точно по ней. shift — ещё сдвиг вправо, метры.
+   */
+  curvature(r: number, blend: number, shift: number): number {
+    const center = this.center(r).curvature;
+    const k = center + (this.sample(r).curvature - center) * blend;
+    return k / Math.max(0.2, 1 - k * shift);
+  }
+
+  private sample(r: number): { offset: number; curvature: number } {
+    const f = this.wrap(r) / this.step;
+    const i = Math.floor(f);
+    const t = f - i;
+    const n = this.line.length;
+    const a = this.line[i % n];
+    const b = this.line[(i + 1) % n];
+    return {
+      offset: a.offset + (b.offset - a.offset) * t,
+      curvature: a.curvature + (b.curvature - a.curvature) * t,
+    };
+  }
+
+  /** Где машина на этом маршруте. null — она на другой ветке. */
+  locate(at: TrackLocation, x: number, y: number): RoutePosition | null {
+    const { track, branch: b } = this;
+    if (b && at.path === b.id) return { r: b.from + at.s, offset: at.offset };
+    const other = track.branches.find((q) =>
+      at.path === MAIN ? q === b && at.s > q.from && at.s < q.to : q.id === at.path,
+    );
+    if (!other) {
+      const past = b && at.s >= b.to ? b.path.length - (b.to - b.from) : 0;
+      return { r: at.s + past, offset: at.offset };
+    }
+    // У начала и конца развилки дороги общие: машина может числиться на соседней.
+    const own = b ? b.path : track.main;
+    const p = own.project(x, y);
+    if (p.distance > own.at(p.s).halfWidth + 0.5) return null;
+    return { r: b ? b.from + p.s : p.s, offset: p.offset };
+  }
+
+  /** Линия с наименьшей кривизной внутри дороги: узлы двигаются поперёк, пока изгиб не сгладится. */
+  private buildLine(n: number): { offset: number; curvature: number }[] {
+    const m = Math.round(this.length / KNOT_STEP);
+    const gap = this.length / m;
+    const knots = Array.from({ length: m }, (_, i) => ({
+      c: this.center(i * gap),
+      limit: this.limit(i * gap),
+    }));
+    const o = new Array<number>(m).fill(0);
+    const x = knots.map((k) => k.c.x);
+    const y = knots.map((k) => k.c.y);
+    for (let step = 0; step < RELAX_STEPS; step++) {
+      for (let i = 0; i < m; i++) {
+        const [a, b, d, e] = [-2, -1, 1, 2].map((q) => (i + q + m) % m);
+        // Четвёртая разность: насколько узел выбивается из плавной кривой.
+        const gx = x[a] - 4 * x[b] + 6 * x[i] - 4 * x[d] + x[e];
+        const gy = y[a] - 4 * y[b] + 6 * y[i] - 4 * y[d] + y[e];
+        const { c, limit } = knots[i];
+        const next = o[i] - (gx * c.ty - gy * c.tx) / 6;
+        o[i] = Math.min(limit, Math.max(-limit, next));
+        x[i] = c.x + c.ty * o[i];
+        y[i] = c.y - c.tx * o[i];
+      }
+    }
+
+    const offsets = Array.from({ length: n }, (_, i) => {
+      const f = (i * this.step) / gap;
+      const k = Math.floor(f);
+      const t = f - k;
+      const [p0, p1, p2, p3] = [-1, 0, 1, 2].map((q) => o[(k + q + m) % m]);
+      const smooth =
+        p1 +
+        0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+      const limit = this.limit(i * this.step);
+      return Math.min(limit, Math.max(-limit, smooth));
+    });
+    const points = offsets.map((offset, i) => this.point(i * this.step, offset));
+    const w = Math.round(BEND_WINDOW / this.step);
+    return offsets.map((offset, i) => {
+      const a = points[(i - w + n) % n];
+      const p = points[i];
+      const b = points[(i + w) % n];
+      const turn = Math.atan2(
+        (p.y - a.y) * (b.x - p.x) - (p.x - a.x) * (b.y - p.y),
+        (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y),
+      );
+      const run = (Math.hypot(p.x - a.x, p.y - a.y) + Math.hypot(b.x - p.x, b.y - p.y)) / 2;
+      return { offset, curvature: turn / run };
+    });
+  }
+}
+
+/** Маршруты трассы: главный путь и по одному на каждую ветку. */
+export const buildRoutes = (track: Track): Route[] =>
+  [MAIN, ...track.branches.map((b) => b.id)].map((id) => new Route(track, id));
