@@ -1,26 +1,48 @@
+import type { TrapId } from "../../game/content/weapons";
 import type { Match } from "../../game/match";
 import { el } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
+import { ICONS } from "./icons";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
 
-/** Итоги гонки: место, отрыв, лучший круг и реванш. */
+const TRAPS: readonly [TrapId, string][] = [
+  ["oil", "Олива"],
+  ["mine", "Міна"],
+];
+
+/** Итоги гонки: место, отрыв, лучший круг, ловушка на следующий заезд и реванш. */
 export class Results {
   private readonly root: HTMLElement;
   private readonly title: HTMLElement;
   private readonly table: HTMLElement;
+  private readonly traps: Map<TrapId, HTMLElement>;
   private readonly again: HTMLButtonElement;
   private readonly rematch: () => void;
   private shownFor = 0;
   private drawn = "";
 
-  constructor(parent: HTMLElement, rematch: () => void) {
+  constructor(parent: HTMLElement, rematch: () => void, chooseTrap: (trap: TrapId) => void) {
     this.rematch = rematch;
     this.root = el("div", "results", parent);
     const card = el("div", "card", this.root);
     this.title = el("div", "title", card);
     this.table = el("div", "final", card);
+    const choice = el("div", "choice", card);
+    el("span", "", choice).textContent = "Пастка";
+    this.traps = new Map(
+      TRAPS.map(([id, name]) => {
+        const b = el("button", "", choice);
+        el("i", "icon", b).innerHTML = ICONS[id];
+        el("span", "", b).textContent = name;
+        b.addEventListener("click", () => {
+          chooseTrap(id);
+          b.blur();
+        });
+        return [id, b];
+      }),
+    );
     this.again = el("button", "again", card) as HTMLButtonElement;
     this.again.textContent = "Реванш [Enter]";
     this.again.addEventListener("click", this.press);
@@ -32,6 +54,10 @@ export class Results {
     this.again.blur();
     this.rematch();
   };
+
+  showTrap(trap: TrapId): void {
+    for (const [id, b] of this.traps) b.classList.toggle("on", id === trap);
+  }
 
   frame(match: Match, frameSeconds: number): void {
     const { sim, player, teams } = match;

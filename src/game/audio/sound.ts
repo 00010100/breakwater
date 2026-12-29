@@ -1,0 +1,188 @@
+import type { Match } from "../match";
+import { threatsTo } from "../sim/threats";
+import { localVelocity } from "../sim/car";
+import type { CarState, SimEvent, WorldEvent } from "../sim/types";
+import * as synth from "./synth";
+
+const SOUNDS = {
+  engine: synth.engine,
+  skid: synth.skid,
+  launch: synth.launch,
+  blast: synth.blast,
+  clank: synth.clank,
+  breach: synth.breach,
+  slip: synth.slip,
+  drop: synth.drop,
+  charge: synth.charge,
+  repaired: synth.repaired,
+  lap: synth.lap,
+  warning: synth.warning,
+  denied: synth.denied,
+  count: synth.count,
+  go: synth.go,
+  fanfare: synth.fanfare,
+};
+export type SoundName = keyof typeof SOUNDS;
+
+const MASTER = 0.6;
+/** На таком расстоянии чужой взрыв вдвое тише, метры. */
+const HALF_DISTANCE = 16;
+/** Дальше этого событие не слышно. */
+const HEARING = 70;
+/** Границы передач, м/с: по ним меняются обороты мотора. */
+const GEARS = [0, 8, 15, 23, 34];
+/** Пауза между предупреждениями: в машину целятся и ракета уже летит, секунды. */
+const WARN_EVERY = { aimed: 0.42, flying: 0.16 };
+
+/** Скорость воспроизведения мотора: обороты растут внутри передачи и падают на следующей. */
+export function engineRate(speed: number): number {
+  const v = Math.max(0, speed);
+  let gear = 1;
+  while (gear < GEARS.length - 1 && v > GEARS[gear]) gear += 1;
+  const from = GEARS[gear - 1];
+  const rev = Math.min(1, (v - from) / (GEARS[gear] - from));
+  return 0.75 + 0.12 * gear + rev * 0.75;
+}
+
+export const loudness = (metres: number): number =>
+  metres > HEARING ? 0 : 1 / (1 + (metres / HALF_DISTANCE) ** 2);
+
+/**
+ * Звук заезда. Браузер разрешает его только после касания или клавиши,
+ * поэтому до unlock() ничего не создаётся и все вызовы молчат.
+ */
+export class GameAudio {
+  private muted: boolean;
+  private readonly create: () => AudioContext;
+  private context: AudioContext | null = null;
+  private master!: GainNode;
+  private readonly buffers = new Map<SoundName, AudioBuffer>();
+  private readonly samples = new Map<SoundName, Float32Array>();
+  private engine!: { source: AudioBufferSourceNode; gain: GainNode };
+  private skid!: { source: AudioBufferSourceNode; gain: GainNode };
+  private lastCount = 0;
+  private sinceWarning = Infinity;
+
+  constructor(muted: boolean, create: () => AudioContext = () => new AudioContext()) {
+    this.muted = muted;
+    this.create = create;
+    // Считаем заранее, чтобы первое касание не вызвало заминку.
+    for (const name of Object.keys(SOUNDS) as SoundName[]) this.samples.set(name, SOUNDS[name]());
+  }
+
+  /** Вызвать из обработчика касания или клавиши. Повторные вызовы безвредны. */
+  unlock(): void {
+    if (this.muted) return;
+    try {
+      if (!this.context) this.build();
+      if (this.context!.state !== "running") void this.context!.resume();
+    } catch {
+      // Звука в этом браузере нет: играем молча.
+      this.muted = true;
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted) this.pause();
+    else this.unlock();
+  }
+
+  /** Вкладка скрыта. */
+  pause(): void {
+    if (this.context?.state === "running") void this.context.suspend();
+  }
+
+  private build(): void {
+    const ctx = this.create();
+    this.context = ctx;
+    this.master = ctx.createGain();
+    this.master.gain.value = MASTER;
+    // Несколько взрывов сразу не должны хрипеть.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -12;
+    limiter.ratio.value = 12;
+    this.master.connect(limiter);
+    limiter.connect(ctx.destination);
+    for (const [name, data] of this.samples) {
+      const buffer = ctx.createBuffer(1, data.length, synth.SAMPLE_RATE);
+      buffer.getChannelData(0).set(data);
+      this.buffers.set(name, buffer);
+    }
+    this.engine = this.loop("engine");
+    this.skid = this.loop("skid");
+  }
+
+  private loop(name: SoundName) {
+    const ctx = this.context!;
+    const source = ctx.createBufferSource();
+    source.buffer = this.buffers.get(name)!;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(this.master);
+    source.start();
+    return { source, gain };
+  }
+
+  play(name: SoundName, volume = 1, rate = 1): void {
+    if (!this.context || this.muted || volume < 0.02) return;
+    const source = this.context.createBufferSource();
+    source.buffer = this.buffers.get(name)!;
+    source.playbackRate.value = rate;
+    const gain = this.context.createGain();
+    gain.gain.value = volume;
+    source.connect(gain);
+    gain.connect(this.master);
+    source.start();
+  }
+
+  /** События такта: своя машина и всё, что слышно вокруг. */
+  onEvents(own: readonly SimEvent[], world: readonly WorldEvent[], me: CarState): void {
+    for (const e of world) {
+      const volume = loudness(Math.hypot(e.x - me.x, e.y - me.y));
+      if (e.type === "launch") this.play("launch", 0.8 * volume);
+      if (e.type === "drop") this.play("drop", 0.8 * volume);
+      if (e.type === "blast") this.play("blast", volume, e.cause === "mine" ? 0.85 : 1.15);
+    }
+    for (const e of own) {
+      if (e.type === "hurt" && e.result === "hit") this.play(e.cause === "oil" ? "slip" : "clank");
+      if (e.type === "hurt" && e.result === "breach") this.play("breach");
+      if (e.type === "touch" || e.type === "bump") this.play("clank", 0.3, 0.55);
+      if (e.type === "charge") this.play("charge", 0.5);
+      if (e.type === "strip") this.play("charge", 1, 1.12);
+      if (e.type === "repaired") this.play("repaired");
+      if (e.type === "denied") this.play("denied");
+      if (e.type === "lap") this.play("lap");
+      if (e.type === "finish") this.play("fanfare");
+    }
+  }
+
+  /** Каждый кадр: мотор, шины, отсчёт и предупреждение об атаке. */
+  frame({ sim, player }: Match, frameSeconds: number): void {
+    if (!this.context || this.muted) return;
+    const now = this.context.currentTime;
+    const { forward, lateral } = localVelocity(player.car);
+    const glide = (param: AudioParam, value: number) => param.setTargetAtTime(value, now, 0.05);
+    glide(this.engine.source.playbackRate, engineRate(forward));
+    glide(this.engine.gain.gain, player.fighter.breach > 0 ? 0.07 : 0.16);
+    const sliding = Math.min(1, Math.max(0, Math.abs(lateral) - 1.2) / 4);
+    glide(this.skid.gain.gain, 0.3 * sliding);
+
+    const count = Math.ceil(sim.countdown - 1e-6);
+    if (count !== this.lastCount) {
+      if (count > 0) this.play("count");
+      else if (sim.countdown === 0 && this.lastCount > 0) this.play("go");
+      this.lastCount = count;
+    }
+
+    this.sinceWarning += frameSeconds;
+    const threats = threatsTo(sim, player);
+    if (threats.length === 0) return;
+    const every = threats.some((t) => t.flying) ? WARN_EVERY.flying : WARN_EVERY.aimed;
+    if (this.sinceWarning < every) return;
+    this.sinceWarning = 0;
+    this.play("warning", 0.8);
+  }
+}

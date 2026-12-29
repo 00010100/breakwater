@@ -8,9 +8,18 @@ export type SteeringMode = "buttons" | "drag";
 
 /** Сдвиг пальца для полного руля, CSS px. */
 const DRAG_RANGE = 60;
+/** Касание не дальше этого от середины кнопки оружия считается нажатием на неё, CSS px. */
+const WEAPON_REACH = 54;
+
+/** Кнопки правой руки. Они только нарисованы, касания ловит canvas под ними. */
+export interface WeaponPads {
+  fire: HTMLElement;
+  trap: HTMLElement;
+  brake: HTMLElement;
+}
 
 interface Pointer {
-  zone: "left" | "right" | "drag" | "brake";
+  zone: "left" | "right" | "drag" | "brake" | "weapon";
   /** Откуда считается сдвиг в режиме drag. */
   anchor: number;
   x: number;
@@ -18,20 +27,25 @@ interface Pointer {
 
 /**
  * Ввод браузера → буфер команд.
- * ПК: A/D или стрелки — руль, S или ↓ — тормоз, R — вернуться на трассу.
- * Телефон: левая половина экрана — руль, правая — тормоз.
+ * ПК: A/D или стрелки — руль, S или ↓ — тормоз, пробел — атака, Shift или E —
+ * ловушка, R — вернуться на трассу.
+ * Телефон: левая половина экрана — руль, правая — две кнопки оружия и тормоз.
+ * Мимо кнопок оружия в правой половине всегда тормоз.
  * Каждый палец отслеживается по своему pointerId.
  */
 export class BrowserInput {
   mode: SteeringMode;
   private readonly keys = new Set<string>();
   private readonly pointers = new Map<number, Pointer>();
-  private resetRequested = false;
+  /** Что сделать в следующем такте: одно нажатие — одно действие. */
+  private readonly requested = { reset: false, fire: false, trap: false };
   private readonly target: HTMLElement;
+  private readonly pads: WeaponPads;
 
-  constructor(target: HTMLElement, mode: SteeringMode) {
+  constructor(target: HTMLElement, mode: SteeringMode, pads: WeaponPads) {
     this.target = target;
     this.mode = mode;
+    this.pads = pads;
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.clear);
@@ -44,9 +58,13 @@ export class BrowserInput {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.code === "KeyR" && !e.repeat) this.requestReset();
+    if (!e.repeat) {
+      if (e.code === "KeyR") this.requestReset();
+      if (e.code === "Space") this.requested.fire = true;
+      if (e.code.startsWith("Shift") || e.code === "KeyE") this.requested.trap = true;
+    }
     this.keys.add(e.code);
-    if (e.code.startsWith("Arrow")) e.preventDefault();
+    if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
@@ -59,10 +77,34 @@ export class BrowserInput {
     return (clientX - rect.left) / Math.max(1, rect.width);
   }
 
+  /** На какую кнопку оружия пришлось касание. null — ни на какую. */
+  private weaponAt(e: PointerEvent): "fire" | "trap" | null {
+    const away = (pad: HTMLElement): number => {
+      const r = pad.getBoundingClientRect();
+      // Скрытая кнопка размера не имеет.
+      if (r.width === 0) return Infinity;
+      return Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+    };
+    const fire = away(this.pads.fire);
+    const trap = away(this.pads.trap);
+    const near = Math.min(fire, trap);
+    if (near > WEAPON_REACH || near >= away(this.pads.brake)) return null;
+    return fire <= trap ? "fire" : "trap";
+  }
+
   private onPointerDown = (e: PointerEvent) => {
     const u = this.across(e.clientX);
-    const zone =
-      u >= 0.5 ? "brake" : this.mode === "drag" ? "drag" : u < 0.25 ? "left" : "right";
+    const weapon = u >= 0.5 ? this.weaponAt(e) : null;
+    if (weapon) this.requested[weapon] = true;
+    const zone = weapon
+      ? "weapon"
+      : u >= 0.5
+        ? "brake"
+        : this.mode === "drag"
+          ? "drag"
+          : u < 0.25
+            ? "left"
+            : "right";
     this.pointers.set(e.pointerId, { zone, anchor: e.clientX, x: e.clientX });
   };
 
@@ -73,7 +115,7 @@ export class BrowserInput {
     if (p.zone === "drag") {
       // Точка отсчёта тянется за пальцем: обратный ход сразу поворачивает руль назад.
       p.anchor = Math.min(p.x + DRAG_RANGE, Math.max(p.x - DRAG_RANGE, p.anchor));
-    } else if (p.zone !== "brake") {
+    } else if (p.zone === "left" || p.zone === "right") {
       // Большой палец может скользить с одной кнопки руля на другую.
       p.zone = this.across(e.clientX) < 0.25 ? "left" : "right";
     }
@@ -87,11 +129,12 @@ export class BrowserInput {
   clear = () => {
     this.keys.clear();
     this.pointers.clear();
+    Object.assign(this.requested, { reset: false, fire: false, trap: false });
   };
 
   /** Попросить вернуть машину на трассу в следующем такте. */
   requestReset(): void {
-    this.resetRequested = true;
+    this.requested.reset = true;
   }
 
   /** Заполняет команды текущего такта. */
@@ -105,11 +148,11 @@ export class BrowserInput {
       if (p.zone === "left") steer -= 1;
       else if (p.zone === "right") steer += 1;
       else if (p.zone === "drag") steer += (p.x - p.anchor) / DRAG_RANGE;
-      else brake = true;
+      else if (p.zone === "brake") brake = true;
     }
     out.steer = Math.max(-1, Math.min(1, steer));
     out.brake = brake;
-    out.reset = this.resetRequested;
-    this.resetRequested = false;
+    Object.assign(out, this.requested);
+    Object.assign(this.requested, { reset: false, fire: false, trap: false });
   }
 }

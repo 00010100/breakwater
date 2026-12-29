@@ -114,8 +114,185 @@ body {
   opacity: 1;
 }
 
-.note.warn {
-  background: #d6322b;
+.note.warn,
+.note.bad {
+  background: rgba(214, 50, 43, 0.85);
+}
+
+.note.good {
+  background: rgba(242, 194, 48, 0.92);
+  color: #1c1f24;
+}
+
+.icon {
+  display: block;
+  line-height: 0;
+}
+
+.icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Броня и заряды. */
+.power {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(20, 22, 26, 0.6);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.power .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.power .shield {
+  color: #27d3f5;
+}
+
+.power .bolt {
+  margin-left: 6px;
+  color: #f2c230;
+}
+
+.power .bar,
+.power .cell {
+  overflow: hidden;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.power .bar {
+  position: relative;
+  width: 100px;
+}
+
+/* Деления по 20 единиц брони. */
+.power .bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(20, 22, 26, 0.9) 18px 20px);
+}
+
+.power .fill {
+  width: 0;
+  height: 100%;
+}
+
+.power .bar .fill {
+  background: #27d3f5;
+}
+
+.power[data-armour="low"] .bar .fill,
+.power[data-armour="broken"] .bar .fill {
+  background: #ff5a36;
+}
+
+.power[data-armour="low"] .shield,
+.power[data-armour="broken"] .shield {
+  color: #ff5a36;
+}
+
+.power .cells {
+  display: flex;
+  gap: 3px;
+}
+
+.power .cell {
+  width: 22px;
+}
+
+.power .cell .fill {
+  background: rgba(242, 194, 48, 0.4);
+}
+
+.power .cell .fill.full {
+  background: #f2c230;
+}
+
+/* Кнопки оружия. Нарисованы, касания ловит canvas под ними. */
+.weapon {
+  --tint: #f2c230;
+  position: absolute;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 72px;
+  height: 72px;
+  border: 3px solid var(--tint);
+  border-radius: 50%;
+  background: rgba(20, 22, 26, 0.72);
+  color: var(--tint);
+  pointer-events: none;
+}
+
+.weapon.front {
+  right: calc(112px + env(safe-area-inset-right));
+}
+
+.weapon.rear {
+  --tint: #7cc7ff;
+  right: calc(24px + env(safe-area-inset-right));
+}
+
+.weapon .icon {
+  width: 38px;
+  height: 38px;
+}
+
+/* Перезарядка: тёмный сектор тает по часовой стрелке. */
+.weapon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(10, 12, 15, 0.78) calc(var(--cool, 0) * 360deg), transparent 0);
+  transform: scaleX(-1);
+}
+
+.weapon:not([data-state="ready"]) {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.weapon[data-state="energy"],
+.weapon[data-state="locked"] {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.weapon.refuse {
+  border-color: #ff5a36;
+  animation: refuse 0.12s linear infinite;
+}
+
+@keyframes refuse {
+  0%,
+  100% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+.weapon kbd {
+  position: absolute;
+  bottom: -9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #e9ecef;
+  color: #1c1f24;
+  font: 700 11px/1.2 system-ui, sans-serif;
 }
 
 /* Отсчёт перед стартом. */
@@ -196,6 +373,39 @@ body {
   font-weight: 700;
 }
 
+.results .choice {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+  color: #9aa3ad;
+  font-size: 14px;
+}
+
+.results .choice button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: none;
+  color: #e9ecef;
+  font: 600 14px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.results .choice button.on {
+  border-color: #7cc7ff;
+  color: #7cc7ff;
+}
+
+.results .choice .icon {
+  width: 18px;
+  height: 18px;
+}
+
 .results .again {
   min-height: 48px;
   border: 0;
@@ -232,6 +442,10 @@ body {
   cursor: pointer;
 }
 
+.menu .fold {
+  display: none;
+}
+
 /* Подсказки зон касания. Сами касания ловит canvas под ними. */
 .pads {
   display: none;
@@ -242,9 +456,30 @@ body {
     display: block;
   }
 
+  /* Внизу всё занято кнопками, скорость уходит под броню. */
   .stats {
+    top: calc(46px + env(safe-area-inset-top));
+    bottom: auto;
     left: 50%;
+    padding: 2px 8px;
     transform: translateX(-50%);
+  }
+
+  .menu .fold {
+    display: block;
+    min-height: 36px;
+  }
+
+  .menu:not(.open) button:not(.fold) {
+    display: none;
+  }
+
+  .weapon {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .weapon kbd {
+    display: none;
   }
 }
 
@@ -292,7 +527,10 @@ body {
 }
 
 .pad.brake {
-  right: calc(24px + env(safe-area-inset-right));
+  right: calc(72px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: 64px;
+  height: 64px;
 }
 
 .pad.brake::after {

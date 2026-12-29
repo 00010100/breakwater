@@ -60,7 +60,7 @@ export const RIVALS: readonly RivalDef[] = [
     color: 0x3b7ddd,
     skill: { pace: 0.62, line: 0.45, reaction: 0.22, mistakes: 0.8, longWay: 0.35 },
     // Защитник: держит заряд на масло и льёт его под преследователя.
-    fight: { trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.3, recharge: -1, notice: 0.75 },
+    fight: { trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.8, recharge: -1, notice: 0.75 },
   },
   {
     id: "baklan",

@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import type { Match } from "../match";
-import type { CarState } from "../sim/types";
+import type { CarState, WorldEvent } from "../sim/types";
 import { type CameraMode, CameraRig } from "./camera";
 import { CarMesh } from "./carMesh";
+import { CombatMesh } from "./combatMesh";
 import { DebugOverlay } from "./debug";
 import { cameraSubject } from "./subject";
 import { TrackMesh } from "./trackMesh";
@@ -18,6 +19,9 @@ export class GameRenderer {
   private readonly rig: CameraRig;
   private readonly track: TrackMesh;
   private readonly cars: readonly CarMesh[];
+  private readonly combat: CombatMesh;
+  /** Где машины нарисованы в этом кадре. */
+  private readonly drawn: { x: number; y: number; heading: number }[];
   private readonly match: Match;
 
   constructor(container: HTMLElement, match: Match, mode: CameraMode) {
@@ -37,7 +41,14 @@ export class GameRenderer {
     const { track, racers } = match.sim;
     this.track = new TrackMesh(track);
     this.cars = racers.map((r, i) => new CarMesh(r.def, match.teams[i].color));
-    this.scene.add(this.track.group, ...this.cars.map((c) => c.group), this.debug.group);
+    this.drawn = racers.map(({ car }) => ({ x: car.x, y: car.y, heading: car.heading }));
+    this.combat = new CombatMesh(racers[0].def);
+    this.scene.add(
+      this.track.group,
+      this.combat.group,
+      ...this.cars.map((c) => c.group),
+      this.debug.group,
+    );
     this.resize();
     this.snapCamera();
   }
@@ -54,6 +65,18 @@ export class GameRenderer {
     this.rig.setAspect(w / Math.max(1, h));
   }
 
+  /** События такта: взрывы и пуски. */
+  onEvents(events: readonly WorldEvent[]): void {
+    this.combat.onEvents(events);
+  }
+
+  /** Новый заезд: убрать дым и след прошлого, вернуть камеру на старт. */
+  reset(): void {
+    this.combat.clear();
+    this.debug.clear();
+    this.snapCamera();
+  }
+
   /** Рисует кадр, интерполируя между предыдущим и текущим тактом. */
   render(prev: readonly CarState[], alpha: number, frameSeconds: number): void {
     const { sim, player } = this.match;
@@ -63,12 +86,17 @@ export class GameRenderer {
       const x = lerp(a.x, b.x, alpha);
       const y = lerp(a.y, b.y, alpha);
       const heading = lerpAngle(a.heading, b.heading, alpha);
+      const { fighter } = racer;
+      Object.assign(this.drawn[i], { x, y, heading });
       this.cars[i].setGhost(racer.ghost);
+      this.cars[i].setTrap(fighter.loadout.rear.kind);
+      this.cars[i].setImmune(fighter.immune, fighter.breach > 0);
       this.cars[i].update(x, y, heading, lerp(a.steer, b.steer, alpha));
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
       this.rig.update(cameraSubject(sim.track, racer, x, y), frameSeconds);
     });
+    this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
     this.track.setUsedStrips(player.race.strips);
     this.renderer.render(this.scene, this.rig.camera);
   }

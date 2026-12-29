@@ -1,0 +1,106 @@
+import type { Match } from "../../game/match";
+import { COMBAT } from "../../game/content/weapons";
+import type { Slot } from "../../game/sim/types";
+import type { WeaponPads } from "../platform/input";
+import { el } from "./dom";
+import { ICONS } from "./icons";
+
+const LABEL = { rocket: "Ракета", oil: "Олива", mine: "Міна" } as const;
+/** Сколько секунд кнопка трясётся, если модуль не сработал. */
+const SHAKE_SECONDS = 0.25;
+
+interface Pad {
+  root: HTMLElement;
+  icon: HTMLElement;
+  drawn: { kind: string; state: string; cool: string };
+  shake: number;
+}
+
+/** Броня, заряды и две кнопки оружия. */
+export class WeaponHud {
+  readonly pads: WeaponPads;
+  private readonly panel: HTMLElement;
+  private readonly armour: HTMLElement;
+  private readonly cells: HTMLElement[];
+  private readonly slots: Record<Slot, Pad>;
+  private drawnArmour = "";
+  private drawnEnergy = "";
+
+  constructor(root: HTMLElement, brake: HTMLElement) {
+    this.panel = el("div", "power", root);
+    el("i", "icon shield", this.panel).innerHTML = ICONS.shield;
+    this.armour = el("div", "fill", el("div", "bar", this.panel));
+    el("i", "icon bolt", this.panel).innerHTML = ICONS.bolt;
+    const row = el("div", "cells", this.panel);
+    this.cells = Array.from({ length: COMBAT.energy.max }, () => el("div", "fill", el("div", "cell", row)));
+
+    const pad = (name: string, key: string): Pad => {
+      const node = el("div", `weapon ${name}`, root);
+      const icon = el("i", "icon", node);
+      el("kbd", "", node).textContent = key;
+      return { root: node, icon, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
+    };
+    this.slots = { front: pad("front", "Пробіл"), rear: pad("rear", "Shift") };
+    this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, brake };
+  }
+
+  /** Кнопку нажали, но модуль не готов. */
+  refuse(slot: Slot): void {
+    this.slots[slot].shake = SHAKE_SECONDS;
+  }
+
+  reset(): void {
+    this.slots.front.shake = 0;
+    this.slots.rear.shake = 0;
+  }
+
+  frame({ player }: Match, frameSeconds: number): void {
+    const { fighter } = player;
+    const part = fighter.breach > 0 ? 1 - fighter.breach / COMBAT.breach.seconds : fighter.armour / fighter.maxArmour;
+    const mood = fighter.breach > 0 ? "broken" : part <= 0.4 ? "low" : "ok";
+    const armour = `${mood} ${Math.round(part * 100)}`;
+    if (armour !== this.drawnArmour) {
+      this.drawnArmour = armour;
+      this.panel.dataset.armour = mood;
+      this.armour.style.width = `${Math.round(part * 100)}%`;
+    }
+
+    // Следующий заряд наполняется на глазах.
+    const energy = `${fighter.energy} ${Math.round(fighter.charge * 20)}`;
+    if (energy !== this.drawnEnergy) {
+      this.drawnEnergy = energy;
+      this.cells.forEach((cell, i) => {
+        const full = i < fighter.energy;
+        cell.style.width = `${full ? 100 : i === fighter.energy ? Math.round(fighter.charge * 20) * 5 : 0}%`;
+        cell.classList.toggle("full", full);
+      });
+    }
+
+    this.show("front", player, frameSeconds);
+    this.show("rear", player, frameSeconds);
+  }
+
+  private show(slot: Slot, player: Match["player"], frameSeconds: number): void {
+    const pad = this.slots[slot];
+    const { fighter } = player;
+    const { kind, cooldown } = fighter.loadout[slot];
+    const state = player.canFight ? (fighter.denial(slot) ?? "ready") : "locked";
+    const cool = (Math.round((fighter.cooldown[slot] / cooldown) * 50) / 50).toString();
+    const { drawn, root } = pad;
+    if (drawn.kind !== kind) {
+      drawn.kind = kind;
+      pad.icon.innerHTML = ICONS[kind];
+      root.setAttribute("aria-label", LABEL[kind]);
+    }
+    if (drawn.state !== state) {
+      drawn.state = state;
+      root.dataset.state = state;
+    }
+    if (drawn.cool !== cool) {
+      drawn.cool = cool;
+      root.style.setProperty("--cool", cool);
+    }
+    if (pad.shake > 0) pad.shake -= frameSeconds;
+    root.classList.toggle("refuse", pad.shake > 0);
+  }
+}

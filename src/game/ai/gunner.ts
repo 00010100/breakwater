@@ -34,12 +34,16 @@ export class Gunner {
   private target: Racer | null = null;
   /** Сколько секунд преследователь держится сзади. */
   private tailed = 0;
-  /** Пауза после выстрела, чтобы не выпустить всё сразу. */
-  private rest = 0;
+  /**
+   * Пауза после выстрела, чтобы не выпустить всё сразу. Первая случайная:
+   * иначе в начале каждой гонки все стреляли бы в один и тот же миг.
+   */
+  private rest: number;
 
   constructor(fight: BotFight, random: Random) {
     this.fight = fight;
     this.random = random;
+    this.rest = random() * 3;
   }
 
   /**
@@ -55,8 +59,9 @@ export class Gunner {
   /** Решение раз в dt секунд. bend — самый крутой изгиб дороги до цели. */
   think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, out: Commands): void {
     this.watchTail(self, dt, chasers);
+    if (!self.canFight) return;
     this.rest = Math.max(0, this.rest - dt);
-    if (this.rest > 0 || !self.canFight) return;
+    if (this.rest > 0) return;
     if (this.wantsShot(self, bend)) this.use("front", out);
     else if (this.wantsTrap(self)) this.use("rear", out);
   }
