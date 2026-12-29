@@ -1,0 +1,139 @@
+import type * as THREE from "three";
+import type { Projection, Region, V3 } from "./shapes";
+import { clamp01, fbm, hexRgb, mix, mixRgb, noise, Picture, type RGB, smoothstep, stripes } from "./textures";
+
+// Раскраска «Шершня»: чёрные полосы, стыки панелей, потёртости и грязь.
+// Краска в картинке белая, цвет команды умножается на неё из вершин.
+
+/** Какая часть машины попадает в картинку, метры. */
+const X = 1.05;
+const Z = 2.2;
+const Y0 = 0.2;
+const Y1 = 1.8;
+
+export interface Livery {
+  texture: THREE.DataTexture;
+  plain: Region;
+  glass: Region;
+  tread: Region;
+  hazard: Region;
+  drop: Region;
+  /** Развёртка крашеных панелей: сверху, сбоку, спереди и сзади. */
+  paint: Projection;
+}
+
+const BLACK: RGB = [0.055, 0.055, 0.065];
+const MUD: RGB = hexRgb(0x6a5540);
+
+/** Линия шириной w вокруг значения at. */
+const line = (x: number, at: number, w: number) => 1 - smoothstep(w * 0.5, w, Math.abs(x - at));
+
+export function buildLivery(size = 1024): Livery {
+  const pic = new Picture(size);
+  const k = size / 1024;
+  const cell = (x: number, y: number, w: number, h: number, draw: (u: number, v: number) => RGB) =>
+    pic.paint(x * k, y * k, w * k, h * k, draw, Math.max(1, Math.round(4 * k)));
+
+  const worn = (c: RGB, u: number, v: number, seed: number, amount: number): RGB => {
+    const shade = mix(0.9, 1.03, fbm(u * 10, v * 10, 4, 64, seed));
+    const chips = smoothstep(0.735, 0.76, fbm(u * 30, v * 30, 3, 64, seed + 3)) * amount;
+    const base = c.map((q) => q * shade) as unknown as RGB;
+    return mixRgb(base, [0.5, 0.47, 0.43], chips * 0.55);
+  };
+
+  const top = cell(6, 6, 480, 1006, (u, v) => {
+    const x = (u * 2 - 1) * X;
+    const z = (0.5 - v) * 2 * Z;
+    const ax = Math.abs(x);
+    let c: RGB = [1, 1, 1];
+    // Капот: чёрные «ёлочкой» в середине.
+    if (z < -0.6) {
+      const s = stripes((z + ax * 0.55) * 2.1 + 0.1, 0.04) * (1 - smoothstep(0.46, 0.48, ax));
+      c = mixRgb(c, BLACK, s);
+      const seam = Math.max(line(ax, 0.7, 0.018), line(z, -0.66, 0.03));
+      c = mixRgb(c, BLACK, seam * 0.8);
+    } else {
+      // Крыша: две продольные полосы и косые по переднему краю.
+      const band = smoothstep(0.17, 0.18, ax) * (1 - smoothstep(0.4, 0.41, ax));
+      const front = z < 0.28 ? stripes((x + z * 0.5) * 3.2, 0.05) : band;
+      c = mixRgb(c, BLACK, front);
+    }
+    return worn(c, u, v * 2, 5, 0.9);
+  });
+  const side = cell(496, 6, 520, 190, (u, v) => {
+    const z = (u * 2 - 1) * Z;
+    const y = Y0 + v * (Y1 - Y0);
+    let c: RGB = [1, 1, 1];
+    // Косые полосы на двери ближе к корме.
+    const patch = smoothstep(-0.12, -0.1, z - (y - 0.4) * 0.5) * (1 - smoothstep(0.86, 0.88, z - (y - 0.4) * 0.5));
+    const s = stripes((z - y * 0.75) * 3.1, 0.05) * patch * (1 - smoothstep(0.92, 0.94, y));
+    c = mixRgb(c, BLACK, s);
+    const seam = Math.max(line(z, -0.58, 0.02), line(z, 0.42, 0.02), y > 0.5 ? line(z, 1.02, 0.018) : 0, line(y, 0.47, 0.02), line(y, 1.06, 0.018));
+    c = mixRgb(c, BLACK, seam * 0.85);
+    // Ручка двери.
+    if (Math.abs(z - 0.24) < 0.1 && Math.abs(y - 0.93) < 0.022) c = BLACK;
+    c = worn(c, u * 2, v, 11, 1);
+    const mud = smoothstep(0.75, 0.3, y + (fbm(u * 24, v * 6, 4, 64, 15) - 0.5) * 0.5);
+    return mixRgb(c, MUD, mud * 0.6);
+  });
+  const end = (rear: boolean) => (u: number, v: number): RGB => {
+    const x = (u * 2 - 1) * X;
+    const y = Y0 + v * (Y1 - Y0);
+    let c: RGB = [1, 1, 1];
+    if (rear) {
+      const seam = Math.max(line(y, 0.72, 0.02), line(Math.abs(x), 0.62, 0.018));
+      c = mixRgb(c, BLACK, seam * 0.8);
+    }
+    c = worn(c, u, v, rear ? 21 : 25, 1);
+    return mixRgb(c, MUD, smoothstep(0.7, 0.3, y) * 0.5);
+  };
+  const front = cell(496, 208, 252, 190, end(false));
+  const back = cell(760, 208, 252, 190, end(true));
+
+  const plain = cell(496, 410, 252, 252, (u, v) => {
+    const c = mix(0.82, 1.06, fbm(u * 6, v * 6, 5, 64, 31));
+    const scratch = smoothstep(0.8, 0.92, noise(u * 50, v * 6, 64, 33)) * 0.14;
+    const chip = smoothstep(0.7, 0.74, fbm(u * 22, v * 22, 3, 64, 36)) * 0.25;
+    return [c - scratch + chip, c - scratch + chip, c - scratch + chip];
+  });
+  const glass = cell(760, 410, 124, 124, (u, v) => {
+    const sky = mixRgb([0.05, 0.075, 0.1], [0.2, 0.32, 0.4], smoothstep(0.1, 1, v) ** 1.6);
+    const glint = smoothstep(0.02, 0, Math.abs(((u + v * 0.6) % 0.9) - 0.42) - 0.08);
+    const thin = smoothstep(0.02, 0, Math.abs(((u + v * 0.6) % 0.9) - 0.6) - 0.02);
+    return mixRgb(sky, [0.6, 0.74, 0.8], clamp01(glint * 0.35 + thin * 0.25) * smoothstep(0, 0.5, v));
+  });
+  const tread = cell(896, 410, 120, 124, (u, v) => {
+    // Одна клетка — один сегмент шины: два зацепа со сдвигом.
+    const left = u < 0.5;
+    const t = (v * 2 + (left ? 0 : 0.5)) % 1;
+    const lug = t < 0.62 && Math.abs(u - (left ? 0.24 : 0.76)) < 0.21;
+    const c = lug ? 0.24 : 0.075;
+    return [c, c, c * 1.03];
+  });
+  const hazard = cell(760, 546, 256, 56, (u, v) => {
+    const s = stripes(u * 5 - v * 1.1, 0.05);
+    return worn(mixRgb([0.09, 0.09, 0.1], [0.98, 0.73, 0.1], s), u * 3, v, 41, 1);
+  });
+  const drop = cell(760, 614, 120, 120, (u, v) => {
+    // Капля на баке: круг снизу, остриё сверху.
+    const x = (u - 0.5) * 2;
+    const y = (v - 0.42) * 2;
+    const r = 0.42;
+    const cone = y > 0 ? r * (1 - y / 1.02) : Math.sqrt(Math.max(0, r * r - y * y));
+    const ink = 1 - smoothstep(cone - 0.03, cone + 0.03, Math.abs(x));
+    const inside = y > -r && y < 1.02 ? ink : 0;
+    return worn(mixRgb([1, 1, 1], BLACK, inside), u, v, 45, 0.8);
+  });
+
+  const at = (r: Region, u: number, v: number) => [r.u0 + (r.u1 - r.u0) * clamp01(u), r.v0 + (r.v1 - r.v0) * clamp01(v)];
+  const paint: Projection = (points, n) => {
+    const [nx, ny, nz] = n.map(Math.abs);
+    return points.flatMap((p: V3) => {
+      if (ny > 0.55) return at(top, p[0] / X / 2 + 0.5, 0.5 - p[2] / Z / 2);
+      const v = (p[1] - Y0) / (Y1 - Y0);
+      if (nx > nz) return at(side, p[2] / Z / 2 + 0.5, v);
+      return at(n[2] < 0 ? front : back, p[0] / X / 2 + 0.5, v);
+    });
+  };
+  return { texture: pic.texture({ anisotropy: 8 }), plain, glass, tread, hazard, drop, paint };
+}

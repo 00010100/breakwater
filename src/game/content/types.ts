@@ -36,14 +36,34 @@ export interface SectionDef {
   to: number;
 }
 
-/** Ящик-ориентир рядом с трассой. Только картинка, без столкновений. */
-export interface PropDef {
-  kind: "container" | "warehouse" | "crane";
+/** Где стоит предмет окружения. angle — поворот длинной стороны от оси x против часовой стрелки, радианы. */
+interface Placed {
   x: number;
   y: number;
-  /** Поворот длинной стороны от оси x против часовой стрелки, радианы. */
   angle: number;
 }
+
+/** Окружение трассы. Только картинка, без столкновений. */
+export type PropDef = Placed &
+  (
+    | { kind: "container"; color: number }
+    /** Площадка контейнеров: сколько вдоль, поперёк и до скольких этажей. */
+    | { kind: "yard"; cols: number; rows: number; levels: number; seed: number }
+    | { kind: "warehouse"; length: number; width: number; height: number; color: number; number: number }
+    /** Козловой кран над площадкой. */
+    | { kind: "crane"; span: number }
+    /** Причальный кран: стрела смотрит вправо от angle, то есть к воде. */
+    | { kind: "quay-crane"; reach: number }
+    | { kind: "ship"; length: number; beam: number; color: number; seed: number }
+    | { kind: "mast" }
+    | { kind: "crates"; seed: number }
+    | { kind: "truck"; cab: number; load: number }
+    | { kind: "forklift" }
+    /** Волнорез с маяком на дальнем конце. */
+    | { kind: "mole"; length: number }
+    /** Жёлтая разметка на бетоне: рамка со штриховкой. */
+    | { kind: "bay"; length: number; width: number }
+  );
 
 /** Место на стартовой решётке: метры от финиша (минус — до линии) и сдвиг вправо. */
 export interface GridSlot {
@@ -63,7 +83,10 @@ export interface TrackDef {
   /** Стартовая решётка от первого места к последнему. */
   grid: readonly GridSlot[];
   sections: readonly SectionDef[];
-  /** Участок, где справа от дороги вода: метры начала и конца, запас суши за бортом. */
-  shore: { from: number; to: number; margin: number };
+  /**
+   * Участок, где справа от дороги вода: метры начала и конца, запас суши за
+   * бортом и точки берега дальше, где он уходит от трассы.
+   */
+  shore: { from: number; to: number; margin: number; beyond: readonly { x: number; y: number }[] };
   props: readonly PropDef[];
 }

@@ -65,7 +65,7 @@ export const RIVALS: readonly RivalDef[] = [
   {
     id: "baklan",
     name: "Баклан",
-    color: 0xe9ecef,
+    color: 0x8fb82e,
     skill: { pace: 0.56, line: 0.35, reaction: 0.3, mistakes: 1.2, longWay: 0.2 },
     // Технарь: с пустой батареей уходит на полосы подзарядки.
     fight: { trap: "mine", aim: 0.8, straightOnly: false, reserve: 0, tail: 0.8, recharge: 0, notice: 0.65 },

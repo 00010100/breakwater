@@ -22,7 +22,8 @@ export class Match {
   readonly sim: Simulation;
   /** Команды по номерам машин. Игрок всегда первый. */
   readonly teams: readonly TeamDef[] = [PLAYER, ...RIVALS];
-  private readonly routes: readonly Route[];
+  /** Маршруты трассы с гоночными линиями: по ним едут боты и накатан асфальт. */
+  readonly routes: readonly Route[];
   private readonly commands: Commands[] = this.teams.map(createCommands);
   private bots: Bot[] = [];
   private autopilot!: Bot;

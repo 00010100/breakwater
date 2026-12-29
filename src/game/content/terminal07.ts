@@ -1,3 +1,4 @@
+import { TERMINAL_07_PORT } from "./terminal07Port";
 import type { TrackDef } from "./types";
 
 /**
@@ -85,30 +86,6 @@ export const TERMINAL_07: TrackDef = {
     { name: "Пряма вздовж води", from: 505, to: 585 },
     { name: "Дуга до фінішу", from: 585, to: 707 },
   ],
-  shore: { from: 505, to: 825, margin: 5 },
-  props: [
-    // Кран внутри шпильки.
-    { kind: "crane", x: 124, y: 28, angle: 0 },
-    // Контейнеры по обе стороны S-поворота.
-    { kind: "container", x: 100, y: 45, angle: 0.1 },
-    { kind: "container", x: 86, y: 47, angle: 0.1 },
-    { kind: "container", x: 72, y: 78, angle: 1.5 },
-    { kind: "container", x: 73, y: 94, angle: 1.55 },
-    { kind: "container", x: 74, y: 110, angle: 1.65 },
-    { kind: "container", x: 112, y: 82, angle: 1.4 },
-    { kind: "container", x: 109, y: 98, angle: 1.6 },
-    { kind: "container", x: 110, y: 114, angle: 1.65 },
-    // Ряд контейнеров на острове между ветками.
-    { kind: "container", x: 35, y: 215, angle: -0.65 },
-    { kind: "container", x: 20, y: 219.5, angle: 0 },
-    { kind: "container", x: 4, y: 211, angle: 0.95 },
-    // Склад внутри круга.
-    { kind: "warehouse", x: 40, y: 172, angle: -0.78 },
-    { kind: "warehouse", x: 20, y: 30, angle: 0 },
-    { kind: "container", x: 0, y: 148, angle: 1.13 },
-    { kind: "container", x: -12, y: 120, angle: 1.13 },
-    { kind: "container", x: -26, y: 92, angle: 1.13 },
-    { kind: "container", x: -40, y: 55, angle: 1.57 },
-    { kind: "container", x: -26, y: 27, angle: -0.6 },
-  ],
+  shore: { from: 505, to: 912, margin: 9, beyond: [{ x: 150, y: 77 }, { x: 175, y: 80 }] },
+  props: TERMINAL_07_PORT,
 };
