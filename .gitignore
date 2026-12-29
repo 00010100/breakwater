@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.local
+.vite/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+npm-debug.log*
