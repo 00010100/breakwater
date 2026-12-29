@@ -1,6 +1,6 @@
 import { PAINTS, type PaintId, paintOf } from "../game/content/paints";
 import type { TrapId } from "../game/content/weapons";
-import type { CameraMode } from "../game/render/camera";
+import { CAMERA_MODES, type CameraMode } from "../game/render/camera";
 import type { SteeringMode } from "./platform/input";
 
 export interface Settings {
@@ -22,7 +22,7 @@ export type Quality = "auto" | "simple" | "full";
 
 const KEY = "breakwater.settings";
 const DEFAULTS: Settings = {
-  camera: "track",
+  camera: CAMERA_MODES[0],
   steering: "buttons",
   debug: false,
   trap: "oil",
@@ -37,7 +37,8 @@ export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
     return {
-      camera: saved.camera === "fixed" ? "fixed" : DEFAULTS.camera,
+      // Прежние «track» и «fixed» сюда не входят: у всех, кто играл раньше, включится спокойный вид.
+      camera: CAMERA_MODES.find((mode) => mode === saved.camera) ?? DEFAULTS.camera,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
       debug: saved.debug === true,
       trap: saved.trap === "mine" ? "mine" : DEFAULTS.trap,

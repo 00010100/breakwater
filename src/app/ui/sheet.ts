@@ -1,11 +1,17 @@
-import type { CameraMode } from "../../game/render/camera";
+import { CAMERA_MODES, type CameraMode } from "../../game/render/camera";
 import type { SteeringMode } from "../platform/input";
 import type { Place, Session } from "../session";
 import type { Quality, Settings } from "../settings";
 import { button, el, icon, setText } from "./dom";
 import { ICONS } from "./icons";
 
-const CAMERA: Record<CameraMode, string> = { track: "За трасою", fixed: "Нерухома" };
+export const CAMERA_NAME: Record<CameraMode, string> = {
+  calm: "Спокійна",
+  far: "Здалеку",
+  top: "Зверху",
+  slow: "Плавний поворот",
+  turn: "Швидкий поворот",
+};
 const STEERING: Record<SteeringMode, string> = { buttons: "Кнопки", drag: "Слайд" };
 const QUALITY: Record<Quality, string> = { auto: "Авто", simple: "Проста", full: "Повна" };
 
@@ -17,7 +23,7 @@ export interface SheetActions {
   close(): void;
   toggleSound(): void;
   toggleSteering(): void;
-  toggleCamera(): void;
+  nextCamera(): void;
   nextQuality(): void;
   toggleDebug(): void;
 }
@@ -49,7 +55,7 @@ export class Sheet {
     this.rows = {
       sound: row("Звук", actions.toggleSound),
       steering: row("Кермо на телефоні", actions.toggleSteering),
-      camera: row("Камера", actions.toggleCamera),
+      camera: row("Камера", actions.nextCamera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
     };
@@ -67,7 +73,7 @@ export class Sheet {
   sync(s: Settings): void {
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
     setText(this.rows.steering, STEERING[s.steering]);
-    setText(this.rows.camera, CAMERA[s.camera]);
+    setText(this.rows.camera, `${CAMERA_NAME[s.camera]} ${CAMERA_MODES.indexOf(s.camera) + 1}/${CAMERA_MODES.length}`);
     setText(this.rows.quality, QUALITY[s.quality]);
     setText(this.rows.debug, s.debug ? "Так" : "Ні");
   }

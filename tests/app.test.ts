@@ -98,10 +98,10 @@ describe("настройки", () => {
   };
   afterEach(() => vi.unstubAllGlobals());
 
-  it("запись прошлого этапа читается, новое получает значения по умолчанию", () => {
-    store('{"camera":"fixed","steering":"drag","debug":false,"trap":"mine","sound":false}');
+  it("запись прошлого этапа читается, камера становится спокойной", () => {
+    store('{"camera":"track","steering":"drag","debug":false,"trap":"mine","sound":false}');
     expect(loadSettings()).toEqual({
-      camera: "fixed",
+      camera: "calm",
       steering: "drag",
       debug: false,
       trap: "mine",
@@ -119,10 +119,10 @@ describe("настройки", () => {
     }
   });
 
-  it("выбор цвета и ловушки переживает перезагрузку", () => {
+  it("выбор цвета, ловушки и камеры переживает перезагрузку", () => {
     store(null);
-    saveSettings({ ...loadSettings(), paint: "green", trap: "mine", races: 3 });
-    expect(loadSettings()).toMatchObject({ paint: "green", trap: "mine", races: 3 });
+    saveSettings({ ...loadSettings(), paint: "green", trap: "mine", races: 3, camera: "slow" });
+    expect(loadSettings()).toMatchObject({ paint: "green", trap: "mine", races: 3, camera: "slow" });
   });
 });
 

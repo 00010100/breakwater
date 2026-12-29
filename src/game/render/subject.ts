@@ -1,20 +1,26 @@
 import type { Racer } from "../sim/racer";
 import { MAIN, pathOf, type Track } from "../sim/track";
+import type { CarState } from "../sim/types";
 import type { CameraSubject } from "./camera";
 
 /** На сколько секунд вперёд смотреть на поворот трассы. */
 const TURN_LEAD_SECONDS = 0.5;
 
-/** Что нужно камере от симуляции: машина и направление дороги впереди. */
+/**
+ * Что нужно камере от симуляции: машина и дорога впереди. pose — где машина
+ * нарисована в этом кадре: между тактами она стоит не там, где в симуляции.
+ */
 export function cameraSubject(
   track: Track,
   racer: Pick<Racer, "car" | "location">,
-  x = racer.car.x,
-  y = racer.car.y,
+  pose: Pick<CarState, "x" | "y" | "vx" | "vy"> = racer.car,
 ): CameraSubject {
-  const { vx, vy } = racer.car;
-  const { path: id, s } = racer.location;
+  const { x, y, vx, vy } = pose;
+  const { path: id, s: at } = racer.location;
   const path = pathOf(track, id);
+  const here = path.at(at);
+  const along = vx * here.tx + vy * here.ty;
+  const s = at + (x - racer.car.x) * here.tx + (y - racer.car.y) * here.ty;
   let ahead = s + Math.hypot(vx, vy) * TURN_LEAD_SECONDS;
   let on = path;
   if (id !== MAIN && ahead > path.length) {
@@ -23,5 +29,5 @@ export function cameraSubject(
     on = track.main;
   }
   const p = on.at(ahead);
-  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty) };
+  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, along };
 }

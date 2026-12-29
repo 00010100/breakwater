@@ -139,7 +139,7 @@ export class RaceView {
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
-      this.rig.update(cameraSubject(sim.track, racer, x, y), frameSeconds);
+      this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
     this.cars.update(this.drawn, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);

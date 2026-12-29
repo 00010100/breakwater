@@ -3,6 +3,7 @@ import { type PaintId, paintOf } from "../game/content/paints";
 import { TERMINAL_07 } from "../game/content/terminal07";
 import type { TrapId } from "../game/content/weapons";
 import { LAPS, Match } from "../game/match";
+import { nextCamera } from "../game/render/camera";
 import type { RaceView } from "../game/render/raceView";
 import { GameRenderer } from "../game/render/scene";
 import { FixedStepLoop } from "../game/sim/loop";
@@ -17,7 +18,7 @@ import { loadSettings, type Quality, saveSettings } from "./settings";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { Results } from "./ui/results";
-import { Sheet } from "./ui/sheet";
+import { CAMERA_NAME, Sheet } from "./ui/sheet";
 
 const QUALITIES: readonly Quality[] = ["auto", "simple", "full"];
 /** Столько первых заездов идут с подсказкой по кнопкам. */
@@ -137,9 +138,10 @@ export function startApp(root: HTMLElement): void {
       input.mode = settings.steering;
       refresh();
     },
-    toggleCamera(): void {
-      settings.camera = settings.camera === "track" ? "fixed" : "track";
+    nextCamera(): void {
+      settings.camera = nextCamera(settings.camera);
       view?.setCameraMode(settings.camera);
+      hud.say(`Камера: ${CAMERA_NAME[settings.camera]}`, 1.6);
       refresh();
     },
     nextQuality(): void {
@@ -209,7 +211,7 @@ export function startApp(root: HTMLElement): void {
         if (session.paused) actions.resume();
         else actions.pause();
       }
-      if (e.code === "KeyC") actions.toggleCamera();
+      if (e.code === "KeyC") actions.nextCamera();
       if (e.code === "KeyF") actions.toggleDebug();
       if (e.code === "KeyT") actions.restart();
       if (e.code === "Enter") {
