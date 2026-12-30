@@ -1,10 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { BUKSYR, SHERSHEN } from "../src/game/content/cars";
+import { Bot } from "../src/game/ai/bot";
+import { seeded } from "../src/game/ai/random";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { COUNTDOWN_SECONDS, Match } from "../src/game/match";
 import { FixedStepLoop } from "../src/game/sim/loop";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
 import { createCommands } from "../src/game/sim/types";
+import { PILOT, PILOT_FIGHT } from "../tools/journal";
 import { AutoRace, Battle, flying, track } from "./helpers";
 
 beforeAll(loadPhysics);
@@ -226,5 +229,36 @@ describe("столкновения машин", () => {
     expect(through).toBe(true);
     for (let i = 0; i < 60; i++) sim.step([stop, gas]);
     expect(front.ghost).toBe(false);
+  });
+});
+
+describe("бой при разной частоте кадров", () => {
+  it("гонка с ракетами, ловушками и ящиками одинакова при 30, 60 и 120 кадрах в секунду", () => {
+    const run = (fps: number) => {
+      const match = new Match(track, 11);
+      const { sim, player } = match;
+      const pilot = new Bot(match.routes, PILOT, seeded(12), PILOT_FIGHT);
+      const press = createCommands();
+      const seen = { fired: 0, picked: 0, laid: 0 };
+      const loop = new FixedStepLoop(() => {
+        if (sim.tick >= 60 * 45) return;
+        if (sim.countdown === 0) pilot.drive(player, sim.racers, press, sim.field);
+        match.step(press);
+        for (const { type } of sim.events) {
+          if (type === "launch") seen.fired += 1;
+          if (type === "drop") seen.laid += 1;
+          if (type === "crate") seen.picked += 1;
+        }
+      });
+      for (let i = 0; i < fps * 46; i++) loop.advance(1 / fps);
+      expect(sim.tick).toBe(60 * 45);
+      const cars = sim.racers.map(({ car, race, fighter }) => ({ ...car, laps: race.laps, armour: fighter.armour, charge: fighter.charge, item: fighter.item }));
+      sim.dispose();
+      return { cars, seen };
+    };
+    const base = run(60);
+    for (const count of Object.values(base.seen)) expect(count).toBeGreaterThan(4);
+    expect(run(30)).toEqual(base);
+    expect(run(120)).toEqual(base);
   });
 });
