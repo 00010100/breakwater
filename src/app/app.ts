@@ -880,6 +880,9 @@ export function startApp(root: HTMLElement): void {
   window.addEventListener("keydown", (e) => {
     if (typing(e) || chord(e) || loading) return;
     const { place } = session;
+    // На кнопке меню Enter уже нажимает саму кнопку: второе действие поверх неё не нужно.
+    const focused = document.activeElement;
+    const enter = e.code === "Enter" && !(focused instanceof HTMLButtonElement && !focused.closest(".race-hud"));
     const drives = place === "race" && input.active;
     const pressed = drives ? actionOf(mapOf(settings.keys), e.code) : null;
     // Дистанцию меняют и удерживая клавишу.
@@ -899,7 +902,7 @@ export function startApp(root: HTMLElement): void {
       if (action === "camera") actions.nextCamera();
       if (e.code === "KeyF" && !action) actions.toggleDebug();
       if (e.code === "KeyT" && !action) actions.restart();
-      if (e.code === "Enter") {
+      if (enter) {
         if (session.paused) actions.resume();
         else if (duo.race) duoSheet.confirm();
         else if (trial) duelResults.press();
@@ -914,13 +917,12 @@ export function startApp(root: HTMLElement): void {
     }
     if (settingsOpen || accountOpen || controls.open) return;
     if (duo.room) {
-      if (e.code === "Enter") duoSheet.confirm();
+      if (enter) duoSheet.confirm();
       return;
     }
     if (e.code === "KeyX" && place === "garage") actions.pickModule(profile.data.rear === "oil" ? "mine" : "oil");
     if (e.code === "KeyG" && place === "home") actions.garage();
-    // На кнопке Enter уже нажимает саму кнопку.
-    if (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) actions.race();
+    if (enter) actions.race();
   });
 
   // Колесо вверх приближает. Ctrl с колесом — масштаб страницы, его не трогаем.
