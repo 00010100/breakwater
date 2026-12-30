@@ -1,5 +1,5 @@
 import type { RaceLike } from "../../game/match";
-import type { Cause, SimEvent } from "../../game/sim/types";
+import { type Cause, landed, type SimEvent } from "../../game/sim/types";
 import { el, setText } from "./dom";
 
 /** Сколько секунд полоса держится после своего попадания. */
@@ -12,7 +12,7 @@ const CEILING = 74;
 const LOW = 0.4;
 
 /** Попадание без урона называем по тому, что оно сделало. */
-const HARMLESS: Partial<Record<Cause, string>> = { oil: "Мастило", impulse: "Відкинули", emp: "ЕМІ" };
+const HARMLESS: Partial<Record<Cause, string>> = { impulse: "Відкинули", emp: "ЕМІ" };
 
 /** Точка над машиной на экране, доли ширины и высоты. null — машина за кадром. */
 export type TopOf = (car: number) => { x: number; y: number } | null;
@@ -39,8 +39,8 @@ export class TargetBars {
     this.bars = Array.from({ length: cars }, () => {
       const root = el("div", "target", this.parent);
       const word = el("b", "word", root);
-      const track = el("div", "track", root);
-      return { root, word, lost: el("i", "lost", track), armour: el("i", "armour", track), since: Infinity, damage: 0, drawn: -1 };
+      const gauge = el("div", "gauge", root);
+      return { root, word, lost: el("i", "lost", gauge), armour: el("i", "armour", gauge), since: Infinity, damage: 0, drawn: -1 };
     });
   }
 
@@ -56,7 +56,8 @@ export class TargetBars {
   /** События машины игрока за такт. */
   onEvents(events: readonly SimEvent[], { sim }: RaceLike): void {
     for (const e of events) {
-      if (e.type !== "scored") continue;
+      // Масло брони не трогает, о нём скажет строка с именем.
+      if (e.type !== "scored" || (e.cause === "oil" && landed(e.result))) continue;
       const bar = this.bars[sim.racers.findIndex((r) => r.id === e.target)];
       if (!bar) continue;
       bar.damage = e.damage + (bar.since < SALVO ? bar.damage : 0);

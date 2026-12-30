@@ -233,7 +233,7 @@ export class Hud {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
       // Когда цель на экране, о попадании говорит полоса над ней, а дорога остаётся открытой.
-      if (e.type === "scored" && landed(e.result) && !this.targets.sees(race?.sim.racers.findIndex((r) => r.id === e.target) ?? -1)) {
+      if (e.type === "scored" && landed(e.result) && (e.cause === "oil" || !this.targets.sees(race?.sim.racers.findIndex((r) => r.id === e.target) ?? -1))) {
         const what = e.result === "breach" ? "Пробій" : (SCORED[e.cause] ?? "Влучання");
         this.say(`${what}: ${this.names.get(e.target)}`, NOTE_SECONDS, "good");
       }

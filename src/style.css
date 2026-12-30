@@ -1073,7 +1073,7 @@ button:focus-visible {
   opacity: 1;
 }
 
-.target .track {
+.target .gauge {
   position: relative;
   overflow: hidden;
   width: 78px;
@@ -1105,7 +1105,7 @@ button:focus-visible {
 }
 
 /* Пять делений, как на своей броне. */
-.target .track::after {
+.target .gauge::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -2584,7 +2584,7 @@ kbd {
     font-size: 16px;
   }
 
-  .target .track {
+  .target .gauge {
     width: 62px;
     height: 10px;
   }
