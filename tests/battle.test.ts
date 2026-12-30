@@ -6,7 +6,7 @@ import { LAPS } from "../src/game/match";
 import type { Racer } from "../src/game/sim/racer";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { narrowest } from "../src/game/sim/traps";
-import { createCommands } from "../src/game/sim/types";
+import { createCommands, landed } from "../src/game/sim/types";
 import { Battle, track } from "./helpers";
 
 beforeAll(loadPhysics);
@@ -52,7 +52,7 @@ describe("20 гонок с оружием", () => {
         longest = Math.max(longest, still[i]);
         for (const e of r.events) {
           if (e.type === "strip") strips[i] += 1;
-          if (e.type === "hurt" && e.result !== "immune") hits[e.cause] += 1;
+          if (e.type === "hurt" && landed(e.result)) hits[e.cause] += 1;
           if (e.type !== "hurt" || e.result !== "breach") continue;
           // Пробои не идут серией: между ними есть время вернуться в темп.
           expect(sim.time - lastBreach[i]).toBeGreaterThan(COMBAT.breach.immunity);

@@ -28,7 +28,7 @@ const JUMP_METRES = 7;
 const PAST_TICKS = SNAPSHOT_TICKS + 1;
 /** Свои события, которые показываем сразу. Остальные называет сервер. */
 const OWN: readonly SimEvent["type"][] = ["denied", "touch", "bump", "return"];
-const OWN_WORLD: readonly WorldEvent["type"][] = ["launch", "shot", "drop"];
+const OWN_WORLD: readonly WorldEvent["type"][] = ["launch", "shot", "drop", "use"];
 /** Подтверждение своего выстрела ищем среди показанных за столько тактов. */
 const ECHO_TICKS = 40;
 
@@ -184,7 +184,7 @@ export class NetRace implements RaceLike {
     this.commands.forEach((out, i) => {
       const own = i === this.seat && this.player.race.finish === null ? this.mine.get(tick) : undefined;
       const { steer, brake } = this.driven[i];
-      Object.assign(out, own ?? { steer, brake, fire: false, trap: false, reset: false });
+      Object.assign(out, own ?? { steer, brake, fire: false, trap: false, boost: false, reset: false });
     });
   }
 

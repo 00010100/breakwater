@@ -76,6 +76,7 @@ export const QUARRY: TrackDef = {
     { id: "hairpin", path: "main", from: 92, to: 130, offset: 3.4, width: 3.2 },
     { id: "upper", path: "upper", from: 48, to: 92, offset: 0, width: 3.2 },
   ],
+  pickups: [],
   grid: [
     { at: -8, offset: -2.8 },
     { at: -14, offset: 2.8 },

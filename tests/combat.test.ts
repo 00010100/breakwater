@@ -532,7 +532,7 @@ describe("масло", () => {
     const range = new Range([{ at: 60 }, { at: 40 }]);
     const [, racer] = range.cars;
     launchAt(racer, 14 / 3.6);
-    expect(racer.slip(oil)).toBe(0);
+    expect(racer.slip(oil)).toEqual({ result: "hit", slowed: 0 });
     expect(range.speed(1)).toBeCloseTo(14 / 3.6, 3);
     expect(racer.fighter.thrust).toBe(oil.thrust);
   });
@@ -549,12 +549,12 @@ describe("масло", () => {
   it("другое пятно действует не раньше чем через 1,5 с", () => {
     const range = new Range([{ at: 60 }, { at: 40 }]);
     const [, { fighter }] = range.cars;
-    expect(fighter.slip(oil)).toBe(true);
+    expect(fighter.slip(oil)).toBe("hit");
     range.run(1.4, () => hold);
     expect(fighter.slide).toBe(0);
-    expect(fighter.slip(oil)).toBe(false);
+    expect(fighter.slip(oil)).toBeNull();
     range.run(0.15, () => hold);
-    expect(fighter.slip(oil)).toBe(true);
+    expect(fighter.slip(oil)).toBe("hit");
   });
 
   it("лежит 5 секунд, стоит один заряд и 4 секунды перезарядки", () => {

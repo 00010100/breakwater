@@ -1,9 +1,10 @@
+import { ITEM_IDS, ITEMS, type ItemId } from "../content/items";
 import { COMBAT, type Loadout, type OilDef } from "../content/weapons";
 import type { StateIO } from "./state";
-import type { Denial, HitResult, SimEvent, Slot } from "./types";
+import type { Denial, HitResult, ModuleSlot, SimEvent } from "./types";
 
 /**
- * Боевое состояние одной машины: заряды, таймеры модулей, броня и защита.
+ * Боевое состояние одной машины: заряды, таймеры модулей, предмет, броня и защита.
  * Не знает про физику и других машин. Живёт один заезд.
  */
 export class Fighter {
@@ -12,13 +13,18 @@ export class Fighter {
   armour: number;
   energy: number = COMBAT.energy.start;
   /** Сколько секунд осталось до готовности каждого модуля. */
-  readonly cooldown: Record<Slot, number> = { front: 0, rear: 0 };
+  readonly cooldown: Record<ModuleSlot, number> = { front: 0, rear: 0 };
   /** Сколько ещё секунд мотор тянет слабо после пробоя. */
   breach = 0;
   /** Сколько ещё секунд действует защита. */
   immune = 0;
   /** Сколько ещё секунд машина скользит на масле. */
   slide = 0;
+  /** Что лежит в третьем слоте. */
+  item: ItemId | null = null;
+  /** Сколько ещё секунд работают нитро и щит. */
+  nitro = 0;
+  shield = 0;
 
   /** Секунд накоплено до следующего заряда. */
   private charging = 0;
@@ -40,14 +46,35 @@ export class Fighter {
   }
 
   /** Почему модуль сейчас не сработает. null — готов. */
-  denial(slot: Slot): Denial | null {
+  denial(slot: ModuleSlot): Denial | null {
     if (this.cooldown[slot] > 0) return "cooldown";
     return this.energy < 1 ? "energy" : null;
   }
 
-  spend(slot: Slot): void {
+  spend(slot: ModuleSlot): void {
     this.energy -= 1;
     this.cooldown[slot] = this.loadout[slot].cooldown;
+  }
+
+  /** Почему предмет сейчас не сработает. null — сработает. */
+  itemDenial(): Denial | null {
+    return this.item === null ? "empty" : null;
+  }
+
+  /** Применить предмет: слот сразу свободен. Что он делает с другими машинами, решает Arsenal. */
+  useItem(): ItemId {
+    const item = this.item!;
+    this.item = null;
+    if (item === "nitro") this.nitro = ITEMS.nitro.seconds;
+    if (item === "shield") this.shield = ITEMS.shield.seconds;
+    return item;
+  }
+
+  /** Щит гасит одно воздействие и на этом кончается. false — щита нет. */
+  private absorbs(): boolean {
+    if (this.shield === 0) return false;
+    this.shield = 0;
+    return true;
   }
 
   /** Полоса подзарядки. */
@@ -74,6 +101,7 @@ export class Fighter {
   /** Попадание. keep — какая доля скорости остаётся сразу после него. */
   hit(damage: number): { result: HitResult; keep: number } {
     if (this.immune > 0) return { result: "immune", keep: 1 };
+    if (this.absorbs()) return { result: "blocked", keep: 1 };
     // Несколько попаданий подряд тормозят как одно.
     const slowed = this.sinceHurt < COMBAT.hit.gap;
     this.sinceHurt = 0;
@@ -87,14 +115,15 @@ export class Fighter {
     return { result: "breach", keep: slowed ? breach.speed / COMBAT.hit.speed : breach.speed };
   }
 
-  /** Наехала на масло. false — масло сейчас не действует. */
-  slip(oil: OilDef): boolean {
-    if (this.immune > 0 || this.oilBlock > 0) return false;
+  /** Наехала на масло. null — масло сейчас не действует. */
+  slip(oil: OilDef): HitResult | null {
+    if (this.immune > 0 || this.oilBlock > 0) return null;
+    if (this.absorbs()) return "blocked";
     this.grip = oil.grip;
     this.pull = oil.thrust;
     this.slide = oil.slide;
     this.oilBlock = oil.block;
-    return true;
+    return "hit";
   }
 
   /** Доля бокового сцепления: на масле шины держат хуже. */
@@ -102,9 +131,9 @@ export class Fighter {
     return this.slide > 0 ? this.grip : 1;
   }
 
-  /** Доля тяги: мотор слабеет после пробоя, а в масле ведущие колёса буксуют. */
+  /** Доля тяги: мотор слабеет после пробоя, в масле ведущие колёса буксуют, а нитро добавляет к тому, что есть. */
   get thrust(): number {
-    return Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
+    return (this.nitro > 0 ? ITEMS.nitro.thrust : 1) * Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
   }
 
   sync(io: StateIO): void {
@@ -120,6 +149,9 @@ export class Fighter {
     this.pull = io.num(this.pull);
     this.sinceHurt = io.num(this.sinceHurt);
     this.oilBlock = io.num(this.oilBlock);
+    this.item = ITEM_IDS[io.int(this.item === null ? ITEM_IDS.length : ITEM_IDS.indexOf(this.item))] ?? null;
+    this.nitro = io.num(this.nitro);
+    this.shield = io.num(this.shield);
   }
 
   /** Конец такта: таймеры, починка после пробоя и подзарядка. */
@@ -132,6 +164,8 @@ export class Fighter {
     this.immune = Math.max(0, this.immune - dt);
     this.slide = Math.max(0, this.slide - dt);
     this.oilBlock = Math.max(0, this.oilBlock - dt);
+    this.nitro = Math.max(0, this.nitro - dt);
+    this.shield = Math.max(0, this.shield - dt);
     this.sinceHurt += dt;
     if (this.breach > 0) {
       this.breach = Math.max(0, this.breach - dt);

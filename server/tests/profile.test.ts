@@ -31,7 +31,7 @@ function ride({ seed, track, level }: RaceTicket, spec: SetupSpec, pace = AUTOPI
   const cmd = createCommands();
   const tape = new InputTape();
   while (match.player.race.finish === null) {
-    if (match.sim.countdown === 0) bot.drive(match.player, match.sim.racers, cmd, match.sim.arsenal.traps);
+    if (match.sim.countdown === 0) bot.drive(match.player, match.sim.racers, cmd, match.sim.arsenal);
     tape.push(cmd);
     match.step(cmd);
   }

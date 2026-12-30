@@ -1,11 +1,12 @@
 import type { RaceLike } from "../../game/match";
 import { COMBAT } from "../../game/content/weapons";
 import type { Slot } from "../../game/sim/types";
+import { ITEMS } from "../../game/content/items";
 import type { WeaponPads } from "../platform/input";
 import { type KeyMap, keyName } from "../platform/keymap";
 import { el, setText } from "./dom";
-import { ICONS } from "./icons";
-import { MODULE_NAME } from "./words";
+import { ICONS, type IconName } from "./icons";
+import { ITEM_NAME, MODULE_NAME } from "./words";
 
 /** Делений на полосе брони. */
 const PLATES = 5;
@@ -21,7 +22,7 @@ interface Pad {
   shake: number;
 }
 
-/** Броня, заряды и две кнопки оружия. */
+/** Броня, заряды и три слота: оружие, ловушка и подобранный предмет. */
 export class WeaponHud {
   readonly pads: WeaponPads;
   private readonly panel: HTMLElement;
@@ -47,14 +48,15 @@ export class WeaponHud {
       const label = el("span", "label", node);
       return { root: node, icon, key, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
     };
-    this.slots = { front: pad("front"), rear: pad("rear") };
-    this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, brake };
+    this.slots = { front: pad("front"), rear: pad("rear"), item: pad("item") };
+    this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, boost: this.slots.item.root, brake };
   }
 
   /** Подписать кнопки клавишами действующей раскладки. */
   showKeys(map: KeyMap): void {
     setText(this.slots.front.key, keyName(map.front));
     setText(this.slots.rear.key, keyName(map.rear));
+    setText(this.slots.item.key, keyName(map.boost));
   }
 
   /** Кнопку нажали, но модуль не готов. */
@@ -63,8 +65,7 @@ export class WeaponHud {
   }
 
   reset(): void {
-    this.slots.front.shake = 0;
-    this.slots.rear.shake = 0;
+    for (const pad of Object.values(this.slots)) pad.shake = 0;
   }
 
   frame({ player }: RaceLike, frameSeconds: number): void {
@@ -92,22 +93,34 @@ export class WeaponHud {
       });
     }
 
-    this.show("front", player, frameSeconds);
-    this.show("rear", player, frameSeconds);
+    for (const slot of ["front", "rear"] as const) {
+      const { kind, cooldown } = fighter.loadout[slot];
+      const state = player.canFight ? (fighter.denial(slot) ?? "ready") : "locked";
+      this.show(slot, kind, MODULE_NAME[kind], state, fighter.cooldown[slot] / cooldown, frameSeconds);
+    }
+    this.showItem(player, frameSeconds);
   }
 
-  private show(slot: Slot, player: RaceLike["player"], frameSeconds: number): void {
+  /** Предмет или то, что он делает прямо сейчас: круг тает, пока работает нитро или щит. */
+  private showItem({ fighter, canFight }: RaceLike["player"], frameSeconds: number): void {
+    const { item, nitro, shield } = fighter;
+    if (item) return this.show("item", item, ITEM_NAME[item], canFight ? (fighter.itemDenial() ?? "ready") : "locked", 0, frameSeconds);
+    if (shield > 0) return this.show("item", "shield", ITEM_NAME.shield, "working", 1 - shield / ITEMS.shield.seconds, frameSeconds);
+    if (nitro > 0) return this.show("item", "nitro", ITEM_NAME.nitro, "working", 1 - nitro / ITEMS.nitro.seconds, frameSeconds);
+    this.show("item", "empty", "Порожньо", "empty", 0, frameSeconds);
+  }
+
+  /** used — какая часть круга закрыта, 0–1. */
+  private show(slot: Slot, kind: IconName, name: string, state: string, used: number, frameSeconds: number): void {
     const pad = this.slots[slot];
-    const { fighter } = player;
-    const { kind, cooldown } = fighter.loadout[slot];
-    const state = player.canFight ? (fighter.denial(slot) ?? "ready") : "locked";
-    const cool = (Math.round((fighter.cooldown[slot] / cooldown) * 50) / 50).toString();
+    const cool = (Math.round(used * 50) / 50).toString();
     const { drawn, root } = pad;
     if (drawn.kind !== kind) {
       drawn.kind = kind;
       pad.icon.innerHTML = ICONS[kind];
-      root.setAttribute("aria-label", MODULE_NAME[kind]);
-      pad.label.textContent = MODULE_NAME[kind].toLowerCase();
+      root.dataset.kind = kind;
+      root.setAttribute("aria-label", name);
+      pad.label.textContent = name.toLowerCase();
     }
     if (drawn.state !== state) {
       drawn.state = state;

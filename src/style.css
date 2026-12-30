@@ -1147,12 +1147,25 @@ kbd {
 }
 
 .weapon.front {
-  right: calc(114px + var(--right));
+  right: calc(204px + var(--right));
 }
 
 .weapon.rear {
   --tint: var(--sky);
+  right: calc(114px + var(--right));
+}
+
+.weapon.item {
+  --tint: var(--text);
   right: calc(24px + var(--right));
+}
+
+.weapon[data-kind="nitro"] {
+  --tint: #7ddc5a;
+}
+
+.weapon[data-kind="shield"] {
+  --tint: #5cb8ff;
 }
 
 .weapon .icon {
@@ -1170,11 +1183,12 @@ kbd {
   transform: scaleX(-1);
 }
 
-.weapon:not([data-state="ready"]) {
+.weapon:not([data-state="ready"], [data-state="working"]) {
   border-color: rgba(255, 255, 255, 0.28);
 }
 
 .weapon[data-state="energy"],
+.weapon[data-state="empty"],
 .weapon[data-state="locked"] {
   color: rgba(255, 255, 255, 0.35);
 }
@@ -1247,11 +1261,11 @@ kbd {
 }
 
 .pad.brake {
-  right: calc(72px + var(--right));
-  bottom: calc(24px + var(--bottom));
-  width: 62px;
-  height: 62px;
-  border-radius: 31px;
+  right: calc(60px + var(--right));
+  bottom: calc(14px + var(--bottom));
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
 }
 
 .pad.brake .icon {
@@ -1896,8 +1910,24 @@ kbd {
     display: block;
   }
 
+  /* Оружие рядом, над ним предмет, под ним тормоз. */
   .weapon {
-    bottom: calc(100px + var(--bottom));
+    bottom: calc(86px + var(--bottom));
+    width: 66px;
+    height: 66px;
+  }
+
+  .weapon.front {
+    right: calc(100px + var(--right));
+  }
+
+  .weapon.rear {
+    right: calc(18px + var(--right));
+  }
+
+  .weapon.item {
+    right: calc(59px + var(--right));
+    bottom: calc(160px + var(--bottom));
   }
 
   .weapon kbd,

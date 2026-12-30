@@ -1,3 +1,4 @@
+import type { ItemId } from "../content/items";
 import type { RaceLike } from "../match";
 import { threatsTo } from "../sim/threats";
 import { localVelocity } from "../sim/car";
@@ -20,11 +21,18 @@ const SOUNDS = {
   lap: synth.lap,
   warning: synth.warning,
   denied: synth.denied,
+  pickup: synth.pickup,
+  nitro: synth.nitro,
+  shieldUp: synth.shieldUp,
+  shieldHit: synth.shieldHit,
   count: synth.count,
   go: synth.go,
   fanfare: synth.fanfare,
 };
 export type SoundName = keyof typeof SOUNDS;
+
+/** Чем звучит применённый предмет. */
+const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp" };
 
 const MASTER = 0.6;
 /** На таком расстоянии чужой взрыв вдвое тише, метры. */
@@ -154,11 +162,14 @@ export class GameAudio {
       if (e.type === "launch") this.play("launch", 0.8 * volume);
       if (e.type === "shot") this.play("shot", 0.9 * volume);
       if (e.type === "drop") this.play("drop", 0.8 * volume);
+      if (e.type === "use") this.play(USED[e.item], 0.7 * volume);
       if (e.type === "blast") this.play("blast", volume, e.cause === "mine" ? 0.85 : 1.15);
     }
     for (const e of own) {
       if (e.type === "hurt" && e.result === "hit") this.play(e.cause === "oil" ? "slip" : "clank");
       if (e.type === "hurt" && e.result === "breach") this.play("breach");
+      if (e.type === "hurt" && e.result === "blocked") this.play("shieldHit");
+      if (e.type === "pickup") this.play("pickup");
       if (e.type === "touch" || e.type === "bump") this.play("clank", 0.3, 0.55);
       if (e.type === "charge") this.play("charge", 0.5);
       if (e.type === "strip") this.play("charge", 1, 1.12);

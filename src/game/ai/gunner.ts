@@ -1,7 +1,7 @@
 import type { BotFight } from "../content/rivals";
 import { COMBAT } from "../content/weapons";
 import type { Racer } from "../sim/racer";
-import type { Commands, Slot } from "../sim/types";
+import type { Commands, ModuleSlot } from "../sim/types";
 import type { Random } from "./random";
 
 /** Преследователь глазами бота. */
@@ -17,6 +17,8 @@ export interface Chaser {
  * Мина взводится 0,6 с, поэтому вплотную она бесполезна.
  */
 const TRAP_WINDOW = { oil: [4.5, 18], mine: [11, 30] } as const;
+/** Ближе этого преследователь проедет раньше, чем ловушка подействует, метры. */
+const BAIT_GAP = 8;
 /** Дальше вбок ловушка в преследователя не попадёт. */
 const TRAP_ASIDE = 3;
 /** Кривизна дороги, при которой участок считается прямым, 1/м. */
@@ -101,9 +103,10 @@ export class Gunner {
 
   /**
    * Решение раз в dt секунд. bend — самый крутой изгиб дороги до цели, here — под
-   * колёсами: по нему видно, вышел ли бот из поворота.
+   * колёсами: по нему видно, вышел ли бот из поворота. bait — только что проехали
+   * место с предметом: преследователь поедет туда же.
    */
-  think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, here: number, out: Commands): void {
+  think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, here: number, bait: boolean, out: Commands): void {
     this.watchTail(self, dt, chasers);
     if (!self.canFight) return;
     this.rest = Math.max(0, this.rest - dt);
@@ -111,10 +114,10 @@ export class Gunner {
     // Средний бережёт ракету до выхода из поворота: там цель идёт прямо. Дробь бьёт вплотную, ей всё равно.
     const patient = this.fight.plan === "charge" && self.fighter.loadout.front.kind === "rocket" && self.fighter.energy < COMBAT.energy.max;
     if (!(patient && here > STRAIGHT) && this.wantsShot(self, bend)) this.use("front", out);
-    else if (this.wantsTrap(self)) this.use("rear", out);
+    else if (this.wantsTrap(self) || (bait && this.baits(self, chasers))) this.use("rear", out);
   }
 
-  private use(slot: Slot, out: Commands): void {
+  private use(slot: ModuleSlot, out: Commands): void {
     if (slot === "front") out.fire = true;
     else out.trap = true;
     this.rest = 1 + this.random() * 1.5;
@@ -139,6 +142,11 @@ export class Gunner {
       if ((self.aim?.pellets ?? 0) < 2) return false;
     } else if (fight.straightOnly && bend > STRAIGHT) return false;
     return target.fighter.immune === 0;
+  }
+
+  /** Сильный оставляет ловушку там, куда едут за предметом, если зарядов хватает. */
+  private baits({ fighter }: Racer, chasers: readonly Chaser[]): boolean {
+    return this.fight.plan === "full" && fighter.energy >= 2 && fighter.denial("rear") === null && chasers.some((c) => c.behind > BAIT_GAP);
   }
 
   private wantsTrap(self: Racer): boolean {

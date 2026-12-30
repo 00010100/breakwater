@@ -2,7 +2,7 @@ import { type Loadout, TRAPS } from "../../game/content/weapons";
 import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
-import type { Cause, SimEvent } from "../../game/sim/types";
+import { type Cause, landed, type SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
 import { type KeyMap, mapOf } from "../platform/keymap";
@@ -14,7 +14,7 @@ import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
 import { MiniMap } from "./minimap";
 import { WeaponHud } from "./weapons";
-import { MODULE_NAME } from "./words";
+import { ITEM_NAME, MODULE_NAME } from "./words";
 
 /** В нас попали. */
 const HURT: Record<Exclude<Cause, "oil">, string> = {
@@ -193,11 +193,14 @@ export class Hud {
         this.weapons.refuse(e.slot);
         if (e.reason === "energy") this.say("Немає зарядів", 0.8);
       }
+      if (e.type === "pickup") this.say(ITEM_NAME[e.item], NOTE_SECONDS, "good");
+      if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "charge");
+      if (e.type === "scored" && e.result === "blocked") this.say(`Щит: ${this.names.get(e.target)}`, NOTE_SECONDS);
       if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");
       if (e.type === "hurt" && e.result === "hit") {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
-      if (e.type === "scored" && e.result !== "immune") {
+      if (e.type === "scored" && landed(e.result)) {
         const what = e.result === "breach" ? "Пробій" : e.cause === "oil" ? "На мастилі" : "Влучання";
         this.say(`${what}: ${this.names.get(e.target)}`, NOTE_SECONDS, "good");
       }

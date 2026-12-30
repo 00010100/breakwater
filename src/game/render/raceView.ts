@@ -11,6 +11,8 @@ import { DebugOverlay } from "./debug";
 import { DriveEffects } from "./driveEffects";
 import type { PortMaterials } from "./materials";
 import { Particles, SkidMarks } from "./particles";
+import { PickupMesh } from "./pickupMesh";
+import { Shells } from "./shells";
 import { Sky } from "./sky";
 import { cameraSubject } from "./subject";
 import type { World } from "./world";
@@ -62,6 +64,8 @@ export class RaceView {
   private readonly particles = new Particles(320);
   private readonly skids = new SkidMarks();
   private readonly drive: DriveEffects;
+  private readonly pickups = new PickupMesh();
+  private readonly shells: Shells;
   private world: World | null = null;
   private race!: RaceLike;
   /** Призрак. null — его нет. */
@@ -86,14 +90,16 @@ export class RaceView {
     this.cars = new CarFleet(cars, SUN);
     this.combat = new CombatMesh(this.particles);
     this.drive = new DriveEffects(this.particles, this.skids, (...a) => this.combat.sparks(...a));
-    this.scene.add(this.combat.group, this.skids.mesh, this.particles.mesh, this.cars.group, this.debug.group);
+    this.shells = new Shells(cars);
+    this.scene.add(this.pickups.group, this.shells.mesh, this.combat.group, this.skids.mesh, this.particles.mesh, this.cars.group, this.debug.group);
   }
 
   /** Показывать этот заезд. Трасса та же, что в load. */
   show(race: RaceLike): void {
     this.race = race;
     this.ghost = null;
-    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false }));
+    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false, shield: 0 }));
+    this.pickups.load(race.sim.track, race.sim.items);
   }
 
   /** Поставить другую трассу. Прежнее окружение освобождается. */
@@ -153,6 +159,7 @@ export class RaceView {
     this.simple = simple;
     this.particles.budget = simple ? 110 : 320;
     this.drive.dust = !simple;
+    this.shells.simple = simple;
   }
 
   /** Собрать машины этого заезда. Рисунок на кузове есть только у игрока. */
@@ -209,20 +216,23 @@ export class RaceView {
         ghost: racer.ghost,
         immune: fighter.immune,
         breached: fighter.breach > 0,
+        shield: fighter.shield,
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
       // С простой графикой кадр не дышит, что бы ни стояло в настройках.
       const speed = this.dynamic && !this.simple ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
-      this.rig.rush(speed, false, frameSeconds);
+      this.rig.rush(speed, fighter.nitro > 0, frameSeconds);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
     const me = this.drawn[sim.racers.indexOf(player)];
     const poses = this.rig.horizon ? this.drawn.map((p) => (p === me ? p : this.beforeLens(p))) : this.drawn;
     this.cars.update(this.ghost ? [...poses, ghostPose(this.ghost, me)] : poses, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
+    this.shells.update(this.drawn, frameSeconds);
     this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
     this.particles.update(frameSeconds);
+    this.pickups.update(player, this.rig.camera, frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
@@ -247,8 +257,8 @@ export class RaceView {
 
 /** Призрак тает рядом с игроком, чтобы не закрывать его машину. */
 function ghostPose({ pose }: GhostCar, me: CarPose): CarPose {
-  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false };
+  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false, shield: 0 };
   const [near, far] = GHOST_FADE;
   const shown = Math.min(1, Math.max(0, (Math.hypot(pose.x - me.x, pose.y - me.y) - near) / (far - near)));
-  return { ...pose, ghost: true, shown, immune: 0, breached: false };
+  return { ...pose, ghost: true, shown, immune: 0, breached: false, shield: 0 };
 }

@@ -30,6 +30,8 @@ export interface CarPose {
   /** Сколько секунд защиты осталось. */
   immune: number;
   breached: boolean;
+  /** Сколько ещё секунд держится щит. */
+  shield: number;
 }
 
 /** Из чего собрана машина в этом заезде. */

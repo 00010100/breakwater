@@ -9,6 +9,7 @@ const newRace = (): RaceState => ({
   lapTime: 0,
   touches: 0,
   strips: [],
+  pickups: [],
   returns: 0,
   laps: [],
   best: null,
@@ -63,6 +64,7 @@ export class RaceRules {
     s.lapTime = io.num(s.lapTime);
     s.touches = io.int(s.touches);
     s.strips = track.strips.map((strip) => strip.id).filter((id) => io.flag(s.strips.includes(id)));
+    s.pickups = track.pickups.map((group) => group.id).filter((id) => io.flag(s.pickups.includes(id)));
     s.returns = io.int(s.returns);
     s.laps = list(io, s.laps, (l) => ({
       time: io.num(l?.time ?? 0),
@@ -138,6 +140,7 @@ export class RaceRules {
     state.lapTime = after;
     state.touches = 0;
     state.strips = [];
+    state.pickups = [];
     state.returns = 0;
   }
 }

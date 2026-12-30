@@ -189,6 +189,36 @@ export function shot(): Float32Array {
   );
 }
 
+/** Предмет лёг в слот. */
+export const pickup = () => finish(notes([[587, 0], [880, 0.06], [1175, 0.12]], 0.4, 13), 0.5);
+
+/** Нитро: свист раскрывается и тает, пока машина разгоняется. */
+export function nitro(): Float32Array {
+  const jet = noise(71, (t) => 300 + 900 * Math.min(1, t * 3), (t) => 1400 + 3600 * Math.min(1, t * 2.5));
+  const hum = tone((t) => 70 + 60 * Math.min(1, t * 2));
+  return finish(
+    render(1.5, (t) => (3 * jet(t) + 0.35 * hum(t)) * Math.min(1, t * 14) * Math.exp(-1.3 * t)),
+    0.7,
+  );
+}
+
+/** Щит раскрылся: низкий тон поднимается, поверх звон. */
+export function shieldUp(): Float32Array {
+  const rise = tone((t) => 180 + 420 * Math.min(1, t * 3.4));
+  const ring = tone(() => 1240);
+  return finish(render(0.6, (t) => rise(t) * Math.min(1, t * 30) * Math.exp(-5 * t) + 0.35 * ring(t) * Math.exp(-9 * t)), 0.55);
+}
+
+/** Щит погасил удар: глухой звон без лязга брони. */
+export function shieldHit(): Float32Array {
+  const bell = [311, 466, 740, 1108];
+  const puff = noise(73, () => 200, () => 1800);
+  return finish(
+    render(0.55, (t) => bell.reduce((v, f, i) => v + (Math.sin(TAU * f * t) * Math.exp(-(6 + 3 * i) * t)) / (1 + i * 0.7), 0) + 1.5 * puff(t) * Math.exp(-28 * t)),
+    0.7,
+  );
+}
+
 /** Покупка в гараже: две звонкие ноты. */
 export function coin(): Float32Array {
   const low = tone(() => 988);

@@ -10,7 +10,7 @@ import { Simulation } from "./sim/sim";
 import type { Track } from "./sim/track";
 import { type Commands, createCommands } from "./sim/types";
 
-/** Испытание: одна машина, три круга на время. Ни соперников, ни оружия. */
+/** Испытание: одна машина, три круга на время. Ни соперников, ни оружия, ни предметов. */
 export class Trial implements RaceLike {
   readonly sim: Simulation;
   teams: readonly TeamDef[] = [PLAYER];
@@ -41,6 +41,7 @@ export class Trial implements RaceLike {
     else this.autopilot.drive(this.player, sim.racers, commands);
     commands.fire = false;
     commands.trap = false;
+    commands.boost = false;
     sim.step([commands]);
   }
 

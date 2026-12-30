@@ -1,6 +1,7 @@
 // Симуляция работает в плоскости x/y (метры, секунды, радианы).
 // Рендер отображает x/y симуляции в x/z мира Three.js.
 // Здесь нет зависимостей от DOM или Three.js.
+import type { ItemId } from "../content/items";
 import type { TrapId } from "../content/weapons";
 
 /** Команды одного такта. Человек и бот формируют одинаковые команды. */
@@ -15,16 +16,22 @@ export interface Commands {
   fire: boolean;
   /** Сбросить ловушку заднего модуля. */
   trap: boolean;
+  /** Применить предмет из третьего слота. */
+  boost: boolean;
 }
 
-/** Модули: передний и задний. */
-export type Slot = "front" | "rear";
+/** Модули из гаража: передний и задний. Заряды у них общие. */
+export type ModuleSlot = "front" | "rear";
+/** Все три слота. В третьем — подобранный предмет. */
+export type Slot = ModuleSlot | "item";
 /** Чем попали. */
 export type Cause = "rocket" | "shotgun" | "mine" | "oil";
-/** Почему модуль не сработал. */
-export type Denial = "locked" | "energy" | "cooldown";
-/** hit — броня выдержала, breach — пробой, immune — машина под защитой. */
-export type HitResult = "hit" | "breach" | "immune";
+/** Почему слот не сработал. */
+export type Denial = "locked" | "energy" | "cooldown" | "empty";
+/** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
+export type HitResult = "hit" | "breach" | "immune" | "blocked";
+/** Попадание подействовало. */
+export const landed = (result: HitResult): boolean => result === "hit" || result === "breach";
 
 export interface CarState {
   x: number;
@@ -66,6 +73,8 @@ export interface RaceState {
   lapTime: number;
   touches: number;
   strips: string[];
+  /** Группы предметов, из которых машина на этом круге уже взяла. */
+  pickups: string[];
   returns: number;
   laps: LapRecord[];
   best: number | null;
@@ -98,6 +107,8 @@ export type SimEvent =
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
+  /** Предмет лёг в третий слот. */
+  | { type: "pickup"; item: ItemId }
   /** В эту машину попали. by — чья атака. */
   | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
@@ -113,6 +124,8 @@ export type WorldEvent =
   /** Выстрел дробью: куда долетел каждый заряд и попал ли он в машину. */
   | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
+  /** Машина применила предмет. */
+  | { type: "use"; x: number; y: number; by: string; item: ItemId }
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
   | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine"; hit: boolean };
 
@@ -122,4 +135,5 @@ export const createCommands = (): Commands => ({
   reset: false,
   fire: false,
   trap: false,
+  boost: false,
 });

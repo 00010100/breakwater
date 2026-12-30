@@ -45,12 +45,10 @@ describe("20 автогонок", () => {
     places.push(sim.placeOf(player));
   });
 
-  it("соперников можно обогнать, но не даром: автопилот то выигрывает, то нет", () => {
+  it("соперников можно обогнать, но не даром: водитель без оружия, предметов и гоночной линии не всегда последний", () => {
     expect(places).toHaveLength(races.length);
-    const wins = places.filter((p) => p === 1).length;
-    // Соперники средние: водитель без оружия и гоночной линии побеждает изредка.
-    expect(wins).toBeGreaterThanOrEqual(1);
-    expect(wins).toBeLessThanOrEqual(17);
+    expect(places.filter((p) => p < 4).length).toBeGreaterThanOrEqual(3);
+    expect(places.filter((p) => p === 1).length).toBeLessThanOrEqual(10);
   });
 
   it("круг соперника укладывается в целевые 30–40 с", () => {

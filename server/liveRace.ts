@@ -21,14 +21,14 @@ interface Pilot {
   last: Commands;
   /** Сколько тактов подряд нажатий нет. */
   silent: number;
-  /** Опоздавшие выстрел, ловушка и возврат: выполняются на ближайшем такте, а не пропадают. */
-  owed: Pick<Commands, "fire" | "trap" | "reset">;
+  /** Опоздавшие выстрел, ловушка, предмет и возврат: выполняются на ближайшем такте, а не пропадают. */
+  owed: Pick<Commands, "fire" | "trap" | "boost" | "reset">;
   margin: number;
   substitute: Bot;
   auto: boolean;
 }
 
-const nothingOwed = () => ({ fire: false, trap: false, reset: false });
+const nothingOwed = () => ({ fire: false, trap: false, boost: false, reset: false });
 
 /** Живая гонка на сервере: физика, боты и нажатия двух игроков. Не знает ни про сеть, ни про часы. */
 export class LiveRace {
@@ -67,9 +67,9 @@ export class LiveRace {
       if (at > tick) pilot.queue.set(at, c);
       else {
         const { owed } = pilot;
-        pilot.owed = { fire: owed.fire || c.fire, trap: owed.trap || c.trap, reset: owed.reset || c.reset };
+        pilot.owed = { fire: owed.fire || c.fire, trap: owed.trap || c.trap, boost: owed.boost || c.boost, reset: owed.reset || c.reset };
         // Руль опоздал, но игрок на связи: лучше такой, чем автопилот.
-        pilot.last = { ...c, fire: false, trap: false, reset: false };
+        pilot.last = { ...c, fire: false, trap: false, boost: false, reset: false };
         pilot.silent = 0;
       }
     });
@@ -82,7 +82,7 @@ export class LiveRace {
     const { sim, commands } = this;
     this.pilots.forEach((pilot, i) => this.steer(pilot, i));
     if (sim.countdown === 0) {
-      this.bots.forEach((bot, i) => bot.drive(sim.racers[HUMANS + i], sim.racers, commands[HUMANS + i], sim.arsenal.traps));
+      this.bots.forEach((bot, i) => bot.drive(sim.racers[HUMANS + i], sim.racers, commands[HUMANS + i], sim.arsenal));
     }
     sim.step(commands);
     const cars = sim.racers.map((r) => r.events);
@@ -98,16 +98,17 @@ export class LiveRace {
     const pressed = pilot.queue.get(tick);
     pilot.queue.delete(tick);
     pilot.silent = pressed ? 0 : pilot.silent + 1;
-    if (pressed) pilot.last = { ...pressed, fire: false, trap: false, reset: false };
+    if (pressed) pilot.last = { ...pressed, fire: false, trap: false, boost: false, reset: false };
     pilot.auto = sim.countdown === 0 && (racer.race.finish !== null || pilot.silent > SILENT_TICKS);
     if (pilot.auto) {
-      pilot.substitute.drive(racer, sim.racers, out, sim.arsenal.traps);
+      pilot.substitute.drive(racer, sim.racers, out, sim.arsenal);
       return;
     }
     const { owed } = pilot;
     Object.assign(out, pressed ?? pilot.last);
     out.fire ||= owed.fire;
     out.trap ||= owed.trap;
+    out.boost ||= owed.boost;
     out.reset ||= owed.reset;
     if (sim.countdown === 0) pilot.owed = nothingOwed();
   }

@@ -15,9 +15,10 @@ const box = (right: number, bottom: number, size: number) => ({
 const element = (rect: object) =>
   Object.assign(new EventTarget(), { getBoundingClientRect: () => rect }) as unknown as HTMLElement;
 
-const FIRE = box(114, 100, 76);
-const TRAP = box(24, 100, 76);
-const BRAKE = box(72, 24, 62);
+const FIRE = box(100, 86, 66);
+const TRAP = box(18, 86, 66);
+const BOOST = box(59, 160, 66);
+const BRAKE = box(60, 14, 64);
 const LEFT = box(559, 30, 88);
 const RIGHT = box(457, 30, 88);
 const middle = (r: ReturnType<typeof box>) => [r.left + r.width / 2, r.top + r.height / 2] as const;
@@ -46,6 +47,7 @@ beforeEach(() => {
   input = new BrowserInput(canvas, "buttons", {
     fire: element(FIRE),
     trap: element(TRAP),
+    boost: element(BOOST),
     brake: element(BRAKE),
   });
 });
@@ -117,12 +119,13 @@ describe("касания", () => {
     for (const [pad, name] of [
       [FIRE, "fire"],
       [TRAP, "trap"],
+      [BOOST, "boost"],
     ] as const) {
       const [x, y] = middle(pad);
       for (const [dx, dy] of [
         [0, 0],
-        [0, -45],
-        [name === "fire" ? -45 : 45, 0],
+        [0, name === "boost" ? -45 : 0],
+        [name === "fire" ? -45 : name === "trap" ? 45 : 0, 0],
       ]) {
         touch("pointerdown", 1, x + dx, y + dy);
         const cmd = read();
@@ -135,12 +138,20 @@ describe("касания", () => {
   });
 
   it("всё остальное справа — тормоз, пока палец на экране", () => {
-    for (const [x, y] of [middle(BRAKE), [360, 330], [500, 60]] as const) {
+    for (const [x, y] of [middle(BRAKE), [360, 330], [470, 290]] as const) {
       touch("pointerdown", 2, x, y);
       expect(read()).toMatchObject({ brake: true, fire: false, trap: false });
       expect(read().brake).toBe(true);
       touch("pointerup", 2, x, y);
       expect(read().brake).toBe(false);
+    }
+  });
+
+  it("промах выше оружия, рядом с предметом, машину не тормозит", () => {
+    for (const [x, y] of [[500, 60], [520, 150], [650, 130]]) {
+      touch("pointerdown", 2, x, y);
+      expect(read()).toMatchObject({ brake: false, fire: false, trap: false, boost: false });
+      touch("pointerup", 2, x, y);
     }
   });
 
@@ -157,7 +168,7 @@ describe("касания", () => {
 
   it("скрытые на ПК кнопки не мешают: правая половина остаётся тормозом", () => {
     const hidden = element({ left: 0, top: 0, width: 0, height: 0 });
-    input = new BrowserInput(canvas, "buttons", { fire: hidden, trap: hidden, brake: hidden });
+    input = new BrowserInput(canvas, "buttons", { fire: hidden, trap: hidden, boost: hidden, brake: hidden });
     touch("pointerdown", 1, ...middle(FIRE));
     expect(read()).toMatchObject({ brake: true, fire: false });
   });
@@ -183,7 +194,7 @@ describe("нарисованные кнопки руля", () => {
     input = new BrowserInput(
       canvas,
       "buttons",
-      { fire: element(FIRE), trap: element(TRAP), brake: element(BRAKE) },
+      { fire: element(FIRE), trap: element(TRAP), boost: element(BOOST), brake: element(BRAKE) },
       { left: element(LEFT), right: element(RIGHT) },
     );
   });

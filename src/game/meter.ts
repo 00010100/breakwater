@@ -1,7 +1,7 @@
 import { localVelocity } from "./sim/car";
 import type { Racer } from "./sim/racer";
 import type { Simulation } from "./sim/sim";
-import type { Commands, SimEvent, WorldEvent } from "./sim/types";
+import { type Commands, landed, type SimEvent, type WorldEvent } from "./sim/types";
 
 // Замеры заезда: сколько машина тёрлась о борт, где потеряла скорость, сколько
 // брони сняла и вернула. Только смотрит на симуляцию и ничего в ней не меняет,
@@ -60,8 +60,8 @@ export function countShots(shots: Shots, id: string, own: readonly SimEvent[], w
   }
   for (const e of own) {
     if (e.type !== "scored" || (e.cause !== "rocket" && e.cause !== "shotgun")) continue;
-    if (e.result === "immune") shots.blocked += 1;
-    else shots.hit += 1;
+    if (landed(e.result)) shots.hit += 1;
+    else shots.blocked += 1;
     if (e.result === "breach") shots.breached += 1;
     shots.damage += e.damage;
   }
@@ -135,7 +135,7 @@ export class Meter {
     const { car, events } = this.sim.racers[i];
     for (const e of events) {
       if (e.type === "bump") return "bump";
-      if (e.type !== "hurt" || e.result === "immune") continue;
+      if (e.type !== "hurt" || !landed(e.result)) continue;
       return e.result === "breach" ? "breach" : e.cause === "oil" ? "oil" : "hit";
     }
     return car.touchingWall ? "wall" : brake ? "brake" : "corner";

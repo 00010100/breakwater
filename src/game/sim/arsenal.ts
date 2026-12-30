@@ -5,7 +5,7 @@ import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
 import { firstWall, locate, type Track } from "./track";
 import { armed, inBlast, layTrap, type Trap, wheelsInOil } from "./traps";
-import type { Cause, Commands, Impact, Slot, WorldEvent } from "./types";
+import type { Cause, Commands, Impact, ModuleSlot, WorldEvent } from "./types";
 
 /** Ракета в полёте. */
 export interface Rocket {
@@ -82,10 +82,11 @@ export class Arsenal {
         else this.shoot(racer, def, events);
       }
       if (commands[i].trap && this.spend(racer, "rear")) this.drop(racer, events);
+      if (commands[i].boost) this.useItem(racer, events);
     });
   }
 
-  private spend(racer: Racer, slot: Slot): boolean {
+  private spend(racer: Racer, slot: ModuleSlot): boolean {
     if (racer.race.finish !== null) return false;
     const reason = racer.canFight ? racer.fighter.denial(slot) : "locked";
     if (reason) {
@@ -94,6 +95,18 @@ export class Arsenal {
     }
     racer.fighter.spend(slot);
     return true;
+  }
+
+  /** Третий слот: заряда не просит и своего таймера не имеет. */
+  private useItem(racer: Racer, events: WorldEvent[]): void {
+    if (racer.race.finish !== null) return;
+    const reason = racer.canFight ? racer.fighter.itemDenial() : "locked";
+    if (reason) {
+      racer.events.push({ type: "denied", slot: "item", reason });
+      return;
+    }
+    const { x, y } = racer.car;
+    events.push({ type: "use", x, y, by: racer.id, item: racer.fighter.useItem() });
   }
 
   /** Дробь долетает в тот же миг. Сколько бы зарядов ни попало, удар по цели один. */
@@ -208,8 +221,8 @@ export class Arsenal {
         const bit = 1 << this.racers.indexOf(r);
         if (trap.met & bit || !wheelsInOil(trap, def, r.car, r.def)) continue;
         trap.met |= bit;
-        const slowed = r.slip(def);
-        if (slowed !== null) this.report(owner, r, { cause: "oil", result: "hit", damage: 0, slowed });
+        const slipped = r.slip(def);
+        if (slipped) this.report(owner, r, { cause: "oil", damage: 0, ...slipped });
       }
       return true;
     }

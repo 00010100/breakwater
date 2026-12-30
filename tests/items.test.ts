@@ -1,0 +1,267 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { Driver } from "../src/game/ai/driver";
+import { SHERSHEN } from "../src/game/content/cars";
+import { type ItemId, ITEMS } from "../src/game/content/items";
+import { COMBAT, ROCKET, TRAPS } from "../src/game/content/weapons";
+import { launchAt } from "../src/game/meter";
+import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
+import { MAIN } from "../src/game/sim/track";
+import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
+import { StateReader, StateWriter } from "../src/online/wire";
+import { track, TRACK_KITS } from "./helpers";
+
+beforeAll(loadPhysics);
+
+const gas = createCommands();
+const hold: Commands = { ...gas, brake: true };
+const boost: Commands = { ...gas, boost: true };
+
+/** Машины на прямой вдоль причала. Оружие уже разрешено. */
+class Range {
+  readonly sim: Simulation;
+  constructor(at: readonly (number | { at: number; offset: number })[]) {
+    this.sim = new Simulation(
+      track,
+      at.map((p, i) => ({ id: `car${i}`, def: SHERSHEN, grid: typeof p === "number" ? { at: p, offset: 0 } : p, loadout: { front: ROCKET, rear: TRAPS.oil } })),
+      { items: true },
+    );
+    this.run(COMBAT.lockSeconds + 0.1, () => hold);
+  }
+  get cars() {
+    return this.sim.racers;
+  }
+  give(car: number, item: ItemId): void {
+    this.cars[car].fighter.item = item;
+  }
+  step(...commands: Commands[]): void {
+    this.sim.step(this.cars.map((_, i) => commands[i] ?? hold));
+  }
+  run(time: number, commands: (car: number) => Commands): SimEvent[][] {
+    const log: SimEvent[][] = this.cars.map(() => []);
+    for (let i = 0; i < Math.round(time / SIM_DT); i++) {
+      this.sim.step(this.cars.map((_, k) => commands(k)));
+      this.cars.forEach((r, k) => log[k].push(...r.events));
+    }
+    return log;
+  }
+  speed(car: number): number {
+    return Math.hypot(this.cars[car].car.vx, this.cars[car].car.vy);
+  }
+}
+
+/** Автопилот едет круг за кругом по выбранной ветке. use — когда жать третий слот. */
+function laps(route: string, count: number, use: (sim: Simulation) => boolean = () => false, items = true) {
+  const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: -14, offset: 0 } }], { items });
+  const [racer] = sim.racers;
+  // Мимо предмета автопилот не проедет: он держится середины ветки.
+  const driver = new Driver(track, SHERSHEN, { route, line: () => 0 });
+  const cmd = createCommands();
+  const picked: { lap: number; item: ItemId }[] = [];
+  while (racer.race.laps.length < count && sim.time < count * 50) {
+    driver.drive(racer.car, racer.location, cmd);
+    cmd.boost = use(sim);
+    sim.step([cmd]);
+    for (const e of racer.events) if (e.type === "pickup") picked.push({ lap: racer.race.lap, item: e.item });
+  }
+  return { sim, racer, picked };
+}
+
+describe("предметы на трассе", () => {
+  it("на короткой ветке «Терміналу 07» щит, на длинной нитро, один раз за круг", () => {
+    const always = () => true;
+    expect(laps(MAIN, 2, always).picked).toEqual([{ lap: 1, item: "shield" }, { lap: 2, item: "shield" }]);
+    expect(laps("long", 2, always).picked).toEqual([{ lap: 1, item: "nitro" }, { lap: 2, item: "nitro" }]);
+  });
+
+  it("с занятым слотом предмет остаётся на дороге: ни замены, ни пропажи", () => {
+    const { racer, picked } = laps("long", 2);
+    expect(picked).toEqual([{ lap: 1, item: "nitro" }]);
+    expect(racer.fighter.item).toBe("nitro");
+    // Второй круг группу не израсходовал: слот был занят.
+    expect(racer.race.pickups).toEqual([]);
+  });
+
+  it("у каждой машины свой экземпляр: лидер не забирает предмет у остальных", () => {
+    const [{ spots }] = track.pickups;
+    const spot = spots.find((s) => s.path === MAIN)!;
+    const sim = new Simulation(track, [0, 1, 2].map((i) => ({ id: `c${i}`, def: SHERSHEN, grid: { at: spot.at - 8 - 7 * i, offset: 0 } })), { items: true });
+    // Машины стоят на втором круге прямо перед предметом.
+    for (const r of sim.racers) r.race.lap = 2;
+    const taken = new Set<string>();
+    for (let i = 0; i < 60 * 4; i++) {
+      sim.step(sim.racers.map(() => gas));
+      for (const r of sim.racers) if (r.events.some((e) => e.type === "pickup")) taken.add(r.id);
+    }
+    expect([...taken]).toEqual(["c0", "c1", "c2"]);
+  });
+
+  it("на том же круге второй раз не даётся, даже если вернуться", () => {
+    const [{ spots }] = track.pickups;
+    const spot = spots.find((s) => s.path === MAIN)!;
+    const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: spot.at, offset: 0 } }], { items: true });
+    const [racer] = sim.racers;
+    racer.race.lap = 1;
+    let picked = 0;
+    for (let i = 0; i < 60 * 6; i++) {
+      sim.step([{ ...hold, boost: true }]);
+      picked += racer.events.filter((e) => e.type === "pickup").length;
+    }
+    expect(picked).toBe(1);
+    expect(racer.race.pickups).toEqual(["fork"]);
+  });
+
+  it("в испытании на время предметов нет", () => {
+    expect(laps("long", 1, () => true, false).picked).toEqual([]);
+  });
+
+  it("места лежат на дороге, у каждого есть место машине", () => {
+    for (const { track: t, name } of TRACK_KITS) {
+      for (const { spots } of t.pickups) {
+        for (const s of spots) {
+          const path = t.branches.find((b) => b.id === s.path)?.path ?? t.main;
+          expect(Math.abs(s.offset) + 1, `${name}, ${s.path} ${s.at}`).toBeLessThan(path.at(s.at).paved);
+          expect(s.items.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+});
+
+describe("третий слот", () => {
+  it("срабатывает один раз, заряд не тратит, пустой слот говорит об этом", () => {
+    const range = new Range([10]);
+    const [racer] = range.cars;
+    range.give(0, "nitro");
+    const before = racer.fighter.energy;
+    range.step(boost);
+    expect(range.sim.events).toContainEqual(expect.objectContaining({ type: "use", by: "car0", item: "nitro" }));
+    expect(racer.fighter).toMatchObject({ item: null, energy: before });
+    range.step(boost);
+    expect(racer.events).toContainEqual({ type: "denied", slot: "item", reason: "empty" });
+  });
+
+  it("не зависит от перезарядки и зарядов оружия", () => {
+    const range = new Range([10]);
+    const [{ fighter }] = range.cars;
+    fighter.energy = 1;
+    range.step({ ...gas, fire: true });
+    expect(fighter.denial("rear")).toBe("energy");
+    range.give(0, "shield");
+    range.step(boost);
+    expect(fighter.shield).toBeGreaterThan(0);
+  });
+
+  it("до разрешения оружия не работает и предмет не пропадает", () => {
+    const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: 10, offset: 0 } }], { items: true });
+    const [racer] = sim.racers;
+    racer.fighter.item = "shield";
+    sim.step([boost]);
+    expect(racer.events).toContainEqual({ type: "denied", slot: "item", reason: "locked" });
+    expect(racer.fighter.item).toBe("shield");
+  });
+});
+
+describe("нитро", () => {
+  it("+18 % к пределу и +40 % к тяге на две секунды, потом всё как было", () => {
+    const top = (nitro: boolean) => {
+      const range = new Range([0]);
+      launchAt(range.cars[0], SHERSHEN.maxSpeed);
+      if (nitro) range.cars[0].fighter.nitro = 60;
+      let best = 0;
+      for (let i = 0; i < 180; i++) {
+        range.step(gas);
+        best = Math.max(best, range.speed(0));
+      }
+      return best;
+    };
+    // Прямая коротка, чтобы упереться в предел, поэтому он проверяется по тяге: на нём она равна воздуху.
+    expect(Math.sqrt(ITEMS.nitro.thrust)).toBeCloseTo(1.18, 2);
+    expect(top(true)).toBeGreaterThan(SHERSHEN.maxSpeed * 1.1);
+    expect(top(false)).toBeLessThanOrEqual(SHERSHEN.maxSpeed * 1.001);
+
+    const range = new Range([10]);
+    range.give(0, "nitro");
+    range.step(boost);
+    range.run(ITEMS.nitro.seconds - 0.1, () => gas);
+    expect(range.cars[0].fighter.thrust).toBe(1.4);
+    range.run(0.1, () => gas);
+    expect(range.cars[0].fighter.thrust).toBe(1);
+  });
+
+  it("тормоз и руль не усиливает: опоздал с торможением — проехал дальше", () => {
+    const stop = (speed: number) => {
+      const range = new Range([5]);
+      launchAt(range.cars[0], speed);
+      const from = range.cars[0].car.x;
+      while (range.speed(0) > 12) range.step(hold);
+      return range.cars[0].car.x - from;
+    };
+    expect(stop(SHERSHEN.maxSpeed * 1.15) - stop(SHERSHEN.maxSpeed)).toBeGreaterThan(5);
+  });
+});
+
+describe("щит", () => {
+  const shielded = () => {
+    const range = new Range([{ at: 10, offset: 0 }, { at: 30, offset: 0 }]);
+    range.give(1, "shield");
+    range.step(hold, { ...hold, boost: true });
+    return range;
+  };
+
+  it("гасит одну ракету целиком, вторая уже снимает броню", () => {
+    const range = shielded();
+    const [, target] = range.cars;
+    range.step({ ...hold, fire: true });
+    const [own, hurt] = range.run(1, () => hold);
+    expect(hurt).toContainEqual({ type: "hurt", by: "car0", cause: "rocket", result: "blocked", damage: 0, slowed: 0 });
+    expect(own).toContainEqual({ type: "scored", target: "car1", cause: "rocket", result: "blocked", damage: 0, slowed: 0 });
+    expect(target.fighter).toMatchObject({ armour: 100, shield: 0 });
+    expect(target.takeHit(ROCKET.damage)).toBe("hit");
+    expect(target.fighter.armour).toBe(50);
+  });
+
+  it("гасит и масло: ни потери хода, ни скольжения", () => {
+    const range = shielded();
+    const [, target] = range.cars;
+    launchAt(target, 25);
+    expect(target.slip(TRAPS.oil)).toEqual({ result: "blocked", slowed: 0 });
+    expect(range.speed(1)).toBeCloseTo(25, 5);
+    expect(target.fighter).toMatchObject({ slide: 0, shield: 0 });
+  });
+
+  it("держится три секунды и сам гаснет", () => {
+    const range = shielded();
+    const [, { fighter }] = range.cars;
+    range.run(ITEMS.shield.seconds - 0.05, () => hold);
+    expect(fighter.shield).toBeGreaterThan(0);
+    range.run(0.1, () => hold);
+    expect(fighter.shield).toBe(0);
+  });
+
+  it("под защитой после пробоя не тратится", () => {
+    const range = shielded();
+    const [, target] = range.cars;
+    target.fighter.shield = 0;
+    expect(target.takeHit(500)).toBe("breach");
+    target.fighter.shield = 3;
+    expect(target.takeHit(50)).toBe("immune");
+    expect(target.fighter.shield).toBe(3);
+  });
+});
+
+it("предмет, нитро, щит и взятые группы переживают снимок", () => {
+  const range = new Range([10, 30]);
+  const [a, b] = range.cars;
+  a.fighter.item = "shield";
+  b.fighter.nitro = 1.25;
+  b.fighter.shield = 0.5;
+  b.race.pickups.push("fork");
+  const io = new StateWriter();
+  range.sim.sync(io);
+  const copy = new Range([10, 30]);
+  copy.sim.sync(new StateReader(io.done()));
+  expect(copy.cars.map((r) => [r.fighter.item, r.fighter.nitro, r.fighter.shield, r.race.pickups])).toEqual([
+    ["shield", 0, 0, []],
+    [null, 1.25, 0.5, ["fork"]],
+  ]);
+});

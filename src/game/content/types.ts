@@ -1,3 +1,5 @@
+import type { ItemId } from "./items";
+
 // Описание трассы. Единицы — метры. Координаты симуляции: x вправо, y вверх на карте.
 
 export interface TrackPoint {
@@ -30,6 +32,25 @@ export interface ChargeStripDef {
   /** Середина полосы: расстояние вправо от центральной линии. */
   offset: number;
   width: number;
+}
+
+/** Место, где лежит предмет. */
+export interface PickupDef {
+  /** "main" или id ветки. */
+  path: string;
+  at: number;
+  /** Расстояние вправо от середины этого пути. */
+  offset: number;
+  /** Что здесь лежит на первом круге, на втором и дальше по очереди. Для всех машин одинаково. */
+  items: readonly ItemId[];
+  /** Знак на асфальте заранее, на главном пути: что лежит на этой ветке. */
+  sign?: { at: number; offset: number };
+}
+
+/** Из группы машина берёт за круг один предмет. Экземпляр у каждой машины свой. */
+export interface PickupGroupDef {
+  id: string;
+  spots: readonly PickupDef[];
 }
 
 export interface SectionDef {
@@ -98,6 +119,8 @@ export interface TrackDef {
   /** Обязательные ворота по порядку, метры. Первые (0) — финиш. */
   gates: readonly number[];
   strips: readonly ChargeStripDef[];
+  /** Предметы третьего слота. В испытаниях их нет. */
+  pickups: readonly PickupGroupDef[];
   /** Стартовая решётка от первого места к последнему. */
   grid: readonly GridSlot[];
   sections: readonly SectionDef[];

@@ -32,7 +32,7 @@ describe("снимок заезда", () => {
       const drive = () => {
         drivers.forEach((d, seat) => {
           const c = createCommands();
-          if (live.sim.countdown === 0) d.drive(live.sim.racers[seat], live.sim.racers, c, live.sim.arsenal.traps);
+          if (live.sim.countdown === 0) d.drive(live.sim.racers[seat], live.sim.racers, c, live.sim.arsenal);
           live.press(seat, live.sim.tick + 1, [c]);
         });
         live.step();
@@ -84,7 +84,7 @@ describe("снимок заезда", () => {
 
 describe("нажатия по сети", () => {
   it("доходят без потерь, а мусор отбрасывается", () => {
-    const c = { steer: -5 / 127, brake: true, reset: false, fire: true, trap: false };
+    const c = { steer: -5 / 127, brake: true, reset: false, fire: true, trap: false, boost: false };
     expect(unpackInputs(packInputs(700, [c, createCommands()]))).toMatchObject({ first: 700, commands: [c, createCommands()] });
     const odd = new StateWriter();
     odd.byte(1);

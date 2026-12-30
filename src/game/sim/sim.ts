@@ -18,6 +18,8 @@ export interface RaceOptions {
   laps?: number;
   /** Отсчёт перед стартом, секунды. */
   countdown?: number;
+  /** На трассе лежат предметы третьего слота. */
+  items?: boolean;
 }
 
 /** Заезд нескольких машин по одной трассе: общая физика, отсчёт, места. */
@@ -35,6 +37,8 @@ export class Simulation {
   events: WorldEvent[] = [];
 
   private entries!: readonly RacerEntry[];
+  /** На трассе лежат предметы третьего слота. */
+  readonly items: boolean;
   private readonly countdownTicks: number;
   private world!: RAPIER.World;
   private queue!: RAPIER.EventQueue;
@@ -43,6 +47,7 @@ export class Simulation {
   constructor(track: Track, entries: readonly RacerEntry[], options: RaceOptions = {}) {
     this.track = track;
     this.laps = options.laps ?? Infinity;
+    this.items = options.items ?? false;
     this.countdownTicks = Math.round((options.countdown ?? 0) / SIM_DT);
     this.build(entries);
   }
@@ -67,7 +72,7 @@ export class Simulation {
       this.world.createCollider(desc);
     }
 
-    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps));
+    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps, this.items));
     this.byCollider = new Map(this.racers.map((r) => [r.collider, r]));
     this.order = standings(this.racers);
     this.arsenal = new Arsenal(this.track, this.racers);

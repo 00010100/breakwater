@@ -1,6 +1,7 @@
 import { atan2, cos, hypot, sin } from "./math";
 import RAPIER from "@dimforge/rapier2d-compat";
 import { type CarDef, WALL } from "../content/cars";
+import { PICKUP_REACH } from "../content/items";
 import type { GridSlot } from "../content/types";
 import { COMBAT, type Loadout, type OilDef, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
@@ -8,7 +9,7 @@ import { clamp, type Condition, DEAD_END_SPEED, drive, localVelocity } from "./c
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
 import type { StateIO } from "./state";
-import { locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
+import { itemAt, locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
 import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
@@ -67,6 +68,8 @@ export class Racer {
   readonly from = { x: 0, y: 0 };
 
   private readonly track: Track;
+  /** На трассе лежат предметы. */
+  private readonly items: boolean;
   private readonly rules: RaceRules;
   private readonly body: RAPIER.RigidBody;
   private readonly shape: RAPIER.Collider;
@@ -82,7 +85,8 @@ export class Racer {
   private wrongWayTime = 0;
   private safe: { path: string; s: number };
 
-  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number) {
+  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number, items: boolean) {
+    this.items = items;
     this.track = track;
     this.id = entry.id;
     this.def = entry.def;
@@ -181,16 +185,17 @@ export class Racer {
     return result;
   }
 
-  /** Колёса попали в масло. Возвращает, какую долю хода машина потеряла. null — масло не подействовало. */
-  slip(oil: OilDef): number | null {
-    if (!this.fighter.slip(oil)) return null;
+  /** Колёса попали в масло. slowed — какую долю хода машина потеряла. null — масло не подействовало. */
+  slip(oil: OilDef): { result: HitResult; slowed: number } | null {
+    const result = this.fighter.slip(oil);
+    if (result !== "hit") return result && { result, slowed: 0 };
     const { forward } = localVelocity(this.car);
-    if (Math.abs(forward) < oil.slow) return 0;
+    if (Math.abs(forward) < oil.slow) return { result, slowed: 0 };
     // Боковая скорость остаётся: в повороте машину уносит наружу, но не разворачивает.
     const j = -this.def.mass * forward * oil.loss;
     this.body.applyImpulse({ x: sin(this.car.heading) * j, y: cos(this.car.heading) * j }, true);
     this.readBody();
-    return oil.loss;
+    return { result, slowed: oil.loss };
   }
 
   /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
@@ -216,7 +221,7 @@ export class Racer {
     return {
       grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
       speed: 1 - (1 - dirt.speed) * this.dirt,
-      thrust: Math.min(fighter.thrust, scrapes ? WALL.thrust : 1),
+      thrust: fighter.thrust * (scrapes ? WALL.thrust : 1),
       scrape: scrapes ? WALL.friction : 0,
     };
   }
@@ -241,12 +246,27 @@ export class Racer {
     this.updateContacts(dt);
     this.findRoad();
     this.rules.update(this.from, this.car, this.location, dt, this.events);
+    this.pickUp();
     this.updateWrongWay(dt);
     this.updateSafePoint();
     this.updateStuck(cmd, dt);
     this.updateGhost(dt, others);
     this.distance = this.rules.distance(this.location.progress);
     this.fighter.settle(dt, this.events);
+  }
+
+  /** Предметы на трассе. С занятым слотом машина проезжает мимо, и предмет остаётся лежать. */
+  private pickUp(): void {
+    const { race, fighter, car } = this;
+    if (!this.items || this.ghost || race.lap === 0 || race.finish !== null) return;
+    for (const { id, spots } of this.track.pickups) {
+      if (fighter.item !== null || race.pickups.includes(id)) continue;
+      const spot = spots.find((q) => hypot(q.x - car.x, q.y - car.y) < PICKUP_REACH);
+      if (!spot) continue;
+      race.pickups.push(id);
+      fighter.item = itemAt(spot, race.lap);
+      this.events.push({ type: "pickup", item: fighter.item });
+    }
   }
 
   /** Где машина на трассе и что у неё под колёсами. */

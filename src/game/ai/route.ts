@@ -2,7 +2,7 @@ import type { CarDef } from "../content/cars";
 import type { ChargeStripDef } from "../content/types";
 import { atan2, hypot } from "../sim/math";
 import type { PathSample, Vec2 } from "../sim/spline";
-import { MAIN, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
+import { MAIN, type PickupSpot, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
 
 /** Ближе к борту середину машины не вести, метры. */
 const WALL_MARGIN = 1.9;
@@ -48,6 +48,11 @@ export class Route {
   /** Полосы подзарядки на этом маршруте. */
   get strips(): readonly ChargeStripDef[] {
     return this.track.strips.filter((q) => this.along(q.path, q.from) !== null);
+  }
+
+  /** Предметы на этом маршруте. */
+  get pickups(): readonly { id: string; spot: PickupSpot }[] {
+    return this.track.pickups.flatMap(({ id, spots }) => spots.filter((q) => this.along(q.path, q.at) !== null).map((spot) => ({ id, spot })));
   }
 
   /** Метр главного пути, где маршрут уходит на ветку. */

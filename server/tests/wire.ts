@@ -88,7 +88,7 @@ export class Screen {
       race.settle();
       if (race.stats.snapshots > count && race.sim.countdown === 0) this.own.push(race.stats.own);
       this.prev = race.sim.racers.map((r) => ({ x: r.car.x, y: r.car.y }));
-      if (race.sim.countdown === 0 && race.player.race.finish === null) this.bot.drive(race.player, race.sim.racers, commands, race.sim.arsenal.traps);
+      if (race.sim.countdown === 0 && race.player.race.finish === null) this.bot.drive(race.player, race.sim.racers, commands, race.sim.arsenal);
       // С клавиатуры руль бывает только прямо или до упора: угадать такого соперника труднее всего.
       if (net.keys) commands.steer = Math.abs(commands.steer) < 0.3 ? 0 : Math.sign(commands.steer);
       race.step(this.driving ? commands : null);

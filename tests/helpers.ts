@@ -144,7 +144,7 @@ export class Battle {
   }
   step(): void {
     const { sim, player } = this.match;
-    if (sim.countdown === 0) this.bot.drive(player, sim.racers, this.cmd, sim.arsenal.traps);
+    if (sim.countdown === 0) this.bot.drive(player, sim.racers, this.cmd, sim.arsenal);
     this.match.step(this.cmd);
   }
 }
@@ -179,7 +179,7 @@ export function drive(match: Match, seed: number, strong = true, until = () => m
   const cmd = createCommands();
   const { sim, player } = match;
   while (!until() && sim.time < 200) {
-    if (sim.countdown === 0) bot.drive(player, sim.racers, cmd, sim.arsenal.traps);
+    if (sim.countdown === 0) bot.drive(player, sim.racers, cmd, sim.arsenal);
     match.step(cmd);
   }
 }

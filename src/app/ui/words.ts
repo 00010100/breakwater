@@ -1,5 +1,6 @@
 import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../../game/content/cars";
 import { type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
+import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
 import type { IconName } from "./icons";
 
@@ -12,6 +13,13 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
   shotgun: `${SHOTGUN.pellets} заряди віялом на ${SHOTGUN.range} м, по ${SHOTGUN.damage} броні кожен. Впритул сильніший.`,
   oil: `Слизька пляма на ${TRAPS.oil.life} секунд. Знімає ${Math.round(TRAPS.oil.loss * 100)} % швидкості, у повороті зносить.`,
   mine: `Чекає на дорозі ${TRAPS.mine.life} секунд. Вибух знімає ${TRAPS.mine.damage} броні.`,
+};
+
+/** Предметы третьего слота. */
+export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит" };
+export const ITEM_TEXT: Record<ItemId, string> = {
+  nitro: `+18 % швидкості на ${ITEMS.nitro.seconds} с`,
+  shield: `Гасить одне влучання за ${ITEMS.shield.seconds} с`,
 };
 
 /** Сменная настройка третьего уровня: название и чем она платит. */

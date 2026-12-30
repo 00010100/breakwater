@@ -34,6 +34,8 @@ export interface MatchOptions {
   level?: LevelId;
   /** С какого места решётки стартует игрок, с 0. Обычно с последнего. */
   slot?: number;
+  /** На трассе лежат предметы третьего слота. Без них — только для замеров. */
+  items?: boolean;
 }
 
 /** Стартовый комплект: «Шершень», ракета и масло. */
@@ -64,7 +66,7 @@ export class Match implements RaceLike {
     seed: number,
     setup: Setup = STARTER,
     routes: readonly Route[] = buildRoutes(track),
-    { level = DEFAULT_LEVEL, slot = RIVALS.length }: MatchOptions = {},
+    { level = DEFAULT_LEVEL, slot = RIVALS.length, items = true }: MatchOptions = {},
   ) {
     this.seed = seed;
     this.setup = setup;
@@ -74,6 +76,7 @@ export class Match implements RaceLike {
     this.sim = new Simulation(track, this.lineUp(track), {
       laps: LAPS,
       countdown: COUNTDOWN_SECONDS,
+      items,
     });
   }
 
@@ -121,10 +124,10 @@ export class Match implements RaceLike {
     const { sim, commands } = this;
     if (sim.countdown === 0) {
       const { racers } = sim;
-      const { traps } = sim.arsenal;
-      this.bots.forEach((bot, i) => bot.drive(racers[i + 1], racers, commands[i + 1], traps));
+      const { arsenal } = sim;
+      this.bots.forEach((bot, i) => bot.drive(racers[i + 1], racers, commands[i + 1], arsenal));
       if (this.player.race.finish !== null) {
-        this.autopilot.drive(this.player, racers, commands[0], traps);
+        this.autopilot.drive(this.player, racers, commands[0], arsenal);
       }
     }
     if (this.player.race.finish === null) Object.assign(commands[0], player);

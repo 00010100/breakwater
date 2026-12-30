@@ -85,6 +85,7 @@ describe("реванш", () => {
         reset: i === 1500,
         fire: i % 200 === 0,
         trap: i % 330 === 0,
+        boost: i % 410 === 0,
       };
       old.match.step(cmd);
       fresh.step(cmd);

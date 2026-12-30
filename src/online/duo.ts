@@ -62,7 +62,7 @@ export function buildDuo(track: Track, { seed, players }: DuoStart): { sim: Simu
     ...players.map((p, i) => ({ id: `p${i + 1}`, name: p.name, color: paintOf(p.paint).color })),
     ...DUO_BOTS.map(({ id, name, color }) => ({ id, name, color })),
   ]);
-  return { sim: new Simulation(track, entries, { laps: LAPS, countdown: COUNTDOWN_SECONDS }), teams };
+  return { sim: new Simulation(track, entries, { laps: LAPS, countdown: COUNTDOWN_SECONDS, items: true }), teams };
 }
 
 // ─── Сообщения ──────────────────────────────────────────────────────────

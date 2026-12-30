@@ -1,6 +1,6 @@
 import type { StateIO } from "../game/sim/state";
 import { type Commands, createCommands } from "../game/sim/types";
-import { packFlags, packSteer, unpackFlags, unpackSteer } from "./inputs";
+import { ALL_FLAGS, packFlags, packSteer, unpackFlags, unpackSteer } from "./inputs";
 
 // Двоичные сообщения живой гонки: нажатия к серверу и снимки от него.
 // Всё остальное ходит текстом, его описывает duo.ts.
@@ -8,7 +8,7 @@ import { packFlags, packSteer, unpackFlags, unpackSteer } from "./inputs";
 /** Первый байт сообщения. */
 export const WIRE = { inputs: 1, snapshot: 2 } as const;
 /** Бит рядом с кнопками: машину ведёт автопилот. */
-const AUTO = 16;
+const AUTO = ALL_FLAGS + 1;
 /** Столько тактов нажатий помещается в одно сообщение. */
 export const MAX_BATCH = 120;
 /** Нажатия с прошлого снимка не приходили. */
@@ -106,7 +106,7 @@ const writeCommands = (io: StateWriter, c: Commands, auto = false): void => {
 function readCommands(io: StateReader): Driven {
   const steer = (io.byte() << 24) >> 24;
   const flags = io.byte();
-  if (steer < -127 || flags > 31) throw new RangeError("Нажатия вне шкалы");
+  if (steer < -127 || flags > (AUTO | ALL_FLAGS)) throw new RangeError("Нажатия вне шкалы");
   const out = { ...createCommands(), auto: (flags & AUTO) !== 0 };
   out.steer = unpackSteer(steer);
   unpackFlags(flags, out);

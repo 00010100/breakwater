@@ -66,7 +66,7 @@ describe("шанс атаки", () => {
         self.aim = t < 60 * seconds ? { target, heading: 0, distance: 20 } : null;
         gunner.watch(self as Racer, 1 / 60);
         out.fire = false;
-        if (t % 6 === 0) gunner.think(self as Racer, 0.1, [], 0, 0, out);
+        if (t % 6 === 0) gunner.think(self as Racer, 0.1, [], 0, 0, false, out);
         fired ||= out.fire;
       }
       shots += fired ? 1 : 0;

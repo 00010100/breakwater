@@ -80,6 +80,7 @@ export const DRY_DOCK: TrackDef = {
     { id: "ring", path: "main", from: 192, to: 236, offset: 4.4, width: 3.4 },
     { id: "docks", path: "docks", from: 58, to: 104, offset: 0, width: 3.4 },
   ],
+  pickups: [],
   grid: [
     { at: -8, offset: -2.8 },
     { at: -14, offset: 2.8 },

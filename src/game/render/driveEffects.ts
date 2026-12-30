@@ -8,6 +8,8 @@ import { type Particles, type SkidMarks, SPRITE } from "./particles";
 const SLIDE = { from: 1.6, full: 5 };
 /** Сила следа, который тянется за колёсами из масла. */
 const OILY = 0.9;
+/** Пламя нитро из двух труб: клубов в секунду и сдвиг труб от середины, метры. */
+const NITRO = { rate: 46, pipe: 0.55 };
 /** Замедление, с которого колёса чертят прямо, м/с². */
 const LOCK = 11;
 
@@ -20,6 +22,7 @@ export class DriveEffects {
   dust = true;
   private readonly speed: number[] = [];
   private readonly smoke: number[] = [];
+  private readonly burn: number[] = [];
 
   constructor(particles: Particles, skids: SkidMarks, sparks: DriveEffects["sparks"]) {
     this.particles = particles;
@@ -30,6 +33,7 @@ export class DriveEffects {
   clear(): void {
     this.speed.length = 0;
     this.smoke.length = 0;
+    this.burn.length = 0;
   }
 
   /** События машины за такт. */
@@ -49,6 +53,19 @@ export class DriveEffects {
         p.spawn({ x, y, h: 0.1, life: 0.6, from: 7, to: 2, sprite: SPRITE.ring, color: 0xffffff, alpha: 0.8, glow: 0.6, flat: true, rise: 0.2 });
       }
     }
+  }
+
+  /** Зелёное пламя за машиной с нитро: у труб яркое, дальше тает. */
+  private flame(i: number, dt: number, { vx, vy }: CarPose, tail: number, at: (across: number, along: number) => { x: number; y: number }): void {
+    const { particles: p } = this;
+    let due = dt > 0 ? (this.burn[i] ?? 0) + NITRO.rate * dt : 0;
+    while (due >= 1) {
+      due -= 1;
+      const pipe = at(p.random() < 0.5 ? -NITRO.pipe : NITRO.pipe, tail - 0.2 - p.random() * 0.5);
+      p.spawn({ ...pipe, h: 0.55, vx: vx * 0.72, vy: vy * 0.72, life: 0.16 + p.random() * 0.14, from: 0.85, to: 0.25, sprite: SPRITE.dot, color: 0xd9ffb8, fade: 0x35d42a, alpha: 1, glow: 1, rise: 0 });
+      if (p.random() < 0.4) p.spawn({ ...pipe, h: 0.12, vx: vx * 0.3, vy: vy * 0.3, life: 0.4, from: 1.4, to: 2.6, sprite: SPRITE.dot, color: 0x46e03a, alpha: 0.32, glow: 1, flat: true, rise: 0 });
+    }
+    this.burn[i] = due;
   }
 
   /** Каждый кадр по нарисованным машинам. */
@@ -89,6 +106,8 @@ export class DriveEffects {
         else p.spawn({ ...at, h: 0.2, ...drift, vh: 0.4, life: 0.45 + p.random() * 0.25, from: 0.45, to: 1.4, sprite: SPRITE.smoke, color: 0xcfc4b4, alpha: 0.2, drag: 2, rise: 0.2 });
       }
       this.smoke[i] = due;
+
+      this.flame(i, fighter.nitro > 0 ? dt : 0, c, -def.length / 2, wheel);
 
       // Борт с той стороны, куда машина сдвинута от середины дороги.
       if (car.touchingWall && forward > 5 && p.random() < dt * 40) {
