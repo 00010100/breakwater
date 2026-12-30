@@ -1,9 +1,12 @@
+import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Driver } from "../src/game/ai/driver";
-import { SHERSHEN } from "../src/game/content/cars";
+import { CARS, SHERSHEN } from "../src/game/content/cars";
 import { type ItemId, ITEMS } from "../src/game/content/items";
 import { COMBAT, ROCKET, TRAPS } from "../src/game/content/weapons";
 import { launchAt } from "../src/game/meter";
+import { CAMERA_MODES, CameraRig } from "../src/game/render/camera";
+import { cameraSubject } from "../src/game/render/subject";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { MAIN } from "../src/game/sim/track";
 import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
@@ -123,6 +126,55 @@ describe("предметы на трассе", () => {
           expect(s.items.length).toBeGreaterThan(0);
         }
       }
+    }
+  });
+});
+
+describe("что лежит на ветках, видно заранее", () => {
+  /** Самая быстрая машина. */
+  const top = Math.max(...CARS.map((c) => c.maxSpeed));
+  /** За столько метров до острова ветку уже не сменить. */
+  const LATE = 15;
+
+  it.each(TRACK_KITS.map((k) => [k.name, k] as const))("%s: оба знака в кадре за 1,5 с до выбора в любом виде", (_, { track: t }) => {
+    const [branch] = t.branches;
+    const [fork] = t.pickups;
+    // Нос острова: край ветки отошёл от края главной дороги.
+    let nose = 0;
+    for (let s = 0; nose === 0; s += 0.5) {
+      const p = branch.path.offsetPoint(s, -branch.side * branch.path.at(s).halfWidth);
+      const on = t.main.project(p.x, p.y);
+      if (branch.side * on.offset - t.main.at(on.s).halfWidth >= 2.6) nose = on.s;
+    }
+    const signs = fork.spots.map((s) => t.main.offsetPoint(s.sign!.at, s.sign!.offset));
+    // Знак своей стороны: предмет ветки лежит там, куда она уходит.
+    for (const s of fork.spots) expect(Math.sign(s.sign!.offset)).toBe(s.path === MAIN ? -branch.side : branch.side);
+    for (const [w, h] of [[667, 375], [844, 390]]) {
+      const sim = new Simulation(t, [{ id: "a", def: SHERSHEN, grid: { at: -14, offset: 0 } }]);
+      const [racer] = sim.racers;
+      const driver = new Driver(t, SHERSHEN);
+      const cmd = createCommands();
+      const rigs = CAMERA_MODES.map((mode) => {
+        const rig = new CameraRig(mode);
+        rig.setAspect(w / h);
+        rig.snap(cameraSubject(t, racer));
+        return { mode, rig, from: Infinity };
+      });
+      const p = new THREE.Vector3();
+      while (rigs.some((r) => r.from === Infinity) && (racer.race.lap === 0 || racer.location.progress < nose)) {
+        driver.drive(racer.car, racer.location, cmd);
+        sim.step([cmd]);
+        for (const r of rigs) {
+          r.rig.update(cameraSubject(t, racer), SIM_DT);
+          const seen = signs.every((q) => {
+            p.set(q.x, 0, -q.y).project(r.rig.camera);
+            return Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95 && p.z < 1;
+          });
+          if (seen && racer.race.lap === 1) r.from = Math.min(r.from, racer.location.progress);
+        }
+      }
+      for (const { mode, from } of rigs) expect((nose - LATE - from) / top, `${mode}, ${w}×${h}, нос ${nose}, видно с ${from.toFixed(0)}`).toBeGreaterThan(1.5);
+      sim.dispose();
     }
   });
 });
