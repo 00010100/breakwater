@@ -286,6 +286,7 @@ export class RaceView {
     this.particles.update(frameSeconds);
     this.crates.update(sim, player, frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
+    this.world?.flicker(this.particles, player.car, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
     const lead = this.rig.clearSeconds;

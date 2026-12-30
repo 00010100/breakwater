@@ -405,7 +405,7 @@ export class GarageView {
     for (const x of [2.5, 7, 11.5, 16]) m.merge(kit.bollard(), at(x, 0, WALL_Z - 12, 0));
     m.box(40, 0.3, 0.4, YELLOW, [14, 0.12, WALL_Z - 12.7], 0.05);
     m.merge(kit.ship(96, 17, 0x27496b, 5), at(34, -1.8, WALL_Z - 58, -0.32));
-    m.merge(kit.quayCrane(15, 26), at(8, -0.6, WALL_Z - 38, -0.4));
+    m.merge(kit.quayCrane(26, 3, 15), at(8, -0.6, WALL_Z - 38, -0.4));
     m.merge(kit.lighthouse(), at(26, -1.8, WALL_Z - 112, 0));
     this.mesh(m, lit, false).receiveShadow = false;
 

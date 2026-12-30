@@ -6,10 +6,10 @@ import type { Path, Vec2 } from "../sim/spline";
 import type { Track } from "../sim/track";
 import { area, flat } from "./geometry";
 import type { PortMaterials } from "./materials";
-import { blocks, boulder, chevron, conveyor, crusher, dumper, excavator, heap, shrub, STONE, tyres } from "./quarryKit";
+import { blocks, boulder, conveyor, crusher, dumper, excavator, heap, shrub, STONE, tyres } from "./quarryKit";
 import { placed, type V3 } from "./shapes";
 import { dirtTile, fbm, noise, smoothstep } from "./textures";
-import { alongWall, CELL, everyMetres, PAINT, TILE, withWorldUv, World } from "./world";
+import { alongWall, CELL, everyMetres, PAINT, sharpTurns, TILE, withWorldUv, World } from "./world";
 
 /** Шаг сетки рельефа и сколько его видно за дорогой, метры. */
 const GRID = 2.5;
@@ -267,23 +267,13 @@ export class QuarryWorld extends World {
       }
     }
     // На внешней стороне крутых поворотов стрелки и шины.
-    const board = chevron(kit);
+    const board = kit.chevron();
     const stack = tyres(kit);
     const { main } = track;
-    let last = -99;
-    for (let s = 0; s < main.length; s += 1) {
-      const a = main.at(s);
-      const turn = Math.abs(main.at((s + 4) % main.length).curvature);
-      if (turn < 1 / 24 || track.branches.some((b) => s > b.from - 8 && s < b.to + 8)) continue;
-      const side = main.at((s + 4) % main.length).curvature > 0 ? -1 : 1;
-      if (s - last >= 8) {
-        last = s;
-        const p = main.offsetPoint(s, side * (a.halfWidth + 1.9));
-        // Лицом к дороге; стрелки показывают по ходу левого поворота.
-        const angle = Math.atan2(a.ty, a.tx) + (side > 0 ? Math.PI : 0);
-        this.add(side > 0 ? board : board.mirrored(), placed(p.x, p.y, angle));
-      } else if (s % 2 === 0) {
-        const p = main.offsetPoint(s, side * (a.halfWidth + 0.55));
+    for (const { s, side, board: here } of sharpTurns(track, 1 / 24, 8)) {
+      if (here) this.board(main, s, side, 1.9, board);
+      else if (s % 2 === 0) {
+        const p = main.offsetPoint(s, side * (main.at(s).halfWidth + 0.55));
         this.add(stack, placed(p.x, p.y));
       }
     }
@@ -337,8 +327,8 @@ export class QuarryWorld extends World {
         return this.add(kit.container(p.color, 0, 1), at);
       case "mast":
         return this.add(kit.mast(), at, true);
-      case "crates":
-        return this.add(kit.crates(p.seed), at);
+      case "stuff":
+        return this.add(kit.stuff(p.seed), at);
       case "truck":
         return this.add(kit.truck(p.cab, p.load), at, true);
       default:

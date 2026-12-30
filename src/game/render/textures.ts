@@ -138,7 +138,9 @@ const DIGIT_LINES: Record<string, readonly (readonly [number, number, number, nu
   "3": [[0, 2, 1, 2], [1, 2, 1, 0], [1, 0, 0, 0], [0.2, 1, 1, 1]],
   "4": [[0, 2, 0, 1], [0, 1, 1, 1], [1, 2, 1, 0]],
   "5": [[1, 2, 0, 2], [0, 2, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0]],
+  "6": [[1, 2, 0, 2], [0, 2, 0, 0], [0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1]],
   "7": [[0, 2, 1, 2], [1, 2, 0.4, 0]],
+  "8": [[0, 0, 1, 0], [1, 0, 1, 2], [1, 2, 0, 2], [0, 2, 0, 0], [0, 1, 1, 1]],
 };
 
 /** Насколько точка закрашена надписью, 0–1. Начало надписи в (0, 0), высота 2. */
@@ -181,6 +183,8 @@ export interface PortAtlas {
   crate: Region;
   concrete: Region;
   number: readonly Region[];
+  /** Жёлтые таблички с чёрной цифрой от 1 до 8: номера кранов и блоков. */
+  plate: readonly Region[];
 }
 
 /** Ржавчина и подтёки: 0 — чисто, 1 — ржавое пятно. */
@@ -280,6 +284,13 @@ export function buildPortAtlas(size = 1024): PortAtlas {
         const worn = smoothstep(0.35, 0.6, fbm(u * 8, v * 8, 4, 64, 51 + i));
         const base = corrugated(u, 8) * 0.9;
         return grey(mix(base, 1.5, s * mix(0.5, 1, worn)));
+      }),
+    ),
+    plate: [1, 2, 3, 4, 5, 6, 7, 8].map((n, i) =>
+      cell(392 + i * 78, 516, 66, 108, (u, v) => {
+        const edge = Math.min(u, 1 - u, (v * 108) / 66, ((1 - v) * 108) / 66);
+        const s = Math.max(stencil(`${n}`, u * 2 - 0.5, v * 3.27 - 0.64, 0.22, 0.05), 1 - smoothstep(0.05, 0.08, edge));
+        return mixRgb([0.98, 0.76, 0.14], [0.08, 0.08, 0.09], s);
       }),
     ),
   };

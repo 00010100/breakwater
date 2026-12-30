@@ -6,7 +6,7 @@ import { area, type RibbonPoint } from "./geometry";
 import type { PortMaterials } from "./materials";
 import { PORT_COLORS } from "./portKit";
 import { placed, type V3 } from "./shapes";
-import { alongWall, everyMetres, PAINT, TILE, withWorldUv, World } from "./world";
+import { alongWall, everyMetres, PAINT, sharpTurns, TILE, withWorldUv, World } from "./world";
 
 const WATER_LEVEL = -2.2;
 const CURB = { height: 0.72, width: 0.62 };
@@ -14,6 +14,8 @@ const CURB = { height: 0.72, width: 0.62 };
 /** Порт вокруг трассы: двор, вода, дорога, борта, разметка и постройки. */
 export class PortWorld extends World {
   private readonly shoreLine: Vec2[];
+  /** Сколько блоков корпуса уже стоит: это их номера. */
+  private blocks = 0;
 
   constructor(track: Track, routes: readonly Route[], materials: PortMaterials) {
     super(materials);
@@ -21,6 +23,9 @@ export class PortWorld extends World {
     this.buildRoad(track, routes);
     this.buildInnerCurbs(track);
     this.buildOuterBarriers(track);
+    // Щиты выше барьера: со стороны причала их видно раньше самого поворота.
+    const board = this.kit.chevron();
+    for (const t of sharpTurns(track, 1 / 34, 12)) if (t.board) this.board(track.main, t.s, t.side, 1.2, board, 0.45, 1.15);
     this.buildQuay();
     this.buildEdgeLines(track);
     this.buildMarkings(track);
@@ -200,19 +205,19 @@ export class PortWorld extends World {
         return this.add(kit.container(p.color, 0, 1), at);
       case "yard":
         this.bay(p.x, p.y, p.angle, p.cols * 12.7 + 1.6, p.rows * 2.79 + 1.6);
-        return this.add(kit.yard(p.cols, p.rows, p.levels, p.seed), at, p.levels > 1);
+        return this.add(kit.yard(p.cols, p.rows, p.levels, p.seed, p.hue), at, p.levels > 1);
       case "warehouse":
         return this.add(kit.warehouse(p.length, p.width, p.height, p.color, p.number), at, true);
       case "crane":
-        return this.add(kit.gantryCrane(p.span), at, true);
+        return this.add(kit.gantryCrane(p.span, p.number), at, true);
       case "quay-crane":
-        return this.add(kit.quayCrane(13, p.reach), placed(p.x, p.y, p.angle + Math.PI), true);
+        return this.add(kit.quayCrane(p.reach, p.number), placed(p.x, p.y, p.angle + Math.PI), true);
       case "ship":
         return this.add(kit.ship(p.length, p.beam, p.color, p.seed), placed(p.x, p.y, p.angle, WATER_LEVEL), true);
       case "mast":
         return this.add(kit.mast(), at, true);
-      case "crates":
-        return this.add(kit.crates(p.seed), at);
+      case "stuff":
+        return this.add(kit.stuff(p.seed), at);
       case "truck":
         return this.add(kit.truck(p.cab, p.load), at, true);
       case "forklift":
@@ -223,10 +228,27 @@ export class PortWorld extends World {
         return this.add(kit.basin(p.length, p.width, p.depth, p.ship), at);
       case "mole":
         return this.mole(p.x, p.y, p.angle, p.length);
+      case "lighthouse":
+        this.flashes.push({ kind: "lamp", x: p.x, y: p.y, h: 12 });
+        return this.add(kit.lighthouse(), placed(p.x, p.y, p.angle, -0.2), true);
+      case "hull": {
+        this.blocks += 1;
+        // Варят на палубе у обоих бортов и на торце.
+        const c = Math.cos(p.angle);
+        const s = Math.sin(p.angle);
+        for (const [u, v] of [[0.3, 0.46], [-0.34, -0.46], [0.5, -0.1]]) {
+          const [along, across] = [u * p.length, v * p.beam];
+          this.flashes.push({ kind: "weld", x: p.x + along * c - across * s, y: p.y + along * s + across * c, h: p.height + 1.4 });
+        }
+        return this.add(kit.hullBlock(p.length, p.beam, p.height, p.color, this.blocks), at, true);
+      }
+      case "weld":
+        this.flashes.push({ kind: "weld", x: p.x, y: p.y, h: p.h });
+        return;
     }
   }
 
-  /** Волнорез: насыпь из тетраподов, маяк на дальнем конце. */
+  /** Волнорез: насыпь из тетраподов. */
   private mole(x: number, y: number, angle: number, length: number): void {
     const { kit } = this;
     const { concrete } = PORT_COLORS;
@@ -245,8 +267,6 @@ export class PortWorld extends World {
         i++;
       }
     }
-    const end = at(length / 2 - 3, 0);
-    this.add(kit.lighthouse(), placed(end.x, end.y, 0, WATER_LEVEL + 2), true);
   }
 }
 

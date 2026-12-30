@@ -103,7 +103,7 @@ export const QUARRY: TrackDef = {
     { kind: "heap", x: -29, y: 45, angle: 0, radius: 5, color: 0xefe8d8 },
     { kind: "blocks", x: 2, y: 15.5, angle: 0.02, cols: 4, rows: 1, seed: 4 },
     { kind: "conveyor", x: 9, y: 78, angle: 2.4, length: 15 },
-    { kind: "crates", x: 13, y: 24, angle: 0.2, seed: 5 },
+    { kind: "stuff", x: 13, y: 24, angle: 0.2, seed: 5 },
     { kind: "mast", x: 13, y: 60, angle: 1.2 },
     // Снаружи у прямой: бытовки и техника.
     { kind: "container", x: 14, y: -17, angle: 0, color: 0xb8472c },
@@ -111,7 +111,7 @@ export const QUARRY: TrackDef = {
     { kind: "dumper", x: 52, y: -18.5, angle: 0.1, loaded: false },
     { kind: "mast", x: 40, y: -16, angle: 0 },
     { kind: "blocks", x: 76, y: -19, angle: 0.05, cols: 3, rows: 2, seed: 6 },
-    { kind: "crates", x: 3, y: -16, angle: 0.4, seed: 2 },
+    { kind: "stuff", x: 3, y: -16, angle: 0.4, seed: 2 },
     // Белая стена: распиленные блоки.
     { kind: "blocks", x: -72, y: 86, angle: 1.5, cols: 4, rows: 2, seed: 7 },
     { kind: "blocks", x: -66, y: 50, angle: 1.57, cols: 3, rows: 2, seed: 8 },

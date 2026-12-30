@@ -23,6 +23,10 @@ export const PORT_COLORS = {
 const DECK = 4.4;
 const CONTAINER = { length: 12.2, height: 2.6, width: 2.44 };
 
+/** Тот же цвет темнее: второй оттенок в ряду контейнеров и рёбра внутри корпуса. */
+const shaded = (hex: number): number =>
+  [16, 8, 0].reduce((sum, bit) => sum + (Math.round(((hex >> bit) & 255) * 0.78) << bit), 0);
+
 export class PortKit {
   readonly atlas: PortAtlas;
 
@@ -57,11 +61,12 @@ export class PortKit {
 
   /**
    * Площадка контейнеров: cols вдоль x, rows поперёк, до levels этажей.
-   * Один и тот же seed всегда даёт одну и ту же площадку.
+   * Один и тот же seed всегда даёт одну и ту же площадку. С hue почти все
+   * контейнеры этого цвета: по нему узнают участок трассы.
    */
-  yard(cols: number, rows: number, levels: number, seed: number): Model {
+  yard(cols: number, rows: number, levels: number, seed: number, hue?: number): Model {
     const random = seeded(seed);
-    const { containers: palette } = PORT_COLORS;
+    const palette = hue === undefined ? PORT_COLORS.containers : [hue, hue, hue, hue, hue, shaded(hue), shaded(hue), PORT_COLORS.containers[4]];
     const out = this.model();
     const stepX = CONTAINER.length + 0.5;
     const stepZ = CONTAINER.width + 0.35;
@@ -103,7 +108,7 @@ export class PortKit {
   }
 
   /** Козловой кран: стоит над рядами контейнеров. */
-  gantryCrane(span = 20, depth = 9, height = 10): Model {
+  gantryCrane(span = 20, number = 1, depth = 9, height = 10): Model {
     const { crane, craneDark, concrete } = PORT_COLORS;
     const out = this.model();
     for (const x of [-span / 2, span / 2]) {
@@ -130,11 +135,13 @@ export class PortKit {
     out.box(1.62, 0.6, 1.1, 0x23384a, [2.4, height - 0.55, 2.8]);
     for (const x of [-2.5, 2.5]) for (const z of [-0.7, 0.7]) out.beam([2 + x * 0.4, height + 1, z], [2 + x, 6.9, z], 0.07, 0.07, craneDark);
     out.box(6.2, 0.35, 2.4, crane, [2, 6.8, 0]);
+    for (const x of [-1, 1]) this.plate(out, number, [x * (span * 0.485 + 0.34), height * 0.46 + 2.2, 0], "x");
+    this.plate(out, number, [2, height + 2.34, 0], "y");
     return out;
   }
 
   /** Причальный кран: портал на причале, стрела уходит над водой к -z. */
-  quayCrane(height = 13, reach = 24): Model {
+  quayCrane(reach = 24, number = 1, height = 13): Model {
     const { crane, craneDark, concrete, white } = PORT_COLORS;
     const out = this.model();
     const w = 9;
@@ -168,6 +175,58 @@ export class PortKit {
     out.box(1.5, 1.6, 1.4, white, [1.9, height - 1, -reach * 0.5], 0.08);
     for (const x of [-1, 1]) out.beam([x, height, -reach * 0.5], [x * 2, 9.2, -reach * 0.5], 0.07, 0.07, craneDark);
     out.box(6.2, 0.3, 2.3, crane, [0, 9.1, -reach * 0.5]);
+    for (const x of [-1, 1]) this.plate(out, number, [x * (w * 0.465 + 0.36), height * 0.45 + 2.1, 0], "x");
+    this.plate(out, number, [0, height + 4.44, -d / 2 - 3.4], "y");
+    return out;
+  }
+
+  /** Табличка с номером 2 × 3,2 м. facing — вдоль какой оси смотрит: по x и z в обе стороны, по y вверх. */
+  private plate(out: Model, number: number, at: V3, facing: "x" | "y" | "z"): void {
+    const face = this.atlas.plate[(number - 1) % this.atlas.plate.length];
+    if (facing === "z") out.box(2, 3.2, 0.14, 0xffffff, at, 0, { front: face, back: face });
+    else if (facing === "x") out.box(0.14, 3.2, 2, 0xffffff, at, 0, { left: face, right: face });
+    else out.box(2, 0.1, 3.2, 0xffffff, at, 0, { top: face });
+  }
+
+  /** Блок корпуса на кильблоках: днище, скулы, борта, внутри шпангоуты, снаружи сварные швы. */
+  hullBlock(length: number, beam: number, height: number, tint: Tint, number: number): Model {
+    const { dark } = PORT_COLORS;
+    const out = this.model();
+    const X = length / 2;
+    const Z = beam / 2;
+    const keel = 1.1;
+    const top = keel + height;
+    const ribs = shaded(typeof tint === "number" ? tint : 0x9aa3a6);
+    // Сечение: от верха одного борта через днище к верху другого, [z, y].
+    const section = (thick: number): [number, number][] => {
+      const z = Z - thick;
+      const y = keel + thick;
+      return [[-z, top], [-z, y + 1.4], [1.4 - z, y], [z - 1.4, y], [z, y + 1.4], [z, top]];
+    };
+    const outer = section(0);
+    const inner = section(0.34);
+    for (let i = 0; i + 1 < outer.length; i++) {
+      const [a, b, c, d] = [outer[i], outer[i + 1], inner[i], inner[i + 1]];
+      out.quad([X, a[1], a[0]], [X, b[1], b[0]], [-X, b[1], b[0]], [-X, a[1], a[0]], tint);
+      out.quad([-X, c[1], c[0]], [-X, d[1], d[0]], [X, d[1], d[0]], [X, c[1], c[0]], ribs);
+      out.quad([X, a[1], a[0]], [X, c[1], c[0]], [X, d[1], d[0]], [X, b[1], b[0]], ribs);
+      out.quad([-X, b[1], b[0]], [-X, d[1], d[0]], [-X, c[1], c[0]], [-X, a[1], a[0]], ribs);
+    }
+    for (let x = -X + 1.4; x < X - 1; x += 2.3) {
+      out.box(0.14, 0.9, beam - 3.4, ribs, [x, keel + 0.75, 0]);
+      for (const s of [-1, 1]) out.box(0.14, height - 1.6, 0.7, ribs, [x, keel + 0.8 + height / 2, s * (Z - 0.66)]);
+    }
+    out.box(0.2, height - 0.9, beam - 1, tint, [X * 0.24, keel + 0.35 + height / 2, 0]);
+    for (const s of [-1, 1]) {
+      out.box(length, 0.16, 1.7, tint, [0, top - 0.05, s * (Z - 0.85)]);
+      // Швы между листами светлее краски.
+      for (let x = -X + length / 6; x < X - 1; x += length / 3) out.box(0.16, height - 1.6, 0.05, 0xd8cdbb, [x, keel + 0.8 + height / 2, s * (Z + 0.01)]);
+      out.box(length, 0.16, 0.05, 0xd8cdbb, [0, keel + height * 0.62, s * (Z + 0.01)]);
+      for (let x = -X + 2; x < X; x += 4.4) out.beam([x, 0, s * (Z + 1.5)], [x, keel + height * 0.5, s * (Z - 0.05)], 0.28, 0.28, 0x8a7350);
+    }
+    for (const s of [-1, 1]) this.plate(out, number, [s * X * 0.5, keel + height * 0.62, s * (Z + 0.04)], "z");
+    for (let x = -X + 1.6; x < X; x += 3.6) for (const z of [-0.45, 0.45]) out.box(1.3, keel, 1.8, 0x6b5a44, [x, keel / 2, z * beam], 0.06);
+    out.box(1.1, 0.9, 0.7, dark, [X * 0.7, 0.45, Z + 2.4], 0.08);
     return out;
   }
 
@@ -424,26 +483,39 @@ export class PortKit {
       .cylinder(0.36, 0.36, 0.06, 10, dark, [0, 0.42, 0]);
   }
 
-  /** Ящики и бочки кучкой. */
-  crates(seed: number): Model {
+  /** Барабаны с кабелем, мешки на поддоне и бочки. */
+  stuff(seed: number): Model {
     const random = seeded(seed);
     const out = this.model();
-    const { crate } = this.atlas;
-    const faces = { top: crate, front: crate, back: crate, left: crate, right: crate, bottom: null };
-    const m = new THREE.Matrix4();
-    const put = (size: number, x: number, y: number, z: number) => {
-      const box = this.model().box(size, size, size, 0xffffff, [0, size / 2, 0], 0, faces);
-      out.merge(box, m.makeRotationY(random() * 0.5 - 0.25).setPosition(x, y, z));
+    const wood = 0xa9845a;
+    const cable = [0x2b2f36, 0x3a6f94, 0xb8472c][Math.floor(random() * 3)];
+    const drum = (r: number, x: number, z: number) => {
+      out.cylinder(r * 0.72, r * 0.72, 0.9, 12, cable, [x, r, z], "z");
+      for (const s of [-1, 1]) out.cylinder(r, r, 0.12, 14, wood, [x, r, z + s * 0.5], "z").cylinder(0.2, 0.2, 0.06, 8, PORT_COLORS.dark, [x, r, z + s * 0.58], "z");
     };
-    put(1.5, -0.9, 0, 0);
-    put(1.3, 0.8, 0, 0.3);
-    put(1, 0.1, 0, -1.4);
-    if (random() < 0.7) put(1.1, -0.5, 1.5, 0.1);
+    drum(1.05, -1.2, 0.1);
+    if (random() < 0.7) drum(0.8, 0.8, 0.7);
+    out.box(1.7, 0.16, 1.3, wood, [0.4, 0.08, -1.4]);
+    for (let i = 0; i < 5; i++) out.box(0.78, 0.26, 0.56, 0xd9cdb4, [i % 2 ? 0.82 : -0.02, 0.29 + Math.floor(i / 2) * 0.24, -1.4 + (i % 3) * 0.12 - 0.1], 0.1);
     for (let i = 0; i < 3; i++) {
       const x = 2.3 + (i % 2) * 0.8;
       const z = -0.6 + i * 0.7;
       const tint = [0x3a6f94, 0xe9a917, 0xb8472c][Math.floor(random() * 3)];
       out.cylinder(0.36, 0.36, 1.05, 10, tint, [x, 0.53, z]).cylinder(0.38, 0.38, 0.07, 10, PORT_COLORS.dark, [x, 0.7, z]);
+    }
+    return out;
+  }
+
+  /** Щит со стрелками на внешней стороне поворота. Стрелки смотрят на −x. */
+  chevron(): Model {
+    const { steel } = PORT_COLORS;
+    const out = this.model();
+    for (const x of [-1.1, 1.1]) out.box(0.14, 1.5, 0.14, steel, [x, 0.75, -0.08]);
+    out.box(3, 1, 0.12, 0x2a2d31, [0, 1.15, 0], 0.02);
+    for (const x of [-1, 0, 1]) {
+      const z = 0.08;
+      out.quad([x + 0.02, 0.75, z], [x + 0.36, 0.75, z], [x + 0.02, 1.15, z], [x - 0.32, 1.15, z], 0xf0b21f);
+      out.quad([x - 0.32, 1.15, z], [x + 0.02, 1.15, z], [x + 0.36, 1.55, z], [x + 0.02, 1.55, z], 0xf0b21f);
     }
     return out;
   }

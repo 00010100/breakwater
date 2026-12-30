@@ -6,7 +6,8 @@ import { pathOf, type Track, type Wall } from "../sim/track";
 import { flat, ribbon, type RibbonPoint } from "./geometry";
 import type { PortMaterials } from "./materials";
 import { PortKit } from "./portKit";
-import type { Model } from "./shapes";
+import { type Particles, SPRITE } from "./particles";
+import { type Model, placed } from "./shapes";
 
 // Общее для окружения всех трасс: клетки карты, разметка, следы шин, полосы.
 
@@ -16,6 +17,24 @@ export const CELL = 56;
 export const TILE = { ground: 12, road: 10 };
 
 const STRIP = { ready: 0x27d3f5, used: 0x2f6f7c };
+
+/** Батарейка на полосе заряда: длина по ходу, ширина и толщина рамки, метры. */
+const BATTERY = { length: 4.2, width: 2.3, frame: 0.26 };
+
+/** Рамка, носик и три деления: от и до по ходу, левый и правый край. */
+function batteryParts(): [number, number, number, number][] {
+  const { length, width, frame: f } = BATTERY;
+  const w = width / 2;
+  const bar = (length - f * 5) / 3;
+  return [
+    [0, f, -w, w],
+    [length - f, length, -w, w],
+    [f, length - f, -w, f - w],
+    [f, length - f, w - f, w],
+    [length, length + 0.45, -w * 0.4, w * 0.4],
+    ...[0, 1, 2].map((i): [number, number, number, number] => [f * 2 + i * (bar + f), f * 2 + i * (bar + f) + bar - f * 0.5, f * 2 - w, w - f * 2]),
+  ];
+}
 
 export const PAINT = { white: 0xe9e6df, yellow: 0xf0b21f, dark: 0x24262a };
 
@@ -114,6 +133,32 @@ export function* everyMetres(points: readonly RibbonPoint[], step: number, close
   }
 }
 
+/**
+ * Метры крутых поворотов главного пути и внешняя сторона каждого. board — здесь
+ * место щиту, они идут через every метров. У развилок щитов нет: там край одной
+ * дороги лежит посреди другой.
+ */
+export function* sharpTurns({ main, branches }: Track, curvature: number, every: number): Generator<{ s: number; side: 1 | -1; board: boolean }> {
+  let last = -99;
+  for (let s = 0; s < main.length; s += 1) {
+    const bend = main.at((s + 4) % main.length).curvature;
+    if (Math.abs(bend) < curvature || branches.some((b) => s > b.from - 8 && s < b.to + 8)) continue;
+    const board = s - last >= every;
+    if (board) last = s;
+    yield { s, side: bend > 0 ? -1 : 1, board };
+  }
+}
+
+/** Место, где что-то вспыхивает: сварка или лампа маяка. h — высота. */
+interface Flash extends Vec2 {
+  kind: "weld" | "lamp";
+  h: number;
+}
+/** Дальше этого от игрока вспышек не видно, метры. */
+const FLASH_REACH = { weld: 70, lamp: 130 };
+/** Как часто дуга меняет яркость, секунды. */
+const FLICKER = 0.05;
+
 /** Окружение одной трассы. Собирается один раз, при смене трассы освобождается целиком. */
 export abstract class World {
   readonly group = new THREE.Group();
@@ -122,6 +167,8 @@ export abstract class World {
   protected readonly paint = new Paint();
   private readonly cells = new Map<string, Cell>();
   private readonly strips = new Map<string, { material: THREE.MeshBasicMaterial; phase: number }>();
+  protected readonly flashes: Flash[] = [];
+  private sinceFlicker = 0;
   /** Материалы только этой трассы: общие живут дальше. */
   protected readonly own: THREE.Material[] = [];
 
@@ -148,6 +195,36 @@ export abstract class World {
       const beat = used.includes(id) ? 0 : 0.5 + 0.5 * Math.sin(time.value * 5 + strip.phase);
       strip.material.opacity = 0.8 + 0.2 * beat;
     }
+  }
+
+  /** Сварка вспыхивает сериями, маяк мигает раз в три секунды. eye — где игрок. */
+  flicker(particles: Particles, eye: Vec2, frameSeconds: number): void {
+    this.sinceFlicker += frameSeconds;
+    if (this.sinceFlicker < FLICKER) return;
+    this.sinceFlicker %= FLICKER;
+    const time = this.materials.uniforms.time.value;
+    this.flashes.forEach(({ kind, x, y, h }, i) => {
+      if (Math.hypot(x - eye.x, y - eye.y) > FLASH_REACH[kind]) return;
+      const light = { x, y, h, sprite: SPRITE.flash, glow: 1, extra: true, rise: 0.01 };
+      if (kind === "lamp") {
+        const beat = Math.sin((time * Math.PI * 2) / 3);
+        if (beat > 0.55) particles.spawn({ ...light, life: 0.2, from: 5, to: 5, color: 0xffe2a0, alpha: 0.5 * beat });
+        return;
+      }
+      if (Math.sin(time * 1.3 + i * 2.4) + 0.5 * Math.sin(time * 3.1 + i) < 0.25) return;
+      const size = 1.4 + particles.random() * 1.8;
+      particles.spawn({ ...light, life: 0.09, from: size, to: size * 0.7, color: 0xcfe8ff, fade: 0x6fb4ff, alpha: 0.95 });
+      if (particles.random() > 0.5) return;
+      const spark = () => (particles.random() - 0.5) * 5;
+      particles.spawn({ ...light, sprite: SPRITE.dot, vx: spark(), vy: spark(), vh: 1.5 + particles.random() * 2, fall: 9, drag: 0.6, life: 0.5, from: 0.16, to: 0.05, color: 0xffd890, fade: 0xff7a1e, alpha: 1 });
+    });
+  }
+
+  /** Щит со стрелками у внешнего края поворота, лицом к дороге. */
+  protected board(path: Path, s: number, side: 1 | -1, beyond: number, board: Model, h = 0, scale = 1): void {
+    const { tx, ty, halfWidth } = path.at(s);
+    const p = path.offsetPoint(s, side * (halfWidth + beyond));
+    this.add(side > 0 ? board : board.mirrored(), placed(p.x, p.y, Math.atan2(ty, tx) + (side > 0 ? Math.PI : 0), h, scale));
   }
 
   protected mesh(geometry: THREE.BufferGeometry, material: THREE.Material, casts = false): THREE.Mesh {
@@ -270,12 +347,22 @@ export abstract class World {
     const half = strip.width / 2;
     const depth = 1.5;
     const thick = 1.3;
-    for (let s = strip.from; s + depth + thick <= strip.to; s += 3.2) {
-      const i = pos.length / 3;
+    for (let s = strip.from, n = 0; s + depth + thick <= strip.to; s += 3.2, n++) {
       const add = (ds: number, off: number) => {
         const p = path.offsetPoint(s + ds, strip.offset + off);
         pos.push(p.x, 0.055, -p.y);
       };
+      // Каждый пятый знак — батарейка: полоса даёт заряд, а не скорость.
+      if (n % 5 === 2 && s + BATTERY.length + 1 <= strip.to) {
+        for (const [from, to, left, right] of batteryParts()) {
+          const i = pos.length / 3;
+          for (const [ds, off] of [[from, left], [to, left], [to, right], [from, right]]) add(ds, off);
+          index.push(i, i + 1, i + 2, i, i + 2, i + 3);
+        }
+        s += 3.2;
+        continue;
+      }
+      const i = pos.length / 3;
       add(0, -half);
       add(depth, 0);
       add(0, half);

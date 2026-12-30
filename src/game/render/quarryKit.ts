@@ -208,20 +208,6 @@ export function crusher(kit: PortKit): Model {
   return out.merge(belt, new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(-0.5, 0, 9.4));
 }
 
-/** Щит со стрелками на внешней стороне поворота. Лицом в +z. */
-export function chevron(kit: PortKit): Model {
-  const out = kit.model();
-  for (const x of [-1.1, 1.1]) out.box(0.14, 1.5, 0.14, STEEL, [x, 0.75, -0.08]);
-  out.box(3, 1, 0.12, DARK, [0, 1.15, 0], 0.02);
-  for (const x of [-1, 0, 1]) {
-    // Стрелка указывает на −x: дорога идёт против часовой стрелки.
-    const z = 0.08;
-    out.quad([x + 0.02, 0.75, z], [x + 0.36, 0.75, z], [x + 0.02, 1.15, z], [x - 0.32, 1.15, z], YELLOW);
-    out.quad([x - 0.32, 1.15, z], [x + 0.02, 1.15, z], [x + 0.36, 1.55, z], [x + 0.02, 1.55, z], YELLOW);
-  }
-  return out;
-}
-
 /** Сухой куст. */
 export function shrub(kit: PortKit, seed: number): Model {
   const random = seeded(seed);

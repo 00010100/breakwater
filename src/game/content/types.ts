@@ -55,20 +55,25 @@ interface Placed {
 export type PropDef = Placed &
   (
     | { kind: "container"; color: number }
-    /** Площадка контейнеров: сколько вдоль, поперёк и до скольких этажей. */
-    | { kind: "yard"; cols: number; rows: number; levels: number; seed: number }
+    /** Площадка контейнеров: сколько вдоль, поперёк и до скольких этажей. hue — цвет участка порта. */
+    | { kind: "yard"; cols: number; rows: number; levels: number; seed: number; hue?: number }
     | { kind: "warehouse"; length: number; width: number; height: number; color: number; number: number }
-    /** Козловой кран над площадкой. */
-    | { kind: "crane"; span: number }
+    /** Козловой кран над площадкой. Номера кранов идут по ходу гонки. */
+    | { kind: "crane"; span: number; number: number }
     /** Причальный кран: стрела смотрит вправо от angle, то есть к воде. */
-    | { kind: "quay-crane"; reach: number }
+    | { kind: "quay-crane"; reach: number; number: number }
     | { kind: "ship"; length: number; beam: number; color: number; seed: number }
     | { kind: "mast" }
-    | { kind: "crates"; seed: number }
+    /** Бочки, барабаны с кабелем и мешки. Кубов здесь нет: куб на трассе — это бонус. */
+    | { kind: "stuff"; seed: number }
     | { kind: "truck"; cab: number; load: number }
     | { kind: "forklift" }
-    /** Волнорез с маяком на дальнем конце. */
     | { kind: "mole"; length: number }
+    | { kind: "lighthouse" }
+    /** Блок корпуса судна на кильблоках, на нём идёт сварка. */
+    | { kind: "hull"; length: number; beam: number; height: number; color: number }
+    /** Одна сварка без блока: на лесах у судна. h — высота над двором. */
+    | { kind: "weld"; h: number }
     /** Сухой док: котлован с уступами, внутри судно на кильблоках. */
     | { kind: "basin"; length: number; width: number; depth: number; ship: { length: number; beam: number; color: number; seed: number } | null }
     /** Жёлтая разметка на бетоне: рамка со штриховкой. */
