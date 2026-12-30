@@ -16,8 +16,8 @@ const HUE = { quay: RED, hairpin: SAND, bends: BLUE, fork: TEAL, water: 0xd6d3ca
 export const TERMINAL_07_PORT: readonly PropDef[] = [
   // Причал у старта: контейнеровоз, причальные краны и свет.
   { kind: "ship", x: 48, y: -29, angle: 0, length: 104, beam: 19, color: NAVY, seed: 5 },
-  { kind: "quay-crane", x: 34, y: -13.4, angle: 0, reach: 24, number: 1 },
-  { kind: "quay-crane", x: 82, y: -13.4, angle: 0, reach: 24, number: 2 },
+  { kind: "quay-crane", x: 28, y: -13.4, angle: 0, reach: 24, number: 1 },
+  { kind: "quay-crane", x: 66, y: -13.4, angle: 0, reach: 24, number: 2 },
 
   // Внутри круга у старта: склад 03, стоянка и площадки.
   { kind: "warehouse", x: 22, y: 29, angle: 0, length: 40, width: 16, height: 7, color: 0x8b8378, number: 0 },

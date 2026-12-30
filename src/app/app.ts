@@ -881,8 +881,8 @@ export function startApp(root: HTMLElement): void {
     if (typing(e) || chord(e) || loading) return;
     const { place } = session;
     // На кнопке меню Enter уже нажимает саму кнопку: второе действие поверх неё не нужно.
-    const focused = document.activeElement;
-    const enter = e.code === "Enter" && !(focused instanceof HTMLButtonElement && !focused.closest(".race-hud"));
+    const focused = document.activeElement?.closest("button, summary");
+    const enter = e.code === "Enter" && (!focused || focused.closest(".race-hud") !== null);
     const drives = place === "race" && input.active;
     const pressed = drives ? actionOf(mapOf(settings.keys), e.code) : null;
     // Дистанцию меняют и удерживая клавишу.

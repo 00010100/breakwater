@@ -2467,6 +2467,13 @@ kbd {
 }
 
 /* Низкий экран: телефон боком. */
+/* Рядом с панелью гаража узко: на ярлыке машины остаётся всё, слово «Гараж» уходит. */
+@media (max-width: 760px) {
+  .garage .tag:not(.name) {
+    display: none;
+  }
+}
+
 @media (max-height: 480px) and (orientation: landscape) {
   .deck {
     gap: 7px;
@@ -2752,6 +2759,15 @@ kbd {
 
   .results .shots {
     font-size: 13px;
+  }
+
+  .more {
+    font-size: 13px;
+  }
+
+  /* Раскрытые подробности на низком экране встают на место награды. */
+  .more[open] ~ .prize {
+    display: none;
   }
 }
 

@@ -1,13 +1,17 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FrameWatch } from "../src/app/quality";
 import { RESUME_SECONDS, Session } from "../src/app/session";
-import { loadSettings, saveSettings } from "../src/app/settings";
+import { loadSettings, saveSettings, TEACH_RACES } from "../src/app/settings";
 import { pathData } from "../src/app/ui/minimap";
+import { armourText, featsText } from "../src/app/ui/words";
 import { SHERSHEN } from "../src/game/content/cars";
 import { assignPaints, PAINTS } from "../src/game/content/paints";
 import { PLAYER, RIVALS } from "../src/game/content/rivals";
+import { loadoutOf, STOCK, tuneCar } from "../src/game/content/upgrades";
+import { Match } from "../src/game/match";
+import { countFeats, noFeats } from "../src/game/shots";
 import { loadPhysics } from "../src/game/sim/sim";
-import { createCommands } from "../src/game/sim/types";
+import { createCommands, type SimEvent } from "../src/game/sim/types";
 import { newSim, track } from "./helpers";
 
 describe("что на экране", () => {
@@ -128,6 +132,33 @@ describe("настройки", () => {
     }
   });
 
+  it("новый профиль начинает с дистанции 1,15×, у остальных она прежняя", () => {
+    store(null);
+    expect(loadSettings().distance).toBe(1.15);
+    // До версии 0.3 эта запись значила обычную дистанцию.
+    store('{"camera":"chase","races":4}');
+    expect(loadSettings().distance).toBe(1);
+    store('{"camera":"chase","distance":0.85,"races":4}');
+    expect(loadSettings().distance).toBe(0.85);
+  });
+
+  it("подсказки: новичку два заезда, после обновления правил ещё один", () => {
+    const left = () => TEACH_RACES - loadSettings().taught;
+    store(null);
+    expect(left()).toBe(2);
+    store('{"races":7}');
+    expect(left()).toBe(1);
+    saveSettings({ ...loadSettings(), taught: TEACH_RACES });
+    expect(left()).toBe(0);
+  });
+
+  it("кнопка выброса на телефоне включается по желанию", () => {
+    store('{"races":7}');
+    expect(loadSettings().dumpButton).toBe(false);
+    saveSettings({ ...loadSettings(), dumpButton: true });
+    expect(loadSettings().dumpButton).toBe(true);
+  });
+
   it("настройки переживают перезагрузку", () => {
     store(null);
     saveSettings({ ...loadSettings(), quality: "simple", free: true, races: 3, camera: "slow" });
@@ -161,6 +192,27 @@ describe("мини-карта и гараж", () => {
     });
     expect(length / track.main.length).toBeGreaterThan(0.98);
     expect(length / track.main.length).toBeLessThan(1.02);
+  });
+
+  it("броня в шапке гаража та же, что получит машина в заезде: 116 = 100 + 16", () => {
+    const levels = { ...STOCK, hull: 3 as const };
+    expect(armourText(SHERSHEN, levels)).toEqual({ total: "116", parts: "100 + 16" });
+    expect(armourText(SHERSHEN, STOCK)).toEqual({ total: "100", parts: "" });
+    const match = new Match(track, 1, { car: tuneCar(SHERSHEN, levels), loadout: loadoutOf("rocket", "oil") });
+    expect(String(match.player.fighter.armour)).toBe(armourText(SHERSHEN, levels).total);
+  });
+
+  it("подробности итогов: перехваты, ловушки, ящики", () => {
+    const feats = noFeats();
+    const mine = { type: "scored", target: "car1", damage: 40, result: "hit" };
+    countFeats(feats, "player", [{ type: "intercept" }, { type: "pickup", item: "emp", row: "quay", place: 4 }, { ...mine, cause: "mine" }, { ...mine, cause: "rocket" }] as SimEvent[], []);
+    countFeats(feats, "player", [{ type: "pickup", item: "nitro", row: "fork", place: 3 }, { type: "pickup", item: "nitro", row: "water", place: 3 }, { type: "dumped" }, { ...mine, cause: "oil" }, { ...mine, cause: "mine", result: "blocked" }] as SimEvent[], []);
+    expect(feats).toMatchObject({ intercepts: 1, mines: 1, oils: 1, items: 0, picked: ["emp", "nitro", "nitro"], dumped: 1 });
+    expect(featsText(feats)).toEqual([
+      "Пастки: на твоїх мінах 1 · на мастилі 1 · ракет збито міною 1",
+      "Ящики: підібрано 3 · застосовано 0 · викинуто 1",
+      "Дісталося: ЕМІ, нітро ×2",
+    ]);
   });
 
   it("разгон 0–80 в гараже совпадает с физикой: 3,2 с", () => {

@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CARS } from "../src/game/content/cars";
+import { CARS, SHERSHEN } from "../src/game/content/cars";
 import { buildCar } from "../src/game/render/carModel";
 import { buildLivery } from "../src/game/render/livery";
 import { PortMaterials } from "../src/game/render/materials";
+import { CameraRig } from "../src/game/render/camera";
+import { cameraSubject } from "../src/game/render/subject";
 import type { World } from "../src/game/render/world";
 import { buildWorld } from "../src/game/render/worlds";
 import type { Path } from "../src/game/sim/spline";
@@ -89,6 +91,30 @@ describe.each(kits)("окружение: %s", (_, { track, routes }) => {
       }
     }
     expect([...found]).toEqual([]);
+  });
+
+  it("в видах сверху ящики ничем не закрыты", () => {
+    const blocks = solid();
+    for (const m of blocks) m.geometry.computeBoundingSphere();
+    const ray = new THREE.Raycaster();
+    const { x, y } = track.main.at(0);
+    const parked = {
+      car: { x, y, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 0, touchingWall: false, scrape: 0 },
+      location: { path: "main", s: 0, offset: 0, progress: 0 },
+      def: SHERSHEN,
+    };
+    for (const mode of ["iso", "calm", "far", "top"] as const) {
+      const rig = new CameraRig(mode);
+      rig.setAspect(16 / 9);
+      rig.snap(cameraSubject(track, parked));
+      const back = rig.camera.getWorldDirection(new THREE.Vector3()).negate();
+      for (const row of track.rows) {
+        for (const spot of row.spots) {
+          ray.set(new THREE.Vector3(spot.x, 1, -spot.y), back);
+          expect(ray.intersectObjects(blocks, false), `${mode}, ряд ${row.id}`).toEqual([]);
+        }
+      }
+    }
   });
 
   it("всё укладывается в бюджет треугольников и отрисовок", () => {

@@ -29,7 +29,9 @@ export function shotsText(front: ModuleId, { fired, hit, blocked, caught, breach
 export function featsText({ intercepts, mines, oils, items, picked, used, dumped }: Feats): string[] {
   const count = new Map<ItemId, number>();
   for (const id of picked) count.set(id, (count.get(id) ?? 0) + 1);
-  const list = [...count].map(([id, n]) => (n > 1 ? `${ITEM_NAME[id].toLowerCase()} ×${n}` : ITEM_NAME[id].toLowerCase())).join(", ");
+  // «ЕМІ» — сокращение, остальное в середине строки пишется с маленькой буквы.
+  const word = (name: string) => (name === name.toUpperCase() ? name : name.toLowerCase());
+  const list = [...count].map(([id, n]) => word(ITEM_NAME[id]) + (n > 1 ? ` ×${n}` : "")).join(", ");
   return [
     `Пастки: на твоїх мінах ${mines} · на мастилі ${oils} · ракет збито міною ${intercepts}`,
     `Ящики: підібрано ${picked.length} · застосовано ${used} · викинуто ${dumped}${items > 0 ? ` · влучань предметами ${items}` : ""}`,

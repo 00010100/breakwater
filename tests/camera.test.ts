@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CAMERA_MODES, type CameraMode, CameraRig, DISTANCES, freeDistance, nextCamera, snapDistance } from "../src/game/render/camera";
+import { CAMERA_MODES, type CameraMode, CameraRig, DISTANCES, freeDistance, type Guard, nextCamera, snapDistance } from "../src/game/render/camera";
 import { cameraSubject } from "../src/game/render/subject";
 import { CARS } from "../src/game/content/cars";
 import { loadoutOf } from "../src/game/content/upgrades";
@@ -278,5 +278,77 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
     // Горизонт не качается.
     expect(tilt.size).toBe(1);
     sim.dispose();
+  });
+});
+
+describe("машина и кнопки на экране", () => {
+  // Блоки кнопок из вёрстки, доли экрана: руль слева, оружие и тормоз справа.
+  const phone = (w: number, h: number): Guard => ({ left: { edge: 210 / w, top: 1 - 118 / h }, right: { edge: 1 - 166 / w, top: 1 - 226 / h } });
+  const desktop = (w: number, h: number): Guard => ({ left: { edge: 0, top: 2 }, right: { edge: 1 - 298 / w, top: 1 - 114 / h } });
+
+  /** Доля кадров круга, где больше двух процентов кузова под кнопками. */
+  const under = (mode: CameraMode, w: number, h: number, guard: Guard, reach = 1.15, guarded = true) => {
+    const rig = new CameraRig(mode);
+    rig.setAspect(w / h);
+    rig.reach = reach;
+    if (guarded) rig.guard = guard;
+    const p = new THREE.Vector3();
+    let [frames, bad, started] = [0, 0, false];
+    driveLaps(1, {}, undefined, (solo) => {
+      const subject = cameraSubject(track, solo);
+      if (!started) rig.snap(subject);
+      started = true;
+      rig.update(subject, 1 / 60);
+      const [s, c] = [Math.sin(solo.car.heading), Math.cos(solo.car.heading)];
+      const [xs, ys]: [number[], number[]] = [[], []];
+      for (const across of [-1, 1]) {
+        for (const along of [-1, 1]) {
+          for (const y of [0, 1.5]) {
+            const [a, l] = [(across * solo.def.width) / 2, (along * solo.def.length) / 2];
+            p.set(solo.car.x + c * a + s * l, y, s * a - solo.car.y - c * l).project(rig.camera);
+            xs.push((p.x + 1) / 2);
+            ys.push((1 - p.y) / 2);
+          }
+        }
+      }
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const low = (top: number) => Math.max(0, y1 - Math.max(y0, top));
+      const lost = Math.max(0, x1 - guard.right.edge) * low(guard.right.top) + Math.max(0, guard.left.edge - x0) * low(guard.left.top);
+      frames += 1;
+      if (lost / ((x1 - x0) * (y1 - y0)) > 0.02) bad += 1;
+    });
+    return bad / frames;
+  };
+
+  it.each([
+    [667, 375, phone],
+    [844, 390, phone],
+    [1280, 720, desktop],
+  ] as const)("%i×%i: кузов из-под кнопок выходит", (w, h, pads) => {
+    const guard = pads(w, h);
+    for (const mode of ["iso", "chase"] as const) expect(under(mode, w, h, guard), mode).toBeLessThan(0.03);
+  });
+
+  it("без сдвига на маленьком телефоне машина пряталась под кнопки", () => {
+    expect(under("iso", 667, 375, phone(667, 375), 1.15, false)).toBeGreaterThan(0.1);
+  });
+
+  it("сдвиг кадра не растягивает картинку: метр вбок и метр вверх остаются равны", () => {
+    const solo = driveLaps(1);
+    const size = (covered: number) => {
+      const rig = new CameraRig("chase");
+      rig.setAspect(2);
+      rig.covered = covered;
+      rig.snap(cameraSubject(track, solo));
+      // Две точки поперёк взгляда и две по высоте, на одном расстоянии.
+      const e = rig.camera.matrixWorld.elements;
+      const at = new THREE.Vector3(solo.car.x, 1, -solo.car.y);
+      const right = new THREE.Vector3(e[0], e[1], e[2]);
+      const up = new THREE.Vector3(e[4], e[5], e[6]);
+      const span = (d: THREE.Vector3) => at.clone().add(d).project(rig.camera).sub(at.clone().sub(d).project(rig.camera));
+      return (span(right).x * 2) / span(up).y;
+    };
+    expect(size(0)).toBeCloseTo(1, 1);
+    expect(size(0.4)).toBeCloseTo(size(0), 2);
   });
 });

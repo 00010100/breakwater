@@ -13,13 +13,18 @@ import { Fighter } from "../src/game/sim/fighter";
 import { Simulation } from "../src/game/sim/sim";
 import { layTrap } from "../src/game/sim/traps";
 import { createCommands, landed } from "../src/game/sim/types";
-import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
+import { type Kit, KITS as ALL_KITS, median, num, referenceLap, soloLaps, table } from "./bench";
 import { afterStop, countItems, PILOT, PILOT_FIGHT, season } from "./journal";
 import { speedway } from "./speedway";
 import { steer } from "./steering";
 
 // Замеры боевой гонки: npm run measure -- раздел раздел
-// Без разделов считает всё подряд, это пара минут.
+// Без разделов считает всё подряд, это несколько минут. Ящики и ошибка игрока
+// долгие: их можно считать по одной трассе, npm run measure -- crates quarry
+
+const args = process.argv.slice(2);
+const chosen = ALL_KITS.filter((kit) => args.includes(kit.id));
+const KITS = chosen.length > 0 ? chosen : ALL_KITS;
 
 /** Заезды без ввода: 20 стартов с разных мест решётки на каждом уровне. */
 function still(): void {
@@ -425,5 +430,5 @@ function wins(): void {
 }
 
 const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, rockets, crates, mistake, wins };
-const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
+const asked = args.filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

@@ -77,8 +77,8 @@ export const DRY_DOCK_PORT: readonly PropDef[] = [
 
   // Море: суда на рейде и у стенки, волнорез с маяком.
   { kind: "ship", x: 92, y: -34, angle: 0, length: 100, beam: 18, color: 0x27496b, seed: 5 },
-  { kind: "quay-crane", x: 60, y: -14.6, angle: 0, reach: 22, number: 1 },
-  { kind: "quay-crane", x: 116, y: -14.6, angle: 0, reach: 22, number: 2 },
+  { kind: "quay-crane", x: 48, y: -14.6, angle: 0, reach: 22, number: 1 },
+  { kind: "quay-crane", x: 94, y: -14.6, angle: 0, reach: 22, number: 2 },
   { kind: "ship", x: -104, y: 78, angle: 1.5708, length: 78, beam: 15, color: 0x2d5f63, seed: 14 },
   { kind: "mole", x: -62, y: -20, angle: 3.6, length: 38 },
   { kind: "lighthouse", x: -76.3, y: -27, angle: 0 },
