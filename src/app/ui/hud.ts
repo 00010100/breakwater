@@ -183,7 +183,10 @@ export class Hud {
 
   onEvents(events: readonly SimEvent[]): void {
     for (const e of events) {
-      if (e.type === "lap") this.say(`Коло ${formatTime(e.record.time)}`, 2.5);
+      if (e.type === "lap") {
+        const patch = events.find((q) => q.type === "patched");
+        this.say(`Коло ${formatTime(e.record.time)}${patch ? ` · броня +${patch.armour}` : ""}`, 2.5);
+      }
       if (e.type === "strip") this.say("+ заряд", NOTE_SECONDS, "charge");
       if (e.type === "return") this.say("Повернули на трасу");
       if (e.type === "denied") {

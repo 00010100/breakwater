@@ -323,24 +323,76 @@ describe("броня", () => {
     expect(range.speed(0) / before).toBeCloseTo(COMBAT.hit.speed, 2);
   });
 
-  it("линия круга возвращает 30, но не больше полной", () => {
-    const range = new Range([{ at: -14 }], false);
-    const [racer] = range.cars;
+  /** Машина едет круги автопилотом. until — остановиться, когда выполнится условие. */
+  const lapping = (laps?: number) => {
+    const sim = new Simulation(track, [{ id: "car0", def: SHERSHEN, grid: { at: -14, offset: 0 } }], { laps });
+    const [racer] = sim.racers;
     const driver = new Driver(track, SHERSHEN);
     const cmd = createCommands();
-    const lap = () => {
+    const ride = (until: () => boolean) => {
       do {
         driver.drive(racer.car, racer.location, cmd);
-        range.step(cmd);
-      } while (!racer.events.some((e) => e.type === "lap"));
+        sim.step([cmd]);
+      } while (!until() && sim.time < 240);
+      return racer.events;
     };
+    const lap = () => ride(() => racer.events.some((e) => e.type === "lap"));
+    /** Доехать до места за seconds секунд до линии: на прямой перед ней 31 м/с. */
+    const before = (seconds: number) => ride(() => racer.location.progress > track.main.length - seconds * 30 && racer.location.progress < track.main.length - 5);
+    return { sim, racer, lap, before };
+  };
+
+  it("линия круга возвращает 20, но не больше полной", () => {
+    const { racer, lap } = lapping();
     lap();
     racer.takeHit(50);
-    expect(racer.fighter.armour).toBe(50);
+    expect(lap()).toContainEqual({ type: "patched", armour: 20 });
+    expect(racer.fighter.armour).toBe(70);
+    lap();
+    expect(lap()).toContainEqual({ type: "patched", armour: 10 });
+    expect(racer.fighter.armour).toBe(100);
+    expect(lap().some((e) => e.type === "patched")).toBe(false);
+  });
+
+  it("урон в последние 5 секунд ремонт отменяет, и он не копится", () => {
+    const { racer, lap, before } = lapping();
+    lap();
+    before(2.5);
+    racer.takeHit(40);
+    expect(lap().some((e) => e.type === "patched")).toBe(false);
+    expect(racer.fighter.armour).toBe(60);
+    // Следующая линия возвращает свои 20, а не 40 за два круга.
     lap();
     expect(racer.fighter.armour).toBe(80);
+  });
+
+  it("две ракеты с перерывом 2,5 с пробивают 100 брони, даже если между ними линия", () => {
+    const { sim, racer, lap, before } = lapping();
     lap();
-    expect(racer.fighter.armour).toBe(100);
+    before(1.2);
+    expect(racer.takeHit(ROCKET.damage)).toBe("hit");
+    const shot = sim.time;
+    lap();
+    expect(sim.time - shot).toBeLessThan(ROCKET.cooldown);
+    while (sim.time - shot < ROCKET.cooldown) sim.step([gas]);
+    expect(racer.takeHit(ROCKET.damage)).toBe("breach");
+  });
+
+  it("финиш последнего круга не лечит", () => {
+    const { racer, lap } = lapping(2);
+    lap();
+    racer.takeHit(50);
+    const events = lap();
+    expect(events.some((e) => e.type === "finish")).toBe(true);
+    expect(racer.fighter.armour).toBe(50);
+  });
+
+  it("вне линии броня сама не растёт", () => {
+    const range = new Range([{ at: 10 }]);
+    const [racer] = range.cars;
+    racer.takeHit(30);
+    range.run(30, () => hold);
+    expect(racer.fighter.armour).toBe(70);
   });
 
   it("сколько бы ни стреляли, машина остаётся на ходу и слушается руля", () => {

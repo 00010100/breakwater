@@ -25,7 +25,8 @@ export class Fighter {
   private grip = 1;
   private pull = 1;
   private topSpeed = Infinity;
-  private sinceSlowed = Infinity;
+  /** Сколько секунд назад машина получила урон. */
+  private sinceHurt = Infinity;
   private oilBlock = 0;
 
   constructor(loadout: Loadout, maxArmour: number) {
@@ -55,17 +56,28 @@ export class Fighter {
     this.energy = Math.min(COMBAT.energy.max, this.energy + 1);
   }
 
-  /** Линия круга чинит часть брони. */
-  repair(amount: number): void {
-    if (this.breach === 0) this.armour = Math.min(this.maxArmour, this.armour + amount);
+  /** Вернуть часть брони, но не больше полной. Возвращает, сколько прибавилось на самом деле. */
+  repair(amount: number): number {
+    if (this.breach > 0) return 0;
+    const before = this.armour;
+    this.armour = Math.min(this.maxArmour, before + amount);
+    return this.armour - before;
+  }
+
+  /** Линия круга. Недавний урон ремонт отменяет, а не откладывает; после финиша чинить незачем. */
+  private lapRepair(events: SimEvent[]): void {
+    const { armour, quietSeconds } = COMBAT.lapRepair;
+    if (this.sinceHurt < quietSeconds || events.some((e) => e.type === "finish")) return;
+    const added = this.repair(armour);
+    if (added > 0) events.push({ type: "patched", armour: added });
   }
 
   /** Попадание. keep — какая доля скорости остаётся сразу после него. */
   hit(damage: number, speed: number): { result: HitResult; keep: number } {
     if (this.immune > 0) return { result: "immune", keep: 1 };
     // Несколько попаданий подряд тормозят как одно.
-    const slowed = this.sinceSlowed < COMBAT.hit.gap;
-    this.sinceSlowed = 0;
+    const slowed = this.sinceHurt < COMBAT.hit.gap;
+    this.sinceHurt = 0;
     this.armour = Math.max(0, this.armour - damage);
     if (this.armour > 0) return { result: "hit", keep: slowed ? 1 : COMBAT.hit.speed };
     const before = slowed ? speed / COMBAT.hit.speed : speed;
@@ -114,23 +126,21 @@ export class Fighter {
     this.grip = io.num(this.grip);
     this.pull = io.num(this.pull);
     this.topSpeed = io.num(this.topSpeed);
-    this.sinceSlowed = io.num(this.sinceSlowed);
+    this.sinceHurt = io.num(this.sinceHurt);
     this.oilBlock = io.num(this.oilBlock);
   }
 
   /** Конец такта: таймеры, починка после пробоя и подзарядка. */
   settle(dt: number, events: SimEvent[]): void {
-    for (const e of events) {
-      if (e.type === "strip") this.addCharge();
-      if (e.type === "lap") this.repair(COMBAT.lapRepair);
-    }
+    for (const e of events) if (e.type === "strip") this.addCharge();
+    if (events.some((e) => e.type === "lap")) this.lapRepair(events);
 
     this.cooldown.front = Math.max(0, this.cooldown.front - dt);
     this.cooldown.rear = Math.max(0, this.cooldown.rear - dt);
     this.immune = Math.max(0, this.immune - dt);
     this.slide = Math.max(0, this.slide - dt);
     this.oilBlock = Math.max(0, this.oilBlock - dt);
-    this.sinceSlowed += dt;
+    this.sinceHurt += dt;
     if (this.breach > 0) {
       this.breach = Math.max(0, this.breach - dt);
       if (this.breach === 0) {

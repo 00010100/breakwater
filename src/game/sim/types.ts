@@ -102,6 +102,8 @@ export type SimEvent =
   | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
   | ({ type: "scored"; target: string } & Impact)
+  /** Линия круга вернула часть брони. */
+  | { type: "patched"; armour: number }
   /** Пробой закончился, броня снова полная. */
   | { type: "repaired" };
 
