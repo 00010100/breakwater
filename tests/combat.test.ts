@@ -151,7 +151,7 @@ describe("заряды", () => {
 });
 
 describe("ракета", () => {
-  it("попадает в машину впереди: минус 40 брони и до 10% скорости", () => {
+  it("попадает в машину впереди: минус 50 брони и до 10% скорости", () => {
     const range = new Range([{ at: 10 }, { at: 30 }]);
     range.run(1, () => gas);
     const before = range.speed(1);
@@ -169,17 +169,18 @@ describe("ракета", () => {
       expect(range.sim.time).toBeLessThan(6);
     }
     expect(before).toBeGreaterThan(5);
-    expect(range.cars[1].fighter.armour).toBe(60);
+    expect(range.cars[1].fighter.armour).toBe(50);
     expect(range.cars[0].events).toContainEqual({
       type: "scored",
       target: "car1",
       cause: "rocket",
       result: "hit",
+      damage: 50,
       slowed: 0,
     });
   });
 
-  it("летит 50 м/с, исчезает через 45 м и не цепляет стрелка", () => {
+  it("летит 50 м/с, исчезает через 55 м и не цепляет стрелка", () => {
     const range = new Range([{ at: 10 }]);
     range.step(fire);
     const start = range.cars[0].car.x;
@@ -235,6 +236,21 @@ describe("ракета", () => {
     expect(blast?.hit).toBe(false);
     // Борт прямой в 8 м от центра дороги.
     expect(blast?.y).toBeCloseTo(8, 0);
+  });
+
+  it("на полном ходу догоняет такую же машину с отрывом до 16 м между бамперами", () => {
+    const shot = (gap: number) => {
+      const range = new Range([{ at: 10 }, { at: 10 + SHERSHEN.length + gap }]);
+      for (const r of range.cars) launchAt(r, SHERSHEN.maxSpeed);
+      range.sim.arsenal.aim();
+      const seen = range.cars[0].aim !== null;
+      range.step({ ...gas, fire: true }, gas);
+      return { seen, hit: hurts(range.run(1.5, () => gas)[1]).length > 0 };
+    };
+    expect(shot(16)).toEqual({ seen: true, hit: true });
+    // Прицел обещает не больше, чем ракета умеет.
+    for (const gap of [18, 20, 22]) expect(shot(gap).seen).toBe(false);
+    expect(shot(24).hit).toBe(false);
   });
 
   it("помогает прицелиться только в конусе 7 градусов", () => {
@@ -484,7 +500,7 @@ describe("мина", () => {
     range.run(mine.arm - 0.05, () => hold);
     expect(fighter.armour).toBe(100);
     const log = range.run(0.1, () => hold);
-    expect(hurts(log[1])).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit", slowed: 0 }]);
+    expect(hurts(log[1])).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit", damage: 45, slowed: 0 }]);
     expect(fighter.armour).toBe(55);
     expect(range.sim.arsenal.traps).toEqual([]);
   });

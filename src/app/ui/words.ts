@@ -16,7 +16,7 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
 
 /** Сменная настройка третьего уровня: название и чем она платит. */
 export const ALT: Record<ModuleId, { name: string; text: string }> = {
-  rocket: { name: "Далека", text: "60 м, але майже не довертає" },
+  rocket: { name: "Далека", text: "70 м, але майже не довертає" },
   shotgun: { name: "Купчаста", text: "18 м вузьким пучком" },
   oil: { name: "Широка", text: "пляма 4,8 м, але лише 3 с" },
   mine: { name: "Швидкий звід", text: "0,25 с, але чекає 6 с" },

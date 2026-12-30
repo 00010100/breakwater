@@ -48,7 +48,7 @@ export const BASIC: ModuleState = { level: 1, alt: false };
 /** Сменная настройка: что она меняет в модуле. Каждая чем-то платит. */
 const ALTS: { readonly [K in ModuleId]: Partial<Extract<FrontDef | RearDef, { kind: K }>> } = {
   /** Дальняя: летит дальше, но на цель почти не доворачивает. */
-  rocket: { range: 60, assist: (3 * Math.PI) / 180 },
+  rocket: { range: 70, assist: (3 * Math.PI) / 180 },
   /** Кучная: бьёт дальше узким пучком. */
   shotgun: { range: 18, spread: (5 * Math.PI) / 180 },
   /** Широкое: закрывает больше дороги, но живёт 3 секунды. */

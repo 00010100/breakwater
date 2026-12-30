@@ -55,8 +55,8 @@ describe("дробовик", () => {
 describe("броня по машинам", () => {
   const rockets = (armour: number) => Math.ceil(armour / ROCKET.damage);
 
-  it("«Скат» пробивают две ракеты, «Шершень» и «Кашалот» три, «Буксир» четыре", () => {
-    expect([SKAT, SHERSHEN, KASHALOT, BUKSYR].map((c) => rockets(c.armour))).toEqual([2, 3, 3, 4]);
+  it("«Шершня» и «Ската» пробивают две ракеты, «Буксира» и «Кашалота» три", () => {
+    expect([SKAT, SHERSHEN, KASHALOT, BUKSYR].map((c) => rockets(c.armour))).toEqual([2, 2, 3, 3]);
   });
 
   it("полный кузов добавляет 16 брони и ни одну машину не делает неуязвимой", () => {

@@ -4,7 +4,7 @@ import { SHERSHEN } from "../src/game/content/cars";
 import { Meter, wallSeconds } from "../src/game/meter";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
 import { createCommands } from "../src/game/sim/types";
-import { track } from "./helpers";
+import { Battle, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -57,8 +57,33 @@ describe("замеры заезда", () => {
     }
     const back = meter.report("back");
     const front = meter.report("front");
-    expect(back.rockets).toEqual({ fired: 2, hit: 2, blocked: 0, breached: front.repaired > 0 ? 1 : 0 });
+    // 100 брони: второе попадание пробивает ровно на нуле, потом броня полная.
+    expect(back.shots).toEqual({ fired: 2, missed: 0, blocked: 0, hit: 2, breached: 1, damage: 100 });
     expect(back.dealt).toBe(front.taken);
+    expect(front.repaired).toBe(100);
     expect(front.taken - front.repaired).toBe(sim.racers[1].fighter.maxArmour - sim.racers[1].fighter.armour);
+  });
+
+  it("каждый выстрел в бою кончился промахом, блоком или попаданием, и броня сошлась", () => {
+    const race = new Battle(5, "mine");
+    const { sim } = race.match;
+    const meter = new Meter(sim);
+    while (!race.finished && sim.time < 180) {
+      race.step();
+      meter.watch();
+    }
+    let fired = 0;
+    sim.racers.forEach((r) => {
+      const { shots, taken, repaired } = meter.report(r.id);
+      const flying = sim.arsenal.rockets.filter((q) => q.owner === r).length;
+      expect(shots.missed + shots.blocked + shots.hit + flying, r.id).toBeGreaterThanOrEqual(shots.fired);
+      // Дробь может попасть в двоих сразу, ракета — только в одного.
+      if (r.fighter.loadout.front.kind === "rocket") expect(shots.missed + shots.blocked + shots.hit + flying).toBe(shots.fired);
+      expect(taken - repaired).toBeCloseTo(r.fighter.maxArmour - r.fighter.armour, 6);
+      fired += shots.fired;
+    });
+    expect(fired).toBeGreaterThan(8);
+    const total = (key: "dealt" | "taken") => meter.cars.reduce((sum, c) => sum + c[key], 0);
+    expect(total("dealt")).toBeCloseTo(total("taken"), 6);
   });
 });

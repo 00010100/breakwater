@@ -77,6 +77,16 @@ export interface RaceState {
   finish: number | null;
 }
 
+/** Чем кончилось попадание. */
+export interface Impact {
+  cause: Cause;
+  result: HitResult;
+  /** Сколько брони снято на самом деле. Перед пробоем это остаток, а не весь урон. */
+  damage: number;
+  /** Какую долю хода сняло масло. */
+  slowed: number;
+}
+
 /** Событие одной машины. */
 export type SimEvent =
   | { type: "lap"; record: LapRecord }
@@ -88,10 +98,10 @@ export type SimEvent =
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
-  /** В эту машину попали. by — чья атака, slowed — какую долю хода сняло масло. */
-  | { type: "hurt"; by: string; cause: Cause; result: HitResult; slowed: number }
+  /** В эту машину попали. by — чья атака. */
+  | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
-  | { type: "scored"; target: string; cause: Cause; result: HitResult; slowed: number }
+  | ({ type: "scored"; target: string } & Impact)
   /** Пробой закончился, броня снова полная. */
   | { type: "repaired" };
 
@@ -101,7 +111,8 @@ export type WorldEvent =
   /** Выстрел дробью: куда долетел каждый заряд и попал ли он в машину. */
   | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
-  | { type: "blast"; x: number; y: number; cause: "rocket" | "mine"; hit: boolean };
+  /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
+  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine"; hit: boolean };
 
 export const createCommands = (): Commands => ({
   steer: 0,

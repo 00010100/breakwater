@@ -99,7 +99,7 @@ const lengthOf = (name: keyof typeof sounds) => sounds[name]().length;
 
 describe("звук заезда", () => {
   const me = { x: 0, y: 0, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 };
-  const blast = { type: "blast", x: me.x + 5, y: me.y, cause: "rocket", hit: true } as const;
+  const blast = { type: "blast", x: me.x + 5, y: me.y, by: "x", cause: "rocket", hit: true } as const;
 
   it("молчит до касания, после него играет мотор и события", () => {
     const { started, create } = fakeContext();
@@ -108,7 +108,7 @@ describe("звук заезда", () => {
     expect(started).toEqual([]);
     audio.unlock();
     expect(started.map((s) => s.loop)).toEqual([true, true]);
-    audio.onEvents([{ type: "hurt", by: "krab", cause: "rocket", result: "breach", slowed: 0 }], [blast], me);
+    audio.onEvents([{ type: "hurt", by: "krab", cause: "rocket", result: "breach", damage: 10, slowed: 0 }], [blast], me);
     expect(started.slice(2).map((s) => s.length)).toEqual([lengthOf("blast"), lengthOf("breach")]);
   });
 

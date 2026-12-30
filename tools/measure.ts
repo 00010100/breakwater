@@ -1,12 +1,14 @@
 import { Bot } from "../src/game/ai/bot";
 import { Driver } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
-import { carOf, SHERSHEN } from "../src/game/content/cars";
+import { type CarDef, CARS, carOf, SHERSHEN, SKAT } from "../src/game/content/cars";
 import { AUTOPILOT, type BotFight, LEVELS, RIVALS } from "../src/game/content/rivals";
-import { TRAPS } from "../src/game/content/weapons";
+import { STOCK, tuneCar } from "../src/game/content/upgrades";
+import { COMBAT, ROCKET, SHOTGUN, TRAPS } from "../src/game/content/weapons";
 import { Match, STARTER } from "../src/game/match";
 import { launchAt, Meter, wallSeconds } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
+import { Fighter } from "../src/game/sim/fighter";
 import { Simulation } from "../src/game/sim/sim";
 import { layTrap } from "../src/game/sim/traps";
 import { createCommands } from "../src/game/sim/types";
@@ -255,8 +257,59 @@ function oil(): void {
   table(["Скорость, км/ч", "На пятне", "Чисто, с", "По маслу, с", "Потеря, с", "Скорость через 60 м, чисто / масло"], rows);
 }
 
+/** Ракеты: сколько попаданий до пробоя и какой отрыв они ещё догоняют. */
+function rockets(): void {
+  console.log("### Прямых попаданий до пробоя\n");
+  const toBreach = (armour: number, blows: readonly number[], repair = 0): number => {
+    const fighter = new Fighter({ front: ROCKET, rear: TRAPS.oil }, armour);
+    for (let n = 1; ; n++) {
+      if (fighter.hit(blows[(n - 1) % blows.length], 20).result === "breach") return n;
+      if (n === 1) fighter.repair(repair);
+    }
+  };
+  const [rocket, mine, shot] = [ROCKET.damage, TRAPS.mine.damage, SHOTGUN.damage * SHOTGUN.pellets];
+  table(["Броня", "Ракета 40, как было", `Ракета ${rocket}`, `Ракета ${rocket} и ремонт +20 после первой`], [80, 100, 108, 116, 130, 146].map((a) => [a, toBreach(a, [40]), toBreach(a, [rocket]), toBreach(a, [rocket], 20)]));
+
+  console.log("### Что даёт кузов I / II / III\n");
+  const hull = (def: CarDef, blows: readonly number[], repair = 0) => ([1, 2, 3] as const).map((level) => toBreach(tuneCar(def, { ...STOCK, hull: level }).armour, blows, repair)).join(" / ");
+  table(
+    ["Машина", "Броня", "Ракеты", "Мины", "Дробь впритык", "Ракета, потом мина", "Дробь, потом ракета", "Ракеты и ремонт +20"],
+    CARS.map((def) => [`«${def.name}»`, ([1, 2, 3] as const).map((level) => tuneCar(def, { ...STOCK, hull: level }).armour).join(" / "), hull(def, [rocket]), hull(def, [mine]), hull(def, [shot]), hull(def, [rocket, mine]), hull(def, [shot, rocket]), hull(def, [rocket], 20)]),
+  );
+
+  console.log("### Какой отрыв ракета догоняет на прямой, два «Ската»\n");
+  const { track } = KITS[0];
+  /** Самый большой просвет между бамперами, при котором цель на прицеле, а ракета попадает. */
+  const reach = (from: number, to: number, range: number) => {
+    let best = 0;
+    for (let gap = 1; gap < 56; gap += 1) {
+      const sim = new Simulation(track, [{ id: "a", def: SKAT, grid: { at: 12, offset: 0 } }, { id: "b", def: SKAT, grid: { at: 12 + SKAT.length + gap, offset: 0 } }]);
+      const hold = { ...createCommands(), brake: true };
+      while (sim.time < COMBAT.lockSeconds + 0.1) sim.step([hold, hold]);
+      sim.racers[0].fighter.loadout = { front: { ...ROCKET, range }, rear: TRAPS.oil };
+      launchAt(sim.racers[0], from / 3.6);
+      launchAt(sim.racers[1], to / 3.6);
+      sim.arsenal.aim();
+      const seen = sim.racers[0].aim !== null;
+      const gas = createCommands();
+      let hit = false;
+      for (let i = 0; i < 100 && !hit; i++) {
+        sim.step([{ ...gas, fire: i === 0 }, gas]);
+        hit = sim.racers[1].events.some((e) => e.type === "hurt");
+      }
+      sim.dispose();
+      if (seen && hit) best = gap;
+    }
+    return best;
+  };
+  table(
+    ["Стрелок → цель, км/ч", "Дальность 45 м, как было", `Дальность ${ROCKET.range} м`],
+    ([[80, 0], [80, 80], [100, 100], [124, 100], [124, 124], [124, 146]] as const).map(([a, b]) => [`${a} → ${b}`, `${reach(a, b, 45)} м`, `${reach(a, b, ROCKET.range)} м`]),
+  );
+}
+
 const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
 
-const SECTIONS = { still, losses, wall, reference, tempo, levels, oil };
+const SECTIONS = { still, losses, wall, reference, tempo, levels, oil, rockets };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

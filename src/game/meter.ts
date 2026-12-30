@@ -1,7 +1,7 @@
 import { localVelocity } from "./sim/car";
 import type { Racer } from "./sim/racer";
 import type { Simulation } from "./sim/sim";
-import type { Commands } from "./sim/types";
+import type { Commands, SimEvent, WorldEvent } from "./sim/types";
 
 // Замеры заезда: сколько машина тёрлась о борт, где потеряла скорость, сколько
 // брони сняла и вернула. Только смотрит на симуляцию и ничего в ней не меняет,
@@ -32,8 +32,39 @@ export interface CarReport {
   dealt: number;
   taken: number;
   repaired: number;
-  /** Ракеты: пущено, попало в броню, ушло в щит или защиту, пробило. Остальные — промахи. */
-  rockets: { fired: number; hit: number; blocked: number; breached: number };
+  shots: Shots;
+}
+
+/** Выстрелы переднего модуля одной машины. Каждый кончается промахом, блоком или попаданием. */
+export interface Shots {
+  fired: number;
+  missed: number;
+  /** Ушло в щит или в защиту после пробоя. */
+  blocked: number;
+  hit: number;
+  /** Попадания, которые пробили броню. */
+  breached: number;
+  /** Сколько брони они сняли на самом деле. */
+  damage: number;
+}
+
+export const noShots = (): Shots => ({ fired: 0, missed: 0, blocked: 0, hit: 0, breached: 0, damage: 0 });
+
+/** Дописать такт в счёт машины id. own — её события, world — события на трассе. */
+export function countShots(shots: Shots, id: string, own: readonly SimEvent[], world: readonly WorldEvent[]): void {
+  for (const e of world) {
+    if (!("by" in e) || e.by !== id) continue;
+    if (e.type === "launch" || e.type === "shot") shots.fired += 1;
+    if (e.type === "blast" && e.cause === "rocket" && !e.hit) shots.missed += 1;
+    if (e.type === "shot" && e.ends.every((end) => !end.hit)) shots.missed += 1;
+  }
+  for (const e of own) {
+    if (e.type !== "scored" || (e.cause !== "rocket" && e.cause !== "shotgun")) continue;
+    if (e.result === "immune") shots.blocked += 1;
+    else shots.hit += 1;
+    if (e.result === "breach") shots.breached += 1;
+    shots.damage += e.damage;
+  }
 }
 
 const newReport = (): CarReport => ({
@@ -42,7 +73,7 @@ const newReport = (): CarReport => ({
   dealt: 0,
   taken: 0,
   repaired: 0,
-  rockets: { fired: 0, hit: 0, blocked: 0, breached: 0 },
+  shots: noShots(),
 });
 
 export const wallSeconds = ({ scrapes }: CarReport): number => scrapes.reduce((sum, s) => sum + s.seconds, 0);
@@ -76,7 +107,6 @@ export class Meter {
     const { sim } = this;
     const dt = (sim.tick - this.tick) / 60;
     this.tick = sim.tick;
-    for (const e of sim.events) if (e.type === "launch") this.report(e.by).rockets.fired += 1;
     sim.racers.forEach((racer, i) => {
       const report = this.cars[i];
       const was = this.was[i];
@@ -88,14 +118,14 @@ export class Meter {
       this.touch(report, was, racer.car.touchingWall, speed, racer.race.time, dt);
 
       const { armour } = racer.fighter;
-      if (armour < was.armour) this.damage(i, was.armour - armour);
-      if (armour > was.armour) report.repaired += armour - was.armour;
+      countShots(report.shots, racer.id, racer.events, sim.events);
+      let hurt = 0;
       for (const e of racer.events) {
-        if (e.type !== "scored" || e.cause !== "rocket") continue;
-        if (e.result === "hit" || e.result === "breach") report.rockets.hit += 1;
-        else report.rockets.blocked += 1;
-        if (e.result === "breach") report.rockets.breached += 1;
+        if (e.type === "scored") report.dealt += e.damage;
+        if (e.type === "hurt") hurt += e.damage;
       }
+      report.taken += hurt;
+      report.repaired += armour - (was.armour - hurt);
       was.speed = speed;
       was.armour = armour;
     });
@@ -109,13 +139,6 @@ export class Meter {
       return e.result === "breach" ? "breach" : e.cause === "oil" ? "oil" : "hit";
     }
     return car.touchingWall ? "wall" : brake ? "brake" : "corner";
-  }
-
-  /** Урон записывается и тому, кто попал. За один такт в машину может попасть несколько соперников. */
-  private damage(i: number, amount: number): void {
-    this.cars[i].taken += amount;
-    const by = this.sim.racers[i].events.filter((e) => e.type === "hurt" && e.cause !== "oil" && e.result !== "immune");
-    for (const e of by) if (e.type === "hurt") this.report(e.by).dealt += amount / by.length;
   }
 
   private touch({ scrapes }: CarReport, was: Watch, on: boolean, speed: number, at: number, dt: number): void {

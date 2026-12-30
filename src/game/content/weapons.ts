@@ -75,9 +75,9 @@ export interface Loadout {
 export const ROCKET: RocketDef = {
   kind: "rocket",
   cooldown: 2.5,
-  damage: 40,
+  damage: 50,
   speed: 50,
-  range: 45,
+  range: 55,
   assist: (7 * Math.PI) / 180,
   radius: 0.25,
 };
