@@ -23,7 +23,7 @@ const snapshot = ({ sim }: Match) => ({
     fighter: { ...r.fighter, cooldown: { ...r.fighter.cooldown } },
     target: r.aim?.target.id ?? null,
   })),
-  rockets: sim.arsenal.rockets.map((r) => ({ ...r, owner: r.owner.id })),
+  rockets: sim.arsenal.rockets.map((r) => ({ ...r, owner: r.owner.id, homing: r.homing?.id ?? null })),
   traps: sim.arsenal.traps.map((t) => ({ ...t })),
   events: structuredClone(sim.events),
 });

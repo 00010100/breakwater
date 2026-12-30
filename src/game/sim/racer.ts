@@ -11,7 +11,7 @@ import { RaceRules } from "./race";
 import type { Vec2 } from "./spline";
 import type { StateIO } from "./state";
 import { itemAt, locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
-import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
+import type { CarState, Commands, Denial, HitResult, RaceState, SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
 const STUCK_SECONDS = 2;
@@ -65,6 +65,8 @@ export class Racer {
   readonly fighter: Fighter;
   /** Кто на прицеле у ракеты. */
   aim: Aim | null = null;
+  /** Кого захватит перехватчик из третьего слота. */
+  mark: Racer | null = null;
   /** Где машина была в начале такта. */
   readonly from = { x: 0, y: 0 };
 
@@ -128,6 +130,12 @@ export class Racer {
   /** Оружие уже разрешено. Прозрачная после возврата машина в бою не участвует. */
   get canFight(): boolean {
     return !this.ghost && this.race.time >= COMBAT.lockSeconds;
+  }
+
+  /** Почему предмет сейчас не сработает. null — сработает. */
+  itemDenial(): Denial | null {
+    if (!this.canFight) return "locked";
+    return this.fighter.itemDenial() ?? (this.fighter.item === "interceptor" && !this.mark ? "target" : null);
   }
 
   /** Поставить машину на трассу носом по ходу движения. */

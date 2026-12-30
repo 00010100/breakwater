@@ -105,7 +105,7 @@ export class CombatMesh {
     this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 24);
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
-    this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 1);
+    this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 2);
     this.wedges.mesh.renderOrder = 8;
     this.oil.mesh.renderOrder = 3;
     this.rings.mesh.renderOrder = 5;
@@ -124,6 +124,7 @@ export class CombatMesh {
       if (e.type === "launch") this.launch(e.x, e.y);
       if (e.type === "shot") this.shot(e);
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
+      if (e.type === "use" && e.item === "interceptor") this.launch(e.x, e.y);
       if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
@@ -302,7 +303,7 @@ export class CombatMesh {
       const y = r.py + (r.y - r.py) * alpha;
       const s = Math.sin(r.heading);
       const c = Math.cos(r.heading);
-      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, 0xffffff);
+      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, r.homing ? ITEM_TINT.interceptor : 0xffffff);
       // Огонь живёт один-два кадра, поэтому всегда держится у сопла.
       const at = (d: number) => ({ x: x - s * d, y: y - c * d, h: ROCKET_HEIGHT });
       p.spawn({ ...at(1.1), life: 0.05, from: 1.5, to: 1.1, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
@@ -342,14 +343,19 @@ export class CombatMesh {
     player: Racer,
     cars: readonly { x: number; y: number; heading: number }[],
   ): void {
+    if (player.mark) this.frame(cars[sim.racers.indexOf(player.mark)], player.mark, 1.16 + 0.04 * Math.sin(this.clock * 9), ITEM_TINT.interceptor);
     if (!player.aim) return;
     const { target } = player.aim;
-    const { x, y, heading } = cars[sim.racers.indexOf(target)];
     const ready = player.fighter.denial("front") === null;
     const k = ready ? 1 + 0.05 * Math.sin(this.clock * 12) : 1;
-    const w = (target.def.width + 1.6) / (this.markerFor.width + 1.6);
-    const l = (target.def.length + 1.6) / (this.markerFor.length + 1.6);
-    this.marker.add(x, y, 0.1, heading, k * w, 1, k * l, ready ? COLORS.target : COLORS.targetIdle);
+    this.frame(cars[sim.racers.indexOf(target)], target, k, ready ? COLORS.target : COLORS.targetIdle);
+  }
+
+  /** Уголки вокруг машины. */
+  private frame({ x, y, heading }: { x: number; y: number; heading: number }, { def }: Racer, k: number, color: number): void {
+    const w = (def.width + 1.6) / (this.markerFor.width + 1.6);
+    const l = (def.length + 1.6) / (this.markerFor.length + 1.6);
+    this.marker.add(x, y, 0.1, heading, k * w, 1, k * l, color);
   }
 
   private drawThreats(

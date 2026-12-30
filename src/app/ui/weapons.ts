@@ -102,9 +102,9 @@ export class WeaponHud {
   }
 
   /** Предмет или то, что он делает прямо сейчас: круг тает, пока работает нитро или щит. */
-  private showItem({ fighter, canFight }: RaceLike["player"], frameSeconds: number): void {
-    const { item, nitro, shield } = fighter;
-    if (item) return this.show("item", item, ITEM_NAME[item], canFight ? (fighter.itemDenial() ?? "ready") : "locked", 0, frameSeconds);
+  private showItem(player: RaceLike["player"], frameSeconds: number): void {
+    const { item, nitro, shield } = player.fighter;
+    if (item) return this.show("item", item, ITEM_NAME[item], player.itemDenial() ?? "ready", 0, frameSeconds);
     if (shield > 0) return this.show("item", "shield", ITEM_NAME.shield, "working", 1 - shield / ITEMS.shield.seconds, frameSeconds);
     if (nitro > 0) return this.show("item", "nitro", ITEM_NAME.nitro, "working", 1 - nitro / ITEMS.nitro.seconds, frameSeconds);
     this.show("item", "empty", "Порожньо", "empty", 0, frameSeconds);

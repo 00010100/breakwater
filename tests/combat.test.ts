@@ -225,6 +225,7 @@ describe("ракета", () => {
       px: 0,
       py: 0,
       heading: 0,
+      homing: null,
       left: ROCKET.range,
     });
     let blast: { y: number; hit: boolean } | null = null;

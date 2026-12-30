@@ -89,8 +89,8 @@ export const QUARRY: TrackDef = {
     {
       id: "straight",
       spots: [
-        { path: "main", at: 44, offset: -3.4, items: ["impulse"] },
-        { path: "main", at: 44, offset: 3.4, items: ["impulse", "repair", "repair"] },
+        { path: "main", at: 44, offset: -3.4, items: ["impulse", "interceptor", "repair"] },
+        { path: "main", at: 44, offset: 3.4, items: ["impulse", "repair", "interceptor"] },
       ],
     },
   ],

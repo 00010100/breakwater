@@ -1168,6 +1168,10 @@ kbd {
   --tint: #ffa040;
 }
 
+.weapon[data-kind="interceptor"] {
+  --tint: #ff7a66;
+}
+
 .weapon[data-kind="repair"] {
   --tint: #4fe3bc;
 }
@@ -1198,6 +1202,7 @@ kbd {
 .weapon[data-state="energy"],
 .weapon[data-state="empty"],
 .weapon[data-state="full"],
+.weapon[data-state="target"],
 .weapon[data-state="breach"],
 .weapon[data-state="locked"] {
   color: rgba(255, 255, 255, 0.35);

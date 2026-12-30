@@ -25,9 +25,9 @@ export type ModuleSlot = "front" | "rear";
 /** Все три слота. В третьем — подобранный предмет. */
 export type Slot = ModuleSlot | "item";
 /** Чем попали. */
-export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse";
+export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse" | "interceptor";
 /** Почему слот не сработал. */
-export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach";
+export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "target";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
 export type HitResult = "hit" | "breach" | "immune" | "blocked";
 /** Попадание подействовало. */
@@ -127,7 +127,7 @@ export type WorldEvent =
   /** Машина применила предмет. */
   | { type: "use"; x: number; y: number; by: string; item: ItemId }
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
-  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine"; hit: boolean };
+  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean };
 
 export const createCommands = (): Commands => ({
   steer: 0,

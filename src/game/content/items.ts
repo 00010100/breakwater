@@ -10,6 +10,12 @@ export const ITEMS = {
   impulse: { radius: 7, push: 8 },
   /** Возвращает броню, но не выше полной. С полной бронёй и во время пробоя не срабатывает. */
   repair: { armour: 25 },
+  /**
+   * Ракета с наведением: цель в конусе cone в каждую сторону и не дальше reach.
+   * За секунду доворачивает не больше чем на turn, поэтому в крутом повороте
+   * промахивается, а стены её останавливают.
+   */
+  interceptor: { damage: 40, speed: 50, range: 75, reach: 55, cone: (25 * Math.PI) / 180, turn: (60 * Math.PI) / 180, radius: 0.25 },
 } as const;
 
 export type ItemId = keyof typeof ITEMS;

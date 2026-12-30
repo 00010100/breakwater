@@ -20,6 +20,11 @@ export function threatsTo(sim: Simulation, me: Racer): Threat[] {
   }
   for (const rocket of sim.arsenal.rockets) {
     if (rocket.owner === me) continue;
+    // Перехватчик предупреждает цель с самого пуска, а остальным не грозит.
+    if (rocket.homing) {
+      if (rocket.homing === me) out.push({ x: rocket.x, y: rocket.y, flying: true });
+      continue;
+    }
     const dx = me.car.x - rocket.x;
     const dy = me.car.y - rocket.y;
     const along = dx * sin(rocket.heading) + dy * cos(rocket.heading);

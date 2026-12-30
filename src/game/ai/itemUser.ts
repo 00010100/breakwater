@@ -52,7 +52,7 @@ export class ItemUser {
     }
     if (this.held === 0) this.whim = WHIM[0] + this.random() * (WHIM[1] - WHIM[0]);
     this.held += dt;
-    if (!self.canFight || fighter.itemDenial()) return false;
+    if (self.itemDenial()) return false;
     if (this.plan === "line") return this.held >= this.whim;
     const overdue = this.held >= HOLD_SECONDS && outlook.company;
     switch (fighter.item) {
@@ -64,6 +64,9 @@ export class ItemUser {
       case "repair":
         // Меньше полной прибавки — только если слот пора освободить.
         return overdue || fighter.maxArmour - fighter.armour >= ITEMS.repair.armour;
+      case "interceptor":
+        // Сильный не тратит ракету на закрытую цель.
+        return self.mark!.fighter.immune === 0 && (this.plan === "charge" || self.mark!.fighter.shield === 0);
       case "impulse":
         // Сильный ждёт поворота: там толчок уносит дальше.
         return outlook.nearest < SHOVE_FROM && (this.plan === "charge" || outlook.bending || overdue);
