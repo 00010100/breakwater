@@ -1,5 +1,5 @@
 import type { CarDef } from "../content/cars";
-import { cos, sin, tan } from "./math";
+import { cos, fade, sin, tan } from "./math";
 import type { CarState, Commands } from "./types";
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -30,17 +30,30 @@ export function maxYawRate(def: CarDef, speed: number, brake: boolean): number {
   return Math.min(geometry, tyres);
 }
 
-/** Как бой меняет машину: доля бокового сцепления и потолок скорости, м/с. */
+/** Как бой, грунт и борт меняют машину: доли от обычного. */
 export interface Condition {
+  /** Боковое сцепление. */
   grip: number;
-  topSpeed: number;
+  /** Тяга мотора. */
+  thrust: number;
+  /** Предел скорости на этом покрытии. */
+  speed: number;
+  /** Трение о борт: какую долю скорости оно снимает за секунду, 1/с. */
+  scrape: number;
 }
 
-export const HEALTHY: Condition = { grip: 1, topSpeed: Infinity };
+export const HEALTHY: Readonly<Condition> = { grip: 1, thrust: 1, speed: 1, scrape: 0 };
+
+/** За сколько секунд тяга возвращается после тормоза. */
+export const THROTTLE_SECONDS = 0.15;
+/** Медленнее этого машина у борта стоит в тупике: борт помогает ей развернуться, м/с. */
+export const DEAD_END_SPEED = 5;
 
 /** Что шины и мотор делают с машиной за такт. Столкновения считает физика. */
 export interface DriveForces {
   steer: number;
+  /** Доля газа после этого такта. */
+  throttle: number;
   /** Изменение скорости в мировых координатах. */
   dvx: number;
   dvy: number;
@@ -58,7 +71,7 @@ export function drive(
   car: CarState,
   cmd: Commands,
   dt: number,
-  condition: Condition = HEALTHY,
+  condition: Readonly<Condition> = HEALTHY,
 ): DriveForces {
   const want = clamp(cmd.steer, -1, 1);
   const returning = Math.abs(want) < Math.abs(car.steer) || want * car.steer < 0;
@@ -67,13 +80,20 @@ export function drive(
   const { forward, lateral } = localVelocity(car);
   let f = forward;
 
+  // Тормоз отключает тягу, после него она возвращается плавно.
+  const throttle = cmd.brake ? 0 : Math.min(1, car.throttle + dt / THROTTLE_SECONDS);
   if (cmd.brake) {
     // С вывернутым рулём шины заняты поворотом, тормозят слабее.
     f = approach(f, 0, def.brakeDecel * (1 - 0.35 * Math.abs(steer)) * dt);
   } else {
-    const k = clamp(f / Math.min(def.maxSpeed, condition.topSpeed), -1, 1);
-    f += def.engineAccel * (1 - k * Math.abs(k)) * dt;
+    // Тяге противостоит воздух: на пределе скорости они равны. Поэтому тяга
+    // больше обычной поднимает и предел, а меньше обычной опускает его.
+    const air = f / def.maxSpeed;
+    // Грунт держит сам: на нём машина не разгоняется дальше своего предела.
+    const ground = Math.min(1, Math.abs(air) / condition.speed);
+    f += def.engineAccel * (throttle * condition.thrust - Math.sign(f) * Math.max(air * air, ground * ground)) * dt;
   }
+  f *= fade(condition.scrape * dt);
 
   const sliding = smoothstep(def.slideFrom, def.slideFull, Math.abs(lateral));
   // На масле колёса поворачиваются как обычно, но вбок почти не держат.
@@ -85,13 +105,15 @@ export function drive(
   const cornering = Math.min(Math.abs(f * targetYaw), grip) + Math.abs(lateral);
   f = approach(f, 0, def.cornerDrag * cornering * dt);
 
-  // У стены кузов слушается не только руля: иначе он упирается в неё носом.
-  const yawAccel = def.yawAccel * (car.touchingWall ? 0.35 : 1);
+  // На скорости у борта машину поворачивает только водитель. В тупике кузов
+  // поддаётся борту: иначе он так и стоял бы, упёршись носом.
+  const deadEnd = car.touchingWall && Math.abs(forward) < DEAD_END_SPEED;
+  const yawAccel = def.yawAccel * (deadEnd ? 0.35 : 1);
   const dYaw = clamp(targetYaw - car.yawRate, -yawAccel * dt, yawAccel * dt);
 
   const fx = sin(car.heading);
   const fy = cos(car.heading);
   const df = f - forward;
   const dl = l - lateral;
-  return { steer, dvx: fx * df + fy * dl, dvy: fy * df - fx * dl, dYaw };
+  return { steer, throttle, dvx: fx * df + fy * dl, dvy: fy * df - fx * dl, dYaw };
 }

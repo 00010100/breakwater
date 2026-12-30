@@ -1,5 +1,4 @@
 import { COMBAT, type Loadout } from "../content/weapons";
-import { type Condition, HEALTHY } from "./car";
 import type { StateIO } from "./state";
 import type { Denial, HitResult, SimEvent, Slot } from "./types";
 
@@ -86,13 +85,14 @@ export class Fighter {
     return true;
   }
 
-  /** Что сейчас с управлением машины. */
-  get condition(): Condition {
-    if (this.breach === 0 && this.slide === 0) return HEALTHY;
-    return {
-      grip: this.slide > 0 ? this.grip : 1,
-      topSpeed: this.breach > 0 ? this.topSpeed : Infinity,
-    };
+  /** Доля бокового сцепления: на масле шины держат хуже. */
+  get tyreGrip(): number {
+    return this.slide > 0 ? this.grip : 1;
+  }
+
+  /** Быстрее этого машина после пробоя не едет, м/с. */
+  get limit(): number {
+    return this.breach > 0 ? this.topSpeed : Infinity;
   }
 
   sync(io: StateIO): void {

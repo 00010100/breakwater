@@ -1,10 +1,10 @@
 import { atan2, cos, hypot, sin } from "./math";
 import RAPIER from "@dimforge/rapier2d-compat";
-import type { CarDef } from "../content/cars";
+import { type CarDef, WALL } from "../content/cars";
 import type { GridSlot } from "../content/types";
 import { COMBAT, type Loadout, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
-import { clamp, type Condition, drive, localVelocity } from "./car";
+import { clamp, type Condition, DEAD_END_SPEED, drive, localVelocity } from "./car";
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
 import type { StateIO } from "./state";
@@ -25,12 +25,12 @@ const GHOST_SECONDS = 1.5;
 const GHOST_CLEARANCE = 5;
 
 // Группы столкновений Rapier: старшие 16 бит — кто я, младшие — с кем сталкиваюсь.
-const WALL = 0x0001;
+const BORDER = 0x0001;
 const CAR = 0x0002;
 const GHOST = 0x0004;
-export const WALL_GROUPS = (WALL << 16) | WALL | CAR | GHOST;
-const CAR_GROUPS = (CAR << 16) | WALL | CAR;
-const GHOST_GROUPS = (GHOST << 16) | WALL;
+export const WALL_GROUPS = (BORDER << 16) | BORDER | CAR | GHOST;
+const CAR_GROUPS = (CAR << 16) | BORDER | CAR;
+const GHOST_GROUPS = (GHOST << 16) | BORDER;
 
 /** Участник заезда: чем управляет и откуда стартует. */
 export interface RacerEntry {
@@ -141,7 +141,7 @@ export class Racer {
     this.wrongWayTime = 0;
     this.wrongWay = false;
     this.dirt = 0;
-    return { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, touchingWall: false };
+    return { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 };
   }
 
   /** Вернуть машину на последнюю безопасную точку. Пройденные ворота не меняются. */
@@ -192,16 +192,20 @@ export class Racer {
     this.body.applyImpulse({ x: forces.dvx * mass, y: forces.dvy * mass }, true);
     this.body.applyTorqueImpulse(-forces.dYaw * this.inertia, true);
     this.car.steer = forces.steer;
+    this.car.throttle = forces.throttle;
   }
 
-  /** Бой и грунт под колёсами вместе. */
+  /** Бой, грунт под колёсами и борт вместе. */
   private get condition(): Condition {
-    const fight = this.fighter.condition;
-    if (this.dirt === 0) return fight;
-    const { dirt, maxSpeed } = this.def;
+    const { fighter, def, car } = this;
+    const { dirt, maxSpeed } = def;
+    // Сколько бы стен машина ни касалась, трение одно. Оторвалась — тяга сразу полная.
+    const scrapes = car.touchingWall && car.scrape > WALL.freeSeconds && hypot(car.vx, car.vy) > DEAD_END_SPEED;
     return {
-      grip: fight.grip * (1 - (1 - dirt.grip) * this.dirt),
-      topSpeed: Math.min(fight.topSpeed, maxSpeed * (1 - (1 - dirt.speed) * this.dirt)),
+      grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
+      speed: Math.min(1 - (1 - dirt.speed) * this.dirt, fighter.limit / maxSpeed),
+      thrust: scrapes ? WALL.thrust : 1,
+      scrape: scrapes ? WALL.friction : 0,
     };
   }
 
@@ -250,7 +254,9 @@ export class Racer {
     car.vy = io.num(car.vy);
     car.yawRate = io.num(car.yawRate);
     car.steer = io.num(car.steer);
+    car.throttle = io.num(car.throttle);
     car.touchingWall = io.flag(car.touchingWall);
+    car.scrape = io.num(car.scrape);
     this.rules.sync(io);
     this.fighter.sync(io);
     const ghost = io.flag(this.ghost);
@@ -291,9 +297,13 @@ export class Racer {
   }
 
   private updateContacts(dt: number): void {
-    this.car.touchingWall = this.touching.size > 0;
+    const { car } = this;
+    car.touchingWall = this.touching.size > 0;
     if (this.touchStarted && this.sinceTouch >= TOUCH_GAP_SECONDS) this.rules.touch(this.events);
-    this.sinceTouch = this.car.touchingWall ? 0 : this.sinceTouch + dt;
+    this.sinceTouch = car.touchingWall ? 0 : this.sinceTouch + dt;
+    if (car.touchingWall) car.scrape += dt;
+    // Стык секций борта серию не прерывает.
+    else if (this.sinceTouch > WALL.gapSeconds) car.scrape = 0;
     this.touchStarted = false;
 
     this.sinceBump += dt;

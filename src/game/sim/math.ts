@@ -179,3 +179,8 @@ export function hypot(x: number, y: number): number {
   const q = b / max;
   return Math.sqrt(p * p + q * q) * max;
 }
+
+// ─── Затухание ──────────────────────────────────────────────────────────
+
+/** e⁻ˣ для малого x ≥ 0: за такт столько трения и бывает. До x = 0,05 точнее 10⁻⁶. */
+export const fade = (x: number): number => 1 / (1 + x * (1 + x * (0.5 + x / 6)));

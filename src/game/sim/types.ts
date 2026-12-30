@@ -38,8 +38,12 @@ export interface CarState {
   yawRate: number;
   /** Положение руля от -1 до 1. */
   steer: number;
+  /** Доля газа, 0–1: после тормоза тяга возвращается не сразу. */
+  throttle: number;
   /** Машина сейчас прижата к стене. */
   touchingWall: boolean;
+  /** Сколько секунд длится нынешняя серия контакта с бортом. */
+  scrape: number;
 }
 
 export interface LapRecord {
