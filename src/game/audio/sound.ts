@@ -1,4 +1,4 @@
-import type { ItemId } from "../content/items";
+import { type ItemId, ITEMS } from "../content/items";
 import type { RaceLike } from "../match";
 import { threatsTo } from "../sim/threats";
 import { localVelocity } from "../sim/car";
@@ -23,6 +23,8 @@ const SOUNDS = {
   denied: synth.denied,
   pickup: synth.pickup,
   nitro: synth.nitro,
+  frenzy: synth.frenzy,
+  calming: synth.calming,
   shieldUp: synth.shieldUp,
   shieldHit: synth.shieldHit,
   impulse: synth.impulse,
@@ -34,7 +36,7 @@ const SOUNDS = {
 export type SoundName = keyof typeof SOUNDS;
 
 /** Чем звучит применённый предмет. */
-const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse", repair: "repaired", interceptor: "launch", emp: "emp" };
+const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse", repair: "repaired", interceptor: "launch", emp: "emp", frenzy: "frenzy" };
 
 const MASTER = 0.6;
 /** На таком расстоянии чужой взрыв вдвое тише, метры. */
@@ -76,6 +78,8 @@ export class GameAudio {
   private skid!: { source: AudioBufferSourceNode; gain: GainNode };
   private lastCount = 0;
   private sinceWarning = Infinity;
+  /** Сколько «Шаленства» оставалось на прошлом кадре. */
+  private frenzy = 0;
 
   constructor(muted: boolean, create: () => AudioContext = () => new AudioContext()) {
     this.muted = muted;
@@ -165,6 +169,7 @@ export class GameAudio {
       const volume = loudness(Math.hypot(e.x - me.x, e.y - me.y));
       if (e.type === "launch") this.play("launch", 0.8 * volume);
       if (e.type === "shot") this.play("shot", 0.9 * volume);
+      if (e.type === "crate") this.play("clank", 0.45 * volume, 1.5);
       if (e.type === "drop") this.play("drop", 0.8 * volume);
       if (e.type === "use") this.play(USED[e.item], 0.7 * volume);
       if (e.type === "intercept") this.play("blast", volume, 1.4);
@@ -175,6 +180,8 @@ export class GameAudio {
       if (e.type === "hurt" && e.result === "breach") this.play("breach");
       if (e.type === "hurt" && e.result === "blocked") this.play("shieldHit");
       if (e.type === "pickup") this.play("pickup");
+      if (e.type === "dumped") this.play("drop", 0.5, 1.5);
+      if (e.type === "swapped") this.play("pickup", 0.6, 0.8);
       if (e.type === "intercept") this.play("shieldHit");
       if (e.type === "touch" || e.type === "bump") this.play("clank", 0.3, 0.55);
       if (e.type === "charge") this.play("charge", 0.5);
@@ -196,6 +203,11 @@ export class GameAudio {
     glide(this.engine.gain.gain, player.fighter.breach > 0 ? 0.07 : 0.16);
     const sliding = Math.min(1, Math.max(0, Math.abs(lateral) - 1.2) / 4);
     glide(this.skid.gain.gain, 0.3 * sliding);
+
+    // Сигнал за полсекунды до конца «Шаленства».
+    const { frenzy } = player.fighter;
+    if (this.frenzy > ITEMS.frenzy.warn && frenzy <= ITEMS.frenzy.warn && frenzy > 0) this.play("calming");
+    this.frenzy = frenzy;
 
     const count = Math.ceil(sim.countdown - 1e-6);
     if (count !== this.lastCount) {

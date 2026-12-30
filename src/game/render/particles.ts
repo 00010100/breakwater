@@ -187,67 +187,90 @@ export class Particles {
   }
 }
 
-/** Столько отрезков следов живёт одновременно. */
-const SKID_LIMIT = 700;
-const SKID_LIFE = 9;
+/** Сторона клетки карты, в которой следы рисуются вместе, метры. */
+const SKID_CELL = 64;
+/** Столько отрезков помещается в клетку: дальше новые ложатся вместо самых старых. */
+const SKID_LIMIT = 900;
+/** Свежий след темнее. За столько секунд он стирается до постоянного. */
+const SKID_FRESH = 12;
+const SKID_WORN = 0.5;
 const SKID_WIDTH = 0.26;
 
-/** Чёрные следы от скользящих колёс. Кольцевой буфер: старые затираются новыми. */
+/** Следы в одной клетке карты. */
+interface SkidTile {
+  mesh: THREE.Mesh;
+  pos: THREE.BufferAttribute;
+  born: THREE.BufferAttribute;
+  used: number;
+}
+
+/** Чёрные следы от скользящих колёс. Остаются до конца заезда. */
 export class SkidMarks {
-  readonly mesh: THREE.Mesh;
-  private readonly pos = new Float32Array(SKID_LIMIT * 12);
-  private readonly born = new Float32Array(SKID_LIMIT * 8);
-  private readonly position: THREE.BufferAttribute;
-  private readonly birth: THREE.BufferAttribute;
+  readonly group = new THREE.Group();
+  private readonly tiles = new Map<string, SkidTile>();
+  private readonly index: THREE.BufferAttribute;
+  private readonly material: THREE.ShaderMaterial;
   private readonly time = { value: 0 };
-  private next = 0;
   /** Последняя точка следа каждого колеса. null — колесо не скользит. */
   private readonly last = new Map<number, { x: number; y: number; ax: number; ay: number; bx: number; by: number }>();
 
   constructor() {
-    const g = new THREE.BufferGeometry();
-    this.position = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.born.fill(-1e3);
-    this.birth = new THREE.BufferAttribute(this.born, 2).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute("position", this.position);
-    g.setAttribute("aBorn", this.birth);
     const index: number[] = [];
     for (let i = 0; i < SKID_LIMIT; i++) index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2);
-    g.setIndex(index);
-    this.mesh = new THREE.Mesh(
-      g,
-      new THREE.ShaderMaterial({
-        uniforms: { uTime: this.time },
-        vertexShader: /* glsl */ `
-          uniform float uTime;
-          attribute vec2 aBorn;
-          varying float vA;
-          void main() {
-            vA = aBorn.y * (1.0 - smoothstep(${(SKID_LIFE * 0.4).toFixed(1)}, ${SKID_LIFE.toFixed(1)}, uTime - aBorn.x));
-            gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-          }`,
-        fragmentShader: /* glsl */ `
-          varying float vA;
-          void main() {
-            gl_FragColor = vec4(0.012, 0.012, 0.014, vA);
-          }`,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
-    );
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 3;
+    this.index = new THREE.BufferAttribute(new Uint16Array(index), 1);
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.time },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        attribute vec2 aBorn;
+        varying float vA;
+        void main() {
+          vA = aBorn.y * mix(1.0, ${SKID_WORN.toFixed(2)}, smoothstep(${(SKID_FRESH * 0.3).toFixed(1)}, ${SKID_FRESH.toFixed(1)}, uTime - aBorn.x));
+          gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vA;
+        void main() {
+          gl_FragColor = vec4(0.012, 0.012, 0.014, vA);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
   }
 
   clear(): void {
-    this.born.fill(-1e3);
-    this.birth.needsUpdate = true;
+    for (const { mesh } of this.tiles.values()) {
+      mesh.geometry.dispose();
+      mesh.removeFromParent();
+    }
+    this.tiles.clear();
     this.last.clear();
   }
 
   tick(dt: number): void {
     this.time.value += dt;
+  }
+
+  private tile(x: number, y: number): SkidTile {
+    const [i, j] = [Math.floor(x / SKID_CELL), Math.floor(y / SKID_CELL)];
+    const key = `${i},${j}`;
+    let tile = this.tiles.get(key);
+    if (!tile) {
+      const g = new THREE.BufferGeometry();
+      const pos = new THREE.BufferAttribute(new Float32Array(SKID_LIMIT * 12), 3).setUsage(THREE.DynamicDrawUsage);
+      const born = new THREE.BufferAttribute(new Float32Array(SKID_LIMIT * 8), 2).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute("position", pos);
+      g.setAttribute("aBorn", born);
+      g.setIndex(this.index);
+      g.setDrawRange(0, 0);
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * SKID_CELL, 0, -(j + 0.5) * SKID_CELL), SKID_CELL * 0.75 + 5);
+      const mesh = new THREE.Mesh(g, this.material);
+      mesh.renderOrder = 3;
+      this.group.add(mesh);
+      this.tiles.set(key, (tile = { mesh, pos, born, used: 0 }));
+    }
+    return tile;
   }
 
   /** Колесо wheel скользит в точке x, y с силой 0–1. 0 обрывает след. */
@@ -264,7 +287,7 @@ export class SkidMarks {
     const dx = x - from.x;
     const dy = y - from.y;
     const len = Math.hypot(dx, dy);
-    if (len < 0.35) return;
+    if (len < 0.5) return;
     if (len > 5) {
       // Машину переставили.
       this.last.delete(wheel);
@@ -277,16 +300,18 @@ export class SkidMarks {
     const b = start ? [from.x + nx, from.y + ny] : [from.bx, from.by];
     const c = [x - nx, y - ny];
     const d = [x + nx, y + ny];
-    const i = this.next;
-    this.next = (i + 1) % SKID_LIMIT;
+    const { mesh, pos, born, used } = this.tile(x, y);
+    const i = used % SKID_LIMIT;
     [a, b, c, d].forEach(([px, py], k) => {
-      this.pos.set([px, 0.062, -py], (i * 4 + k) * 3);
-      this.born.set([this.time.value, force * 0.5], (i * 4 + k) * 2);
+      pos.setXYZ(i * 4 + k, px, 0.062, -py);
+      born.setXY(i * 4 + k, this.time.value, force * 0.5);
     });
-    this.position.addUpdateRange(i * 12, 12);
-    this.position.needsUpdate = true;
-    this.birth.addUpdateRange(i * 8, 8);
-    this.birth.needsUpdate = true;
+    pos.addUpdateRange(i * 12, 12);
+    pos.needsUpdate = true;
+    born.addUpdateRange(i * 8, 8);
+    born.needsUpdate = true;
+    this.tile(x, y).used += 1;
+    mesh.geometry.setDrawRange(0, Math.min(SKID_LIMIT, used + 1) * 6);
     this.last.set(wheel, { x, y, ax: c[0], ay: c[1], bx: d[0], by: d[1] });
   }
 }

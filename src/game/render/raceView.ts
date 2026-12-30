@@ -2,17 +2,17 @@ import * as THREE from "three";
 import type { CarId } from "../content/cars";
 import type { LiveryId } from "../content/paints";
 import type { RaceLike } from "../match";
-import { FADE_SECONDS } from "../sim/racer";
+import { FADE_SECONDS, type Racer } from "../sim/racer";
 import type { CarState, WorldEvent } from "../sim/types";
-import type { Track } from "../sim/track";
+import { pathOf, type Track } from "../sim/track";
 import { type CameraMode, CameraRig } from "./camera";
 import { CarFleet, type CarLook, type CarPose, GHOST_OPACITY } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
+import { CrateMesh } from "./crateMesh";
 import { DebugOverlay } from "./debug";
 import { DriveEffects } from "./driveEffects";
 import type { PortMaterials } from "./materials";
 import { Particles, SkidMarks } from "./particles";
-import { PickupMesh } from "./pickupMesh";
 import { Shells } from "./shells";
 import { Sky } from "./sky";
 import { cameraSubject } from "./subject";
@@ -40,6 +40,8 @@ const GHOST_FADE = [2, 6] as const;
 /** Вид сзади: соперник между камерой и машиной игрока тает, метры от камеры. */
 const REAR_FADE = [3, 7] as const;
 
+/** С такой скорости удар о борт оставляет след, м/с. */
+const DENT_SPEED = 11;
 /** Выше этого у машин ничего нет, метры. */
 const ROOF = 2.3;
 const corner = new THREE.Vector3();
@@ -75,7 +77,7 @@ export class RaceView {
   private readonly particles = new Particles(320);
   private readonly skids = new SkidMarks();
   private readonly drive: DriveEffects;
-  private readonly pickups = new PickupMesh();
+  private readonly crates = new CrateMesh();
   private readonly shells: Shells;
   private world: World | null = null;
   private race!: RaceLike;
@@ -102,15 +104,16 @@ export class RaceView {
     this.combat = new CombatMesh(this.particles);
     this.drive = new DriveEffects(this.particles, this.skids, (...a) => this.combat.sparks(...a));
     this.shells = new Shells(cars);
-    this.scene.add(this.pickups.group, this.shells.mesh, this.combat.group, this.skids.mesh, this.particles.mesh, this.cars.group, this.debug.group);
+    this.scene.add(this.crates.group, this.shells.mesh, this.combat.group, this.skids.group, this.particles.mesh, this.cars.group, this.debug.group);
   }
 
   /** Показывать этот заезд. Трасса та же, что в load. */
   show(race: RaceLike): void {
     this.race = race;
     this.ghost = null;
-    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false, shield: 0 }));
-    this.pickups.load(race.sim.track, race.sim.items);
+    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false, shield: 0, frenzy: 0 }));
+    this.combat.track = race.sim.track;
+    this.crates.clear();
   }
 
   /** Поставить другую трассу. Прежнее окружение освобождается. */
@@ -200,6 +203,7 @@ export class RaceView {
       if (r.events.length === 0) return;
       this.drive.onEvents(this.drawn[i], r.events);
       for (const e of r.events) {
+        if (e.type === "touch") this.dent(r, this.race.teams[i].color);
         if (e.type !== "hurt") continue;
         if (e.result === "breach") this.combat.breach(this.drawn[i], this.race.teams[i].color);
         if (e.result !== "blocked") continue;
@@ -209,9 +213,22 @@ export class RaceView {
     });
   }
 
+  /** Сильный удар о борт оставляет след до конца заезда. */
+  private dent({ car, location }: Racer, color: number): void {
+    if (Math.hypot(car.vx, car.vy) < DENT_SPEED) return;
+    const path = pathOf(this.race.sim.track, location.path);
+    const { tx, ty, halfWidth } = path.at(location.s);
+    const side = Math.sign(location.offset) || 1;
+    // Стены у развилки идут не по этому пути: там след повис бы в воздухе.
+    if (halfWidth - Math.abs(location.offset) > 3) return;
+    const at = path.offsetPoint(location.s, side * halfWidth);
+    this.combat.dent(at.x, at.y, Math.atan2(tx, ty), side, color);
+  }
+
   /** Новый заезд: убрать дым и след прошлого, вернуть камеру на старт. */
   reset(): void {
     this.combat.clear();
+    this.crates.clear();
     this.shells.clear();
     this.particles.clear();
     this.skids.clear();
@@ -246,6 +263,7 @@ export class RaceView {
         immune: left > 0 ? 0 : fighter.immune,
         breached: fighter.breach > 0,
         shield: left > 0 ? 0 : fighter.shield,
+        frenzy: left > 0 ? 0 : fighter.frenzy,
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
@@ -261,7 +279,7 @@ export class RaceView {
     this.shells.update(this.drawn, frameSeconds);
     this.combat.update(sim, player, this.drawn, alpha, frameSeconds, this.rig.camera.position);
     this.particles.update(frameSeconds);
-    this.pickups.update(player, this.rig.camera, frameSeconds);
+    this.crates.update(sim, player, frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
@@ -310,8 +328,8 @@ export class RaceView {
 
 /** Призрак тает рядом с игроком, чтобы не закрывать его машину. */
 function ghostPose({ pose }: GhostCar, me: CarPose): CarPose {
-  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false, shield: 0 };
+  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false, shield: 0, frenzy: 0 };
   const [near, far] = GHOST_FADE;
   const shown = Math.min(1, Math.max(0, (Math.hypot(pose.x - me.x, pose.y - me.y) - near) / (far - near)));
-  return { ...pose, ghost: true, shown, immune: 0, breached: false, shield: 0 };
+  return { ...pose, ghost: true, shown, immune: 0, breached: false, shield: 0, frenzy: 0 };
 }

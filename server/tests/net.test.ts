@@ -32,7 +32,7 @@ describe("снимок заезда", () => {
       const drive = () => {
         drivers.forEach((d, seat) => {
           const c = createCommands();
-          if (live.sim.countdown === 0) d.drive(live.sim.racers[seat], live.sim.racers, c, live.sim.arsenal);
+          if (live.sim.countdown === 0) d.drive(live.sim.racers[seat], live.sim.racers, c, live.sim.field);
           live.press(seat, live.sim.tick + 1, [c]);
         });
         live.step();

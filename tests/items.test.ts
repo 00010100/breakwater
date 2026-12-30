@@ -1,19 +1,14 @@
-import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { Driver } from "../src/game/ai/driver";
-import { CARS, SHERSHEN } from "../src/game/content/cars";
+import { SHERSHEN } from "../src/game/content/cars";
 import { type ItemId, ITEMS } from "../src/game/content/items";
 import { COMBAT, ROCKET, TRAPS } from "../src/game/content/weapons";
 import { launchAt } from "../src/game/meter";
-import { CAMERA_MODES, CameraRig } from "../src/game/render/camera";
-import { cameraSubject } from "../src/game/render/subject";
 import { localVelocity } from "../src/game/sim/car";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { threatsTo } from "../src/game/sim/threats";
-import { MAIN } from "../src/game/sim/track";
 import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
 import { StateReader, StateWriter } from "../src/online/wire";
-import { flying, track, TRACK_KITS } from "./helpers";
+import { flying, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -28,7 +23,6 @@ class Range {
     this.sim = new Simulation(
       track,
       at.map((p, i) => ({ id: `car${i}`, def: SHERSHEN, grid: typeof p === "number" ? { at: p, offset: 0 } : p, loadout: { front: ROCKET, rear: TRAPS.oil } })),
-      { items: true },
     );
     this.run(COMBAT.lockSeconds + 0.1, () => hold);
   }
@@ -53,134 +47,6 @@ class Range {
     return Math.hypot(this.cars[car].car.vx, this.cars[car].car.vy);
   }
 }
-
-/** Автопилот едет круг за кругом по выбранной ветке. use — когда жать третий слот. */
-function laps(route: string, count: number, use: (sim: Simulation) => boolean = () => false, items = true) {
-  const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: -14, offset: 0 } }], { items });
-  const [racer] = sim.racers;
-  // Мимо предмета автопилот не проедет: он держится середины ветки.
-  const driver = new Driver(track, SHERSHEN, { route, line: () => 0 });
-  const cmd = createCommands();
-  const picked: { lap: number; item: ItemId }[] = [];
-  while (racer.race.laps.length < count && sim.time < count * 50) {
-    driver.drive(racer.car, racer.location, cmd);
-    cmd.boost = use(sim);
-    sim.step([cmd]);
-    for (const e of racer.events) if (e.type === "pickup") picked.push({ lap: racer.race.lap, item: e.item });
-  }
-  return { sim, racer, picked };
-}
-
-describe("предметы на трассе", () => {
-  it("на короткой ветке «Терміналу 07» щит, на длинной нитро, один раз за круг", () => {
-    const always = () => true;
-    const fork = (route: string) => laps(route, 2, always).picked.filter((p) => p.item === "shield" || p.item === "nitro");
-    expect(fork(MAIN)).toEqual([{ lap: 1, item: "shield" }, { lap: 2, item: "shield" }]);
-    expect(fork("long")).toEqual([{ lap: 1, item: "nitro" }, { lap: 2, item: "nitro" }]);
-  });
-
-  it("с занятым слотом предмет остаётся на дороге: ни замены, ни пропажи", () => {
-    const { racer, picked } = laps("long", 2);
-    expect(picked).toEqual([{ lap: 1, item: "nitro" }]);
-    expect(racer.fighter.item).toBe("nitro");
-    // Второй круг группу не израсходовал: слот был занят.
-    expect(racer.race.pickups).toEqual([]);
-  });
-
-  it("у каждой машины свой экземпляр: лидер не забирает предмет у остальных", () => {
-    const [{ spots }] = track.pickups;
-    const spot = spots.find((s) => s.path === MAIN)!;
-    const sim = new Simulation(track, [0, 1, 2].map((i) => ({ id: `c${i}`, def: SHERSHEN, grid: { at: spot.at - 8 - 7 * i, offset: 0 } })), { items: true });
-    // Машины стоят на втором круге прямо перед предметом.
-    for (const r of sim.racers) r.race.lap = 2;
-    const taken = new Set<string>();
-    for (let i = 0; i < 60 * 4; i++) {
-      sim.step(sim.racers.map(() => gas));
-      for (const r of sim.racers) if (r.events.some((e) => e.type === "pickup")) taken.add(r.id);
-    }
-    expect([...taken]).toEqual(["c0", "c1", "c2"]);
-  });
-
-  it("на том же круге второй раз не даётся, даже если вернуться", () => {
-    const [{ spots }] = track.pickups;
-    const spot = spots.find((s) => s.path === MAIN)!;
-    const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: spot.at, offset: 0 } }], { items: true });
-    const [racer] = sim.racers;
-    racer.race.lap = 1;
-    let picked = 0;
-    for (let i = 0; i < 60 * 6; i++) {
-      sim.step([{ ...hold, boost: true }]);
-      picked += racer.events.filter((e) => e.type === "pickup").length;
-    }
-    expect(picked).toBe(1);
-    expect(racer.race.pickups).toEqual(["fork"]);
-  });
-
-  it("в испытании на время предметов нет", () => {
-    expect(laps("long", 1, () => true, false).picked).toEqual([]);
-  });
-
-  it("места лежат на дороге, у каждого есть место машине", () => {
-    for (const { track: t, name } of TRACK_KITS) {
-      for (const { spots } of t.pickups) {
-        for (const s of spots) {
-          const path = t.branches.find((b) => b.id === s.path)?.path ?? t.main;
-          expect(Math.abs(s.offset) + 1, `${name}, ${s.path} ${s.at}`).toBeLessThan(path.at(s.at).paved);
-          expect(s.items.length).toBeGreaterThan(0);
-        }
-      }
-    }
-  });
-});
-
-describe("что лежит на ветках, видно заранее", () => {
-  /** Самая быстрая машина. */
-  const top = Math.max(...CARS.map((c) => c.maxSpeed));
-  /** За столько метров до острова ветку уже не сменить. */
-  const LATE = 15;
-
-  it.each(TRACK_KITS.map((k) => [k.name, k] as const))("%s: оба знака в кадре за 1,5 с до выбора в любом виде", (_, { track: t }) => {
-    const [branch] = t.branches;
-    const [fork] = t.pickups;
-    // Нос острова: край ветки отошёл от края главной дороги.
-    let nose = 0;
-    for (let s = 0; nose === 0; s += 0.5) {
-      const p = branch.path.offsetPoint(s, -branch.side * branch.path.at(s).halfWidth);
-      const on = t.main.project(p.x, p.y);
-      if (branch.side * on.offset - t.main.at(on.s).halfWidth >= 2.6) nose = on.s;
-    }
-    const signs = fork.spots.map((s) => t.main.offsetPoint(s.sign!.at, s.sign!.offset));
-    // Знак своей стороны: предмет ветки лежит там, куда она уходит.
-    for (const s of fork.spots) expect(Math.sign(s.sign!.offset)).toBe(s.path === MAIN ? -branch.side : branch.side);
-    for (const [w, h] of [[667, 375], [844, 390]]) {
-      const sim = new Simulation(t, [{ id: "a", def: SHERSHEN, grid: { at: -14, offset: 0 } }]);
-      const [racer] = sim.racers;
-      const driver = new Driver(t, SHERSHEN);
-      const cmd = createCommands();
-      const rigs = CAMERA_MODES.map((mode) => {
-        const rig = new CameraRig(mode);
-        rig.setAspect(w / h);
-        rig.snap(cameraSubject(t, racer));
-        return { mode, rig, from: Infinity };
-      });
-      const p = new THREE.Vector3();
-      while (rigs.some((r) => r.from === Infinity) && (racer.race.lap === 0 || racer.location.progress < nose)) {
-        driver.drive(racer.car, racer.location, cmd);
-        sim.step([cmd]);
-        for (const r of rigs) {
-          r.rig.update(cameraSubject(t, racer), SIM_DT);
-          const seen = signs.every((q) => {
-            p.set(q.x, 0, -q.y).project(r.rig.camera);
-            return Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95 && p.z < 1;
-          });
-          if (seen && racer.race.lap === 1) r.from = Math.min(r.from, racer.location.progress);
-        }
-      }
-      for (const { mode, from } of rigs) expect((nose - LATE - from) / top, `${mode}, ${w}×${h}, нос ${nose}, видно с ${from.toFixed(0)}`).toBeGreaterThan(1.5);
-      sim.dispose();
-    }
-  });
-});
 
 describe("третий слот", () => {
   it("срабатывает один раз, заряд не тратит, пустой слот говорит об этом", () => {
@@ -207,7 +73,7 @@ describe("третий слот", () => {
   });
 
   it("до разрешения оружия не работает и предмет не пропадает", () => {
-    const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: 10, offset: 0 } }], { items: true });
+    const sim = new Simulation(track, [{ id: "a", def: SHERSHEN, grid: { at: 10, offset: 0 } }]);
     const [racer] = sim.racers;
     racer.fighter.item = "shield";
     sim.step([boost]);

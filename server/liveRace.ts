@@ -87,7 +87,7 @@ export class LiveRace {
     if (sim.countdown === 0) {
       this.bots.forEach((bot, i) => {
         const racer = sim.racers[HUMANS + i];
-        if (racer.race.finish === null) bot.drive(racer, sim.racers, commands[HUMANS + i], sim.arsenal);
+        if (racer.race.finish === null) bot.drive(racer, sim.racers, commands[HUMANS + i], sim.field);
       });
     }
     sim.step(commands);
@@ -107,7 +107,7 @@ export class LiveRace {
     if (pressed) pilot.last = { ...pressed, ...noPresses() };
     pilot.auto = sim.countdown === 0 && racer.race.finish === null && pilot.silent > SILENT_TICKS;
     if (pilot.auto) {
-      pilot.substitute.drive(racer, sim.racers, out, sim.arsenal);
+      pilot.substitute.drive(racer, sim.racers, out, sim.field);
       return;
     }
     Object.assign(out, pressed ?? pilot.last);

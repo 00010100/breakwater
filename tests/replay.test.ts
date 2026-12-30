@@ -137,7 +137,7 @@ describe("повтор гонки с ботами", () => {
     let place = 0;
     while (sim.time < 240 && sim.racers.some((r) => r.race.finish === null)) {
       if (player.race.finish === null) {
-        if (sim.countdown === 0) bot.drive(match.player, sim.racers, cmd, sim.arsenal);
+        if (sim.countdown === 0) bot.drive(match.player, sim.racers, cmd, sim.field);
         tape.push(cmd);
       } else place ||= sim.placeOf(match.player);
       match.step(cmd);

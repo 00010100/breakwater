@@ -8,8 +8,13 @@ import { type Particles, type SkidMarks, SPRITE } from "./particles";
 const SLIDE = { from: 1.6, full: 5 };
 /** Сила следа, который тянется за колёсами из масла. */
 const OILY = 0.9;
-/** Пламя нитро из двух труб: клубов в секунду и сдвиг труб от середины, метры. */
-const NITRO = { rate: 60, pipe: 0.55 };
+/** Сдвиг выхлопных труб от середины, метры. */
+const PIPE = 0.55;
+/** Пламя из двух труб: клубов в секунду и цвета. Нитро зелёное, «Шаленство» янтарно-малиновое и длиннее. */
+const FLAMES = {
+  nitro: { rate: 60, size: 1, core: 0xd9ffb8, edge: 0x35d42a, trail: 0xb6ff8a, end: 0x1f8f2a, glow: 0x46e03a },
+  frenzy: { rate: 110, size: 1.35, core: 0xffe7a8, edge: 0xff2a4d, trail: 0xffa62b, end: 0xc21240, glow: 0xff5a2a },
+} as const;
 /** Замедление, с которого колёса чертят прямо, м/с². */
 const LOCK = 11;
 
@@ -55,17 +60,17 @@ export class DriveEffects {
     }
   }
 
-  /** Зелёное пламя за машиной с нитро: у труб яркое, дальше тает. */
-  private flame(i: number, dt: number, { vx, vy }: CarPose, tail: number, at: (across: number, along: number) => { x: number; y: number }): void {
+  /** Пламя за машиной: у труб яркое, дальше тает. */
+  private flame(i: number, dt: number, { rate, size, core, edge, trail, end, glow }: (typeof FLAMES)[keyof typeof FLAMES], { vx, vy }: CarPose, tail: number, at: (across: number, along: number) => { x: number; y: number }): void {
     const { particles: p } = this;
-    let due = dt > 0 ? (this.burn[i] ?? 0) + NITRO.rate * dt : 0;
+    let due = dt > 0 ? (this.burn[i] ?? 0) + rate * dt : 0;
     while (due >= 1) {
       due -= 1;
-      const pipe = at(p.random() < 0.5 ? -NITRO.pipe : NITRO.pipe, tail - 0.2 - p.random() * 0.5);
-      p.spawn({ ...pipe, h: 0.55, vx: vx * 0.72, vy: vy * 0.72, life: 0.16 + p.random() * 0.14, from: 0.85, to: 0.25, sprite: SPRITE.dot, color: 0xd9ffb8, fade: 0x35d42a, alpha: 1, glow: 1, rise: 0 });
+      const pipe = at(p.random() < 0.5 ? -PIPE : PIPE, tail - 0.2 - p.random() * 0.5);
+      p.spawn({ ...pipe, h: 0.55, vx: vx * 0.72, vy: vy * 0.72, life: 0.16 + p.random() * 0.14, from: 0.85 * size, to: 0.25, sprite: SPRITE.dot, color: core, fade: edge, alpha: 1, glow: 1, rise: 0 });
       // За пламенем остаётся след: его видно и с другого конца прямой.
-      if (p.random() < 0.6) p.spawn({ ...pipe, h: 0.5, vx: vx * 0.12, vy: vy * 0.12, vh: 0.4, life: 0.55 + p.random() * 0.25, from: 0.7, to: 1.5, sprite: SPRITE.smoke, color: 0xb6ff8a, fade: 0x1f8f2a, alpha: 0.6, glow: 0.8, rise: 0 });
-      if (p.random() < 0.4) p.spawn({ ...pipe, h: 0.12, vx: vx * 0.3, vy: vy * 0.3, life: 0.4, from: 1.4, to: 2.6, sprite: SPRITE.dot, color: 0x46e03a, alpha: 0.32, glow: 1, flat: true, rise: 0, extra: true });
+      if (p.random() < 0.6) p.spawn({ ...pipe, h: 0.5, vx: vx * 0.12, vy: vy * 0.12, vh: 0.4, life: 0.55 + p.random() * 0.25, from: 0.7 * size, to: 1.5 * size, sprite: SPRITE.smoke, color: trail, fade: end, alpha: 0.6, glow: 0.8, rise: 0 });
+      if (p.random() < 0.4) p.spawn({ ...pipe, h: 0.12, vx: vx * 0.3, vy: vy * 0.3, life: 0.4, from: 1.4, to: 2.6, sprite: SPRITE.dot, color: glow, alpha: 0.32, glow: 1, flat: true, rise: 0, extra: true });
     }
     this.burn[i] = due;
   }
@@ -109,7 +114,8 @@ export class DriveEffects {
       }
       this.smoke[i] = due;
 
-      this.flame(i, fighter.nitro > 0 && race.finish === null ? dt : 0, c, -def.length / 2, wheel);
+      const boosted = race.finish === null && (fighter.frenzy > 0 || fighter.nitro > 0);
+      this.flame(i, boosted ? dt : 0, fighter.frenzy > 0 ? FLAMES.frenzy : FLAMES.nitro, c, -def.length / 2, wheel);
 
       // Борт с той стороны, куда машина сдвинута от середины дороги.
       if (car.touchingWall && forward > 5 && p.random() < dt * 40) {

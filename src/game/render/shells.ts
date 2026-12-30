@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ITEMS } from "../content/items";
 
 /** Оболочка вокруг кузова: полуоси, метры. */
 const SIZE = { x: 1.8, y: 2.2, z: 3 };
@@ -7,12 +8,28 @@ const FADING = 0.6;
 /** Щит принял удар: оболочка вспыхивает, раздувается и гаснет. */
 const POP = { seconds: 0.28, grow: 0.45 };
 
-/** Голубые оболочки щитов: светлый край и соты. Все машины одним вызовом. */
+/** Оболочка машины. */
+export interface Shell {
+  x: number;
+  y: number;
+  heading: number;
+  /** Сколько секунд ещё держится щит. */
+  shield: number;
+  /** И сколько длится «Шаленство». */
+  frenzy: number;
+}
+
+/**
+ * Оболочки вокруг машин: голубая со щитом — светлый край и соты, янтарно-малиновая
+ * в «Шаленстві» — край и языки огня снизу вверх. Все машины одним вызовом.
+ */
 export class Shells {
   readonly mesh: THREE.InstancedMesh;
   /** Сколько секунд назад лопнул щит каждой машины. */
   private readonly popped: number[];
   private readonly power: THREE.InstancedBufferAttribute;
+  /** 0 — щит, 1 — «Шаленство». */
+  private readonly rage: THREE.InstancedBufferAttribute;
   private readonly time = { value: 0 };
   /** Без сот и свечения: остаётся контур. */
   private readonly plain = { value: 0 };
@@ -25,14 +42,18 @@ export class Shells {
   constructor(cars: number) {
     this.popped = Array.from({ length: cars }, () => Infinity);
     const dome = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-    this.power = new THREE.InstancedBufferAttribute(new Float32Array(cars), 1).setUsage(THREE.DynamicDrawUsage);
+    this.power = new THREE.InstancedBufferAttribute(new Float32Array(cars * 2), 1).setUsage(THREE.DynamicDrawUsage);
+    this.rage = new THREE.InstancedBufferAttribute(new Float32Array(cars * 2), 1).setUsage(THREE.DynamicDrawUsage);
     dome.setAttribute("aPower", this.power);
+    dome.setAttribute("aRage", this.rage);
     this.mesh = new THREE.InstancedMesh(
       dome,
       new THREE.ShaderMaterial({
         uniforms: { uTime: this.time, uPlain: this.plain },
         vertexShader: /* glsl */ `
           attribute float aPower;
+          attribute float aRage;
+          varying float vRage;
           varying vec3 vNormalView;
           varying vec3 vEye;
           varying vec3 vLocal;
@@ -45,6 +66,7 @@ export class Shells {
             vEye = -p.xyz;
             vLocal = position;
             vPower = aPower;
+            vRage = aRage;
             gl_Position = projectionMatrix * p;
           }`,
         fragmentShader: /* glsl */ `
@@ -54,6 +76,7 @@ export class Shells {
           varying vec3 vEye;
           varying vec3 vLocal;
           varying float vPower;
+          varying float vRage;
           float cells(vec2 p) {
             const vec2 s = vec2(1.0, 1.7320508);
             vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
@@ -68,14 +91,20 @@ export class Shells {
             float web = smoothstep(0.07, 0.0, cells(vec2(atan(vLocal.x, vLocal.z) * 3.2, vLocal.y * 4.4)));
             float sweep = 0.5 + 0.5 * sin(vLocal.y * 9.0 - uTime * 5.0);
             float a = 0.1 + 0.85 * max(rim, foot * 0.8) + (1.0 - uPlain) * web * (0.16 + 0.2 * sweep);
-            gl_FragColor = vec4(mix(vec3(0.05, 0.42, 1.0), vec3(0.62, 0.9, 1.0), max(rim, foot)), a * vPower);
+            vec4 guard = vec4(mix(vec3(0.05, 0.42, 1.0), vec3(0.62, 0.9, 1.0), max(rim, foot)), a);
+            float turn = atan(vLocal.x, vLocal.z);
+            float tongue = 0.5 + 0.28 * sin(turn * 9.0 + uTime * 11.0) + 0.22 * sin(turn * 17.0 - uTime * 17.0);
+            float fire = (1.0 - uPlain) * smoothstep(0.18 + 0.5 * tongue, 0.0, vLocal.y) * 0.5;
+            vec4 fury = vec4(mix(vec3(0.95, 0.05, 0.24), vec3(1.0, 0.62, 0.1), clamp(rim + foot + fire, 0.0, 1.0)), 0.06 + 0.9 * max(rim, foot) + fire);
+            gl_FragColor = mix(guard, fury, vRage);
+            gl_FragColor.a *= vPower;
             #include <colorspace_fragment>
           }`,
         transparent: true,
         depthWrite: false,
         side: THREE.FrontSide,
       }),
-      cars,
+      cars * 2,
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
@@ -94,26 +123,32 @@ export class Shells {
     this.popped.fill(Infinity);
   }
 
-  /** cars — где машины нарисованы и сколько секунд ещё держится щит каждой. */
-  update(cars: readonly { x: number; y: number; heading: number; shield: number }[], frameSeconds: number): void {
+  /** cars — где машины нарисованы в этом кадре. */
+  update(cars: readonly Shell[], frameSeconds: number): void {
     this.time.value += frameSeconds;
     let used = 0;
-    cars.forEach(({ x, y, heading, shield }, i) => {
+    const add = ({ x, y, heading }: Shell, k: number, power: number, rage: number) => {
       if (used >= this.power.count) return;
+      this.at.set(x, 0, -y);
+      this.size.set(SIZE.x * k, SIZE.y * k, SIZE.z * k);
+      this.mesh.setMatrixAt(used, this.matrix.compose(this.at, this.turn.setFromAxisAngle(this.up, -heading), this.size));
+      this.power.setX(used, power);
+      this.rage.setX(used, rage);
+      used += 1;
+    };
+    cars.forEach((car, i) => {
+      const { shield, frenzy } = car;
+      if (frenzy > 0) add(car, 1.04, frenzy < ITEMS.frenzy.warn ? 0.5 + 0.5 * Math.cos(frenzy * 50) : 1, 1);
       this.popped[i] += frameSeconds;
       const gone = this.popped[i] / POP.seconds;
       if (shield <= 0 && !(gone < 1)) return;
       const blink = shield <= 0 ? 1.6 * (1 - gone) : shield < FADING ? 0.55 + 0.45 * Math.cos(shield * 32) : 1;
-      const k = shield <= 0 ? 1 + POP.grow * gone : 1;
-      this.at.set(x, 0, -y);
-      this.size.set(SIZE.x * k, SIZE.y * k, SIZE.z * k);
-      this.mesh.setMatrixAt(used, this.matrix.compose(this.at, this.turn.setFromAxisAngle(this.up, -heading), this.size));
-      this.power.setX(used, blink);
-      used += 1;
+      add(car, shield <= 0 ? 1 + POP.grow * gone : 1, blink, 0);
     });
     this.mesh.visible = used > 0;
     this.mesh.count = used;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.power.needsUpdate = true;
+    this.rage.needsUpdate = true;
   }
 }

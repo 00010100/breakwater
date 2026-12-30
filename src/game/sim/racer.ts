@@ -1,7 +1,7 @@
 import { atan2, cos, hypot, sin } from "./math";
 import RAPIER from "@dimforge/rapier2d-compat";
 import { type CarDef, WALL } from "../content/cars";
-import { PICKUP_REACH } from "../content/items";
+import { ITEMS } from "../content/items";
 import type { GridSlot } from "../content/types";
 import { COMBAT, type Loadout, type OilDef, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
@@ -10,7 +10,7 @@ import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
 import type { Vec2 } from "./spline";
 import type { StateIO } from "./state";
-import { itemAt, locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
+import { locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
 import { type CarState, type Commands, createCommands, type Denial, type HitResult, type RaceState, type SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
@@ -78,21 +78,21 @@ export class Racer {
   aim: Aim | null = null;
   /** Кого захватит перехватчик из третьего слота. */
   mark: Racer | null = null;
-  /** Где машина была в начале такта. */
+  /** Где машина была в начале такта, и какой путь уже прошла. */
   readonly from = { x: 0, y: 0 };
+  before = 0;
   /** Колёса сейчас в чужом масле. Снова скорость оно снимет, только когда машина выедет и вернётся. */
   wet = false;
   /** Можно ли поставить сюда машину после возврата: решает Simulation, она знает про ловушки. */
   free: (at: Vec2) => boolean = () => true;
 
   private readonly track: Track;
-  /** На трассе лежат предметы. */
-  private readonly items: boolean;
   private readonly rules: RaceRules;
   private readonly body: RAPIER.RigidBody;
   private readonly shape: RAPIER.Collider;
   private readonly inertia: number;
   private readonly touching = new Set<number>();
+  private steady: { vx: number; vy: number; spin: number } | null = null;
   private sinceTouch = Infinity;
   private sinceBump = Infinity;
   private touchStarted = false;
@@ -103,8 +103,7 @@ export class Racer {
   private wrongWayTime = 0;
   private safe: { path: string; s: number };
 
-  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number, items: boolean) {
-    this.items = items;
+  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number) {
     this.track = track;
     this.id = entry.id;
     this.def = entry.def;
@@ -253,6 +252,43 @@ export class Racer {
     return "hit";
   }
 
+  /** Включить «Шаленство» с хода: короткий рывок, но не дальше нового предела. */
+  spur(): void {
+    const { kick, top } = ITEMS.frenzy;
+    const { forward } = localVelocity(this.car);
+    const j = this.def.mass * clamp(this.def.maxSpeed * top - forward, 0, kick);
+    this.body.applyImpulse({ x: sin(this.car.heading) * j, y: cos(this.car.heading) * j }, true);
+    this.readBody();
+  }
+
+  /** Перед шагом физики: запомнить ход машины в «Шаленстві», чтобы чужой толчок его не сбил. */
+  brace(): void {
+    this.steady = null;
+    if (this.fighter.frenzy === 0) return;
+    const v = this.body.linvel();
+    this.steady = { vx: v.x, vy: v.y, spin: this.body.angvel() };
+  }
+
+  /**
+   * После шага: чужие кузова машину в «Шаленстві» не сдвигают вбок, не
+   * подталкивают и не разворачивают. Сама она бьёт их с обычной силой, поэтому
+   * потерю хода от своего удара не возвращаем. У борта всё решает физика.
+   */
+  resist(): void {
+    if (!this.steady || !this.solid || this.touching.size > 0) return;
+    const { heading } = this.car;
+    const [fx, fy] = [sin(heading), cos(heading)];
+    const split = (x: number, y: number) => [x * fx + y * fy, x * fy - y * fx];
+    const v = this.body.linvel();
+    const [f0, l0] = split(this.steady.vx, this.steady.vy);
+    const [f1, l1] = split(v.x, v.y);
+    if (Math.abs(f1 - f0) + Math.abs(l1 - l0) < 1e-4) return;
+    const f = clamp(f1, Math.min(0, f0), Math.max(0, f0));
+    const l = clamp(l1, Math.min(0, l0), Math.max(0, l0));
+    this.body.setLinvel({ x: fx * f + fy * l, y: fy * f - fx * l }, true);
+    this.body.setAngvel(this.steady.spin, true);
+  }
+
   /** Попадание: броня, потеря скорости, пробой. */
   takeHit(damage: number): HitResult {
     const { vx, vy } = this.car;
@@ -288,6 +324,7 @@ export class Racer {
     if (cmd.reset) this.returnToTrack();
     this.from.x = this.car.x;
     this.from.y = this.car.y;
+    this.before = this.distance;
 
     const forces = drive(this.def, this.car, cmd, dt, this.condition);
     const { mass } = this.def;
@@ -306,6 +343,7 @@ export class Racer {
     return {
       grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
       speed: 1 - (1 - dirt.speed) * this.dirt,
+      air: fighter.air,
       thrust: fighter.thrust * (scrapes ? WALL.thrust : 1),
       scrape: scrapes ? WALL.friction : 0,
     };
@@ -333,7 +371,6 @@ export class Racer {
     this.findRoad();
     this.rules.update(this.from, this.car, this.location, dt, this.events);
     if (this.race.finish !== null) this.leave();
-    this.pickUp();
     this.updateWrongWay(dt);
     this.updateSafePoint();
     this.updateStuck(cmd, dt);
@@ -349,20 +386,6 @@ export class Racer {
     this.car.touchingWall = false;
     this.car.scrape = 0;
     this.wrongWay = false;
-  }
-
-  /** Предметы на трассе. С занятым слотом машина проезжает мимо, и предмет остаётся лежать. */
-  private pickUp(): void {
-    const { race, fighter, car } = this;
-    if (!this.items || this.ghost || race.lap === 0 || race.finish !== null) return;
-    for (const { id, spots } of this.track.pickups) {
-      if (fighter.item !== null || race.pickups.includes(id)) continue;
-      const spot = spots.find((q) => hypot(q.x - car.x, q.y - car.y) < PICKUP_REACH);
-      if (!spot) continue;
-      race.pickups.push(id);
-      fighter.item = itemAt(spot, race.lap);
-      this.events.push({ type: "pickup", item: fighter.item });
-    }
   }
 
   /** Где машина на трассе и что у неё под колёсами. */

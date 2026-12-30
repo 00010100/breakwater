@@ -27,6 +27,9 @@ export class Fighter {
   shield = 0;
   /** Сколько ещё секунд оружие отключено чужим ЭМИ. */
   jam = 0;
+  /** Сколько ещё секунд длится «Шаленство», и сколько после него возвращается обычный предел. */
+  frenzy = 0;
+  private calming = 0;
 
   /** Секунд накоплено до следующего заряда. */
   private charging = 0;
@@ -74,13 +77,18 @@ export class Fighter {
     this.item = null;
     if (item === "nitro") this.nitro = ITEMS.nitro.seconds;
     if (item === "shield") this.shield = ITEMS.shield.seconds;
+    if (item === "frenzy") {
+      this.frenzy = ITEMS.frenzy.seconds;
+      this.slide = 0;
+      this.jam = 0;
+    }
     if (item === "repair") events.push({ type: "patched", armour: this.repair(ITEMS.repair.armour) });
     return item;
   }
 
-  /** Защита от одного воздействия: щит на этом кончается. null — защиты нет. */
+  /** Защита от одного воздействия: щит на этом кончается, а в «Шаленстві» не тратится. null — защиты нет. */
   guard(): "immune" | "blocked" | null {
-    if (this.immune > 0) return "immune";
+    if (this.immune > 0 || this.frenzy > 0) return "immune";
     if (this.shield === 0) return null;
     this.shield = 0;
     return "blocked";
@@ -126,7 +134,7 @@ export class Fighter {
 
   /** Наехала на масло. null — масло сейчас не действует. */
   slip(oil: OilDef): HitResult | null {
-    if (this.immune > 0 || this.oilBlock > 0) return null;
+    if (this.immune > 0 || this.frenzy > 0 || this.oilBlock > 0) return null;
     if (this.guard()) return "blocked";
     this.grip = oil.grip;
     this.pull = oil.thrust;
@@ -140,9 +148,24 @@ export class Fighter {
     return this.slide > 0 ? this.grip : 1;
   }
 
-  /** Доля тяги: мотор слабеет после пробоя, в масле ведущие колёса буксуют, а нитро добавляет к тому, что есть. */
+  /** Насколько «Шаленство» сейчас в силе: 1, а в конце плавно к нулю. */
+  get rage(): number {
+    return this.frenzy > 0 ? 1 : this.calming / ITEMS.frenzy.fade;
+  }
+
+  /** Сопротивление воздуха в «Шаленстві»: при его тяге предел скорости выше ровно в top раз. */
+  get air(): number {
+    const { thrust, top } = ITEMS.frenzy;
+    return 1 + (thrust / (top * top) - 1) * this.rage;
+  }
+
+  /**
+   * Доля тяги: мотор слабеет после пробоя, в масле ведущие колёса буксуют, а
+   * нитро и «Шаленство» добавляют к тому, что есть. Из них двоих действует большее.
+   */
   get thrust(): number {
-    return (this.nitro > 0 ? ITEMS.nitro.thrust : 1) * Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
+    const boost = Math.max(this.nitro > 0 ? ITEMS.nitro.thrust : 1, 1 + (ITEMS.frenzy.thrust - 1) * this.rage);
+    return boost * Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
   }
 
   sync(io: StateIO): void {
@@ -162,6 +185,8 @@ export class Fighter {
     this.nitro = io.num(this.nitro);
     this.shield = io.num(this.shield);
     this.jam = io.num(this.jam);
+    this.frenzy = io.num(this.frenzy);
+    this.calming = io.num(this.calming);
   }
 
   /** Конец такта: таймеры, починка после пробоя и подзарядка. */
@@ -177,6 +202,14 @@ export class Fighter {
     this.nitro = Math.max(0, this.nitro - dt);
     this.shield = Math.max(0, this.shield - dt);
     this.jam = Math.max(0, this.jam - dt);
+    this.calming = Math.max(0, this.calming - dt);
+    if (this.frenzy > 0) {
+      this.frenzy = Math.max(0, this.frenzy - dt);
+      if (this.frenzy === 0) {
+        this.calming = ITEMS.frenzy.fade;
+        events.push({ type: "calmed" });
+      }
+    }
     this.sinceHurt += dt;
     if (this.breach > 0) {
       this.breach = Math.max(0, this.breach - dt);

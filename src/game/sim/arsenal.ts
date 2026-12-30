@@ -1,4 +1,4 @@
-import { ITEMS } from "../content/items";
+import { CRATE_HALF, ITEMS } from "../content/items";
 import type { OilDef, RearDef, RocketDef, ShotgunDef } from "../content/weapons";
 import { WIDEST } from "../content/cars";
 import { clamp } from "./car";
@@ -7,6 +7,7 @@ import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
 import { firstWall, locate, pathOf, type Track } from "./track";
+import type { CrateLine } from "./crates";
 import { armed, enterCircle, inBlast, layTrap, type Trap, trapAt, wheelsInOil } from "./traps";
 import type { Cause, Commands, Impact, ModuleSlot, WorldEvent } from "./types";
 
@@ -52,11 +53,14 @@ export class Arsenal {
   traps: Trap[] = [];
   private readonly track: Track;
   private readonly racers: readonly Racer[];
+  /** Ряды ящиков: внутри них ловушек не бывает. */
+  private readonly rows: readonly Pick<CrateLine, "at">[];
   private nextId = 1;
 
-  constructor(track: Track, racers: readonly Racer[]) {
+  constructor(track: Track, racers: readonly Racer[], rows: readonly Pick<CrateLine, "at">[]) {
     this.track = track;
     this.racers = racers;
+    this.rows = rows;
     for (const r of racers) r.free = (at) => !this.traps.some((t) => t.owner !== r.id && hypot(t.x - at.x, t.y - at.y) < RETURN_CLEAR);
   }
 
@@ -106,6 +110,7 @@ export class Arsenal {
       }
       if (commands[i].trap) this.drop(racer, events);
       if (commands[i].boost) this.useItem(racer, events);
+      if (commands[i].dump) this.dump(racer);
     });
   }
 
@@ -135,8 +140,16 @@ export class Arsenal {
     const item = racer.fighter.useItem(racer.events);
     events.push({ type: "use", x, y, by: racer.id, item });
     if (item === "impulse") this.shove(racer);
+    if (item === "frenzy") racer.spur();
     if (item === "emp") this.jam(racer);
     if (item === "interceptor") this.release(racer, ITEMS.interceptor, racer.car.heading, true);
+  }
+
+  /** Выбросить предмет: цель и заряд не нужны, на дорогу ничего не падает. Пустой слот — ничего и не случилось. */
+  private dump({ race, fighter, events }: Racer): void {
+    if (race.finish !== null || fighter.item === null) return;
+    events.push({ type: "dumped", item: fighter.item });
+    fighter.item = null;
   }
 
   /** Импульс: кто ближе, того толкает сильнее. */
@@ -224,15 +237,18 @@ export class Arsenal {
     events.push({ type: "drop", x: trap.x, y: trap.y, by: id, trap: def.kind });
   }
 
-  /** Где ловушке не место: на решётке, пока с неё не уехали, и там, куда сейчас вернут чужую машину. */
+  /** Где ловушке не место: на решётке, пока с неё не уехали, внутри ряда ящиков и там, куда сейчас вернут чужую машину. */
   private banned(racer: Racer, def: RearDef): (at: Vec2) => boolean {
     const { main, def: road } = this.track;
     const points = this.racers.map((r) => r.returnPoint).filter((p) => p !== null);
     const size = def.kind === "oil" ? def.length / 2 : def.radius;
     const grid = main.length + Math.min(0, ...road.grid.map((slot) => slot.at)) - GRID_TAIL;
-    return (at) =>
-      (racer.race.lap === 0 && locate(this.track, at.x, at.y).progress > grid) ||
-      points.some((p) => hypot(p.x - at.x, p.y - at.y) < size + WIDEST);
+    return (at) => {
+      const { progress } = locate(this.track, at.x, at.y);
+      if (racer.race.lap === 0 && progress > grid) return true;
+      if (this.rows.some((row) => Math.min(main.wrap(progress - row.at), main.wrap(row.at - progress)) < size + CRATE_HALF)) return true;
+      return points.some((p) => hypot(p.x - at.x, p.y - at.y) < size + WIDEST);
+    };
   }
 
   /** Полёт, взрывы и масло после шага физики. */

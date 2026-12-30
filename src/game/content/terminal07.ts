@@ -73,24 +73,11 @@ export const TERMINAL_07: TrackDef = {
     { id: "hairpin", path: "main", from: 148, to: 188, offset: 4.2, width: 3.4 },
     { id: "long", path: "long", from: 60, to: 105, offset: 0, width: 3.4 },
   ],
-  // У носа острова: выбрав ветку, другую половину пары уже не взять. Знаки стоят
-  // раньше, пока дорога общая: их видно за 1,5 с до выбора на полном ходу.
-  pickups: [
-    {
-      id: "fork",
-      spots: [
-        { path: "main", at: 396, offset: 0, items: ["shield"], sign: { at: 344, offset: -3 } },
-        { path: "long", at: 48, offset: 0, items: ["nitro"], sign: { at: 344, offset: 3 } },
-      ],
-    },
-    // Второй раз за круг, вдали от развилки.
-    {
-      id: "straight",
-      spots: [
-        { path: "main", at: 92, offset: -3.4, items: ["impulse", "interceptor", "repair"] },
-        { path: "main", at: 92, offset: 3.4, items: ["emp", "repair", "interceptor"] },
-      ],
-    },
+  // Перед первым поворотом, на подходе к развилке и на прямой перед последней дугой.
+  crates: [
+    { id: "quay", at: 100 },
+    { id: "fork", at: 322 },
+    { id: "water", at: 572 },
   ],
   // Два ряда уступом: первый поворот левый, первое место стоит с внутренней стороны.
   grid: [

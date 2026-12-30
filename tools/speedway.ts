@@ -14,7 +14,7 @@ export const speedway = buildTrack({
   branches: [],
   gates: [0, 300, 900, 1500],
   strips: [],
-  pickups: [],
+  crates: [],
   props: [],
   sections: [],
 });

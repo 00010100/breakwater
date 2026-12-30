@@ -9,6 +9,8 @@ export interface Settings {
   /** Кадр расширяется на скорости. Выключено: движение кадра укачивает. */
   dynamic: boolean;
   steering: SteeringMode;
+  /** На телефоне есть отдельная кнопка «выбросить предмет». Свайп вниз работает и без неё. */
+  dumpButton: boolean;
   /** Раскладка клавиш этого устройства. */
   keys: KeySettings;
   /** Клавиши с прошлого раза стали другими, и игрок об этом ещё не знает. */
@@ -38,6 +40,7 @@ const DEFAULTS: Settings = {
   distance: 1,
   dynamic: false,
   steering: "buttons",
+  dumpButton: false,
   keys: DEFAULT_KEYS,
   keysNews: false,
   debug: false,
@@ -59,6 +62,7 @@ export function loadSettings(): Settings {
       distance: snapDistance(saved.distance),
       dynamic: saved.dynamic === true,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
+      dumpButton: saved.dumpButton === true,
       keys: repairKeys(saved.keys),
       // До версии 0.2 раскладка не хранилась, а пробел стрелял.
       keysNews: saved.keys === undefined ? races > 0 : saved.keysNews === true,

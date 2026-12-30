@@ -5,10 +5,12 @@ import { TRAPS } from "../content/weapons";
 import type { Racer } from "../sim/racer";
 import type { Simulation } from "../sim/sim";
 import { threatsTo } from "../sim/threats";
+import { locate, pathOf, type Track } from "../sim/track";
 import { armed } from "../sim/traps";
 import type { WorldEvent } from "../sim/types";
 import { Batch, brackets, painted, ring, wedge } from "./effects";
 import { ITEM_TINT } from "./itemArt";
+import { Litter } from "./litter";
 import { type Particles, SPRITE } from "./particles";
 import { oilTexture } from "./textures";
 
@@ -45,6 +47,30 @@ function puddle(width: number, length: number): THREE.BufferGeometry {
   return new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2);
 }
 
+/** Кольцо «Шаленства» вокруг машины: штрихов в полном круге и радиус, метры. */
+const DIAL = { dashes: 28, radius: 3.3 };
+/** Мелкий осколок живёт столько, крупная деталь за столько же долетает до обочины, секунды. */
+const CHUNK_SECONDS = 1.4;
+/** Больше кусков одновременно не летает. */
+const CHUNK_LIMIT = 40;
+const SCRAP = { steel: 0x53606c, amber: 0xffa81c, dark: 0x3a3d42 };
+
+/** Кусок обшивки в полёте. */
+interface Chunk {
+  x: number;
+  y: number;
+  h: number;
+  vx: number;
+  vy: number;
+  vh: number;
+  age: number;
+  spin: number;
+  size: number;
+  color: number;
+  /** Крупная деталь падает сюда и остаётся до конца заезда. */
+  rest: { x: number; y: number } | null;
+}
+
 /** Метров между клубами дыма за ракетой. */
 const TRAIL_STEP = 0.75;
 
@@ -65,11 +91,17 @@ export class CombatMesh {
   private readonly marker: Batch;
   /** Те же уголки для вида сзади: лежачие оттуда не видны. */
   private readonly upright: Batch;
+  /** Сколько «Шаленства» осталось: штрихи по кругу гаснут один за другим. */
+  private readonly dial: Batch;
   private readonly batches: readonly Batch[];
   private readonly particles: Particles;
   /** Под какую машину сделаны уголки: для остальных они растягиваются. */
   private readonly markerFor = SHERSHEN;
-  private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number; color: number }[] = [];
+  private chunks: Chunk[] = [];
+  /** Что остаётся на трассе до конца заезда. */
+  private readonly litter = new Litter();
+  /** Чтобы найти обочину. */
+  track: Track | null = null;
   private clock = 0;
   /** Где стоит камера. */
   private readonly eye = new THREE.Vector3();
@@ -118,7 +150,7 @@ export class CombatMesh {
     );
     this.lamps = new Batch(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10).translate(0, 0.54, 0), plain, TRAP_LIMIT);
     this.rings = new Batch(ring(0.86), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), 2 * TRAP_LIMIT);
-    this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 24);
+    this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), CHUNK_LIMIT);
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
     this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 2);
@@ -127,27 +159,32 @@ export class CombatMesh {
       new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
       2,
     );
+    this.dial = new Batch(new THREE.PlaneGeometry(0.5, 0.26).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), DIAL.dashes * 4);
+    this.dial.mesh.renderOrder = 5;
     this.wedges.mesh.renderOrder = 8;
     this.oil.mesh.renderOrder = 3;
     this.rings.mesh.renderOrder = 5;
-    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.upright, this.wedges];
-    this.group.add(...this.batches.map((b) => b.mesh));
+    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.upright, this.dial, this.wedges];
+    this.group.add(this.litter.group, ...this.batches.map((b) => b.mesh));
   }
 
   /** Новый заезд: на экране ничего не остаётся от прошлого. */
   clear(): void {
     this.chunks = [];
     this.trails.clear();
+    this.litter.clear();
   }
 
   onEvents(events: readonly WorldEvent[]): void {
     for (const e of events) {
       if (e.type === "launch") this.launch(e.x, e.y);
       if (e.type === "shot") this.shot(e);
+      if (e.type === "crate") this.unpack(e.x, e.y);
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
       if (e.type === "use" && e.item === "interceptor") this.launch(e.x, e.y);
       if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
       if (e.type === "use" && e.item === "emp") this.wave(e.x, e.y, ITEMS.emp.radius, ITEM_TINT.emp);
+      if (e.type === "use" && e.item === "frenzy") this.wave(e.x, e.y, 5, ITEM_TINT.frenzy);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "intercept") {
         this.blast(e.x, e.y, false, 2.2);
@@ -234,7 +271,7 @@ export class CombatMesh {
       const s = v * (0.35 + 0.65 * p.random());
       return { vx: Math.cos(a) * s, vy: Math.sin(a) * s };
     };
-    p.spawn({ x, y, h: 0.05, life: big ? 9 : 5, from: radius * 1.5, to: radius * 1.6, sprite: SPRITE.dot, color: 0x08080a, alpha: 0.75, flat: true, rise: 0, extra: true });
+    this.litter.burn(x, y, radius * (big ? 0.95 : 0.7));
     p.spawn({ x, y, h: 0.1, life: 0.3, from: radius * 1.2, to: radius * 4.2, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.8, glow: 1, flat: true, rise: 0, extra: true });
     p.spawn({ x, y, h: 0.12, life: 0.34, from: radius * 0.7, to: radius * 2.3, sprite: SPRITE.ring, color: COLORS.flash, fade: COLORS.fire, alpha: 0.95, glow: 0.7, flat: true, rise: 0 });
     for (let i = 0; i < (big ? 9 : 5); i++) {
@@ -254,12 +291,56 @@ export class CombatMesh {
     p.spawn({ x, y, h: 1.3, ...along, life: 0.2, from: 7.5, to: 3.5, sprite: SPRITE.flash, color: 0xffffff, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
     p.spawn({ x, y, h: 0.12, ...along, life: 0.45, from: 2.5, to: 12, sprite: SPRITE.ring, color: 0xffd0c4, fade: COLORS.danger, alpha: 1, glow: 0.7, flat: true, rise: 0 });
     this.sparks(x, y, 1, 16, 16);
-    if (!this.shards) return;
-    for (let i = 0; i < 9 && this.chunks.length < 24; i++) {
+    // Крупные детали отлетают к обочине и остаются там, мелкие исчезают.
+    for (let i = 0; i < 3; i++) this.shed(x + vx * 0.35, y + vy * 0.35, i === 0 ? SCRAP.dark : color, x, y);
+    if (this.shards) this.scatter(x, y, vx, vy, 7, [SCRAP.dark, color, color]);
+  }
+
+  /** Ящик открыт: панели и уголки разлетаются, вспышка у земли. На дороге ничего не остаётся. */
+  private unpack(x: number, y: number): void {
+    const { particles: p } = this;
+    p.spawn({ x, y, h: 0.9, life: 0.16, from: 3.6, to: 1.6, sprite: SPRITE.flash, color: 0xffffff, fade: SCRAP.amber, alpha: 1, glow: 1, rise: 0 });
+    p.spawn({ x, y, h: 0.1, life: 0.3, from: 1.6, to: 5.4, sprite: SPRITE.ring, color: 0xfff0cc, fade: SCRAP.amber, alpha: 0.9, glow: 0.8, flat: true, rise: 0 });
+    this.scatter(x, y, 0, 0, this.shards ? 8 : 3, [SCRAP.steel, SCRAP.amber]);
+  }
+
+  private scatter(x: number, y: number, vx: number, vy: number, n: number, colors: readonly number[]): void {
+    const { particles: p } = this;
+    for (let i = 0; i < n && this.chunks.length < CHUNK_LIMIT; i++) {
       const a = p.random() * Math.PI * 2;
       const v = 4 + p.random() * 6;
-      this.chunks.push({ x, y, h: 1, vx: vx * 0.6 + Math.sin(a) * v, vy: vy * 0.6 + Math.cos(a) * v, vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.2 + p.random() * 0.3, color: i % 3 === 0 ? 0x3a3d42 : color });
+      this.chunks.push({ x, y, h: 1, vx: vx * 0.6 + Math.sin(a) * v, vy: vy * 0.6 + Math.cos(a) * v, vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.2 + p.random() * 0.3, color: colors[i % colors.length], rest: null });
     }
+  }
+
+  /** Крупная деталь: летит из точки from к борту рядом с x, y и там лежит. */
+  private shed(x: number, y: number, color: number, fromX: number, fromY: number): void {
+    if (!this.track) return;
+    const { particles: p } = this;
+    const { path: id, s, offset } = locate(this.track, x, y);
+    const path = pathOf(this.track, id);
+    const at = path.closed ? path.wrap(s + (p.random() - 0.5) * 7) : s;
+    const side = Math.sign(offset) || 1;
+    const rest = path.offsetPoint(at, side * (path.at(at).halfWidth - 0.45 - p.random() * 0.5));
+    const [vx, vy] = [(rest.x - fromX) / CHUNK_SECONDS, (rest.y - fromY) / CHUNK_SECONDS];
+    const chunk: Chunk = { x: fromX, y: fromY, h: 1.1, vx, vy, vh: 6 + p.random() * 3, age: 0, spin: p.random() * 9, size: 0.75 + p.random() * 0.45, color, rest };
+    if (this.shards && this.chunks.length < CHUNK_LIMIT) this.chunks.push(chunk);
+    else this.settle(chunk);
+  }
+
+  private settle({ rest, size, spin, color }: Chunk): void {
+    if (!rest) return;
+    this.litter.part({ ...rest, h: size * 0.16, heading: spin, tilt: 0.22 * Math.sin(spin * 5), size: [size, size * 0.24, size * 0.7], color });
+  }
+
+  /** Удар о борт: содранная краска на бетоне и сорванный щит ограждения рядом. */
+  dent(x: number, y: number, heading: number, side: number, color: number): void {
+    const { particles: p } = this;
+    const [s, c] = [Math.sin(heading), Math.cos(heading)];
+    const at = (along: number, across: number) => ({ x: x + s * along + c * across * side, y: y + c * along - s * across * side });
+    this.litter.part({ ...at(0, -0.05), h: 0.62, heading, tilt: 0, size: [0.08, 0.34, 2.1 + p.random()], color: 0x1c1d20 });
+    this.litter.part({ ...at(0.5, -0.04), h: 0.46, heading, tilt: 0, size: [0.09, 0.1, 1.4 + p.random()], color });
+    if (p.random() < 0.5) this.litter.part({ ...at(-0.6, -0.55), h: 0.13, heading: heading + 0.5 + p.random(), tilt: 0.28, size: [0.34, 0.06, 1.25], color: 0xd9581c });
   }
 
   /** Щит погасил удар: голубое кольцо и искры от оболочки. */
@@ -298,6 +379,7 @@ export class CombatMesh {
     this.drawRockets(sim, alpha);
     this.drawBreaches(sim, cars, frameSeconds);
     this.drawJams(sim, cars, frameSeconds);
+    this.drawDials(sim, cars);
     this.drawDebris(frameSeconds);
     this.drawAim(sim, player, cars);
     this.drawThreats(sim, player, cars);
@@ -307,20 +389,24 @@ export class CombatMesh {
   private drawDebris(dt: number): void {
     for (const c of this.chunks) {
       c.age += dt;
-      c.x += c.vx * dt;
-      c.y += c.vy * dt;
+      const left = c.rest ? Math.min(dt, CHUNK_SECONDS - (c.age - dt)) : dt;
+      c.x += c.vx * left;
+      c.y += c.vy * left;
       c.vh -= 18 * dt;
       c.h += c.vh * dt;
       if (c.h < 0.1) {
         c.h = 0.1;
         c.vh = Math.abs(c.vh) * 0.35;
-        c.vx *= 0.6;
-        c.vy *= 0.6;
+        if (!c.rest) {
+          c.vx *= 0.6;
+          c.vy *= 0.6;
+        }
       }
-      const k = c.size * Math.min(1, (1.4 - c.age) * 3);
+      if (c.rest && c.age >= CHUNK_SECONDS) this.settle(c);
+      const k = c.age >= CHUNK_SECONDS ? 0 : c.size * (c.rest ? 1 : Math.min(1, (CHUNK_SECONDS - c.age) * 3));
       if (k > 0) this.debris.add(c.x, c.y, c.h, c.spin + c.age * 11, k, k, k, c.color);
     }
-    this.chunks = this.chunks.filter((c) => c.age < 1.4);
+    this.chunks = this.chunks.filter((c) => c.age < CHUNK_SECONDS);
   }
 
   private drawTraps(sim: Simulation, player: Racer): void {
@@ -375,6 +461,20 @@ export class CombatMesh {
         this.trails.set(r.id, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
       }
     }
+  }
+
+  private drawDials(sim: Simulation, cars: readonly { x: number; y: number; heading: number }[]): void {
+    const { seconds, warn } = ITEMS.frenzy;
+    sim.racers.forEach(({ fighter: { frenzy }, race }, i) => {
+      if (frenzy === 0 || race.finish !== null) return;
+      const { x, y, heading } = cars[i];
+      const lit = Math.ceil((frenzy / seconds) * DIAL.dashes);
+      const blink = frenzy < warn && Math.sin(frenzy * 50) < 0;
+      for (let k = 0; k < lit && !blink; k++) {
+        const a = heading + (k / DIAL.dashes) * Math.PI * 2;
+        this.dial.add(x + Math.sin(a) * DIAL.radius, y + Math.cos(a) * DIAL.radius, 0.09, a, 1, 1, 1, k % 2 ? 0xff2a5a : 0xffa52a);
+      }
+    });
   }
 
   /** Пока оружие отключено, по нему бегают искры. */

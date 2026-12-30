@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier2d-compat";
 import { Arsenal } from "./arsenal";
+import { Crates } from "./crates";
 import { Racer, type RacerEntry, WALL_GROUPS } from "./racer";
 import { standings } from "./standings";
 import type { StateIO } from "./state";
@@ -18,8 +19,10 @@ export interface RaceOptions {
   laps?: number;
   /** Отсчёт перед стартом, секунды. */
   countdown?: number;
-  /** На трассе лежат предметы третьего слота. */
+  /** На трассе стоят ящики. */
   items?: boolean;
+  /** Зерно гонки: от него зависит, что в ящиках. */
+  seed?: number;
 }
 
 /** Заезд нескольких машин по одной трассе: общая физика, отсчёт, места. */
@@ -33,12 +36,15 @@ export class Simulation {
   order!: readonly Racer[];
   /** Ракеты и ловушки. */
   arsenal!: Arsenal;
+  /** Ящики на дороге. */
+  crates!: Crates;
   /** События последнего такта в точках трассы: пуски, взрывы. */
   events: WorldEvent[] = [];
 
   private entries!: readonly RacerEntry[];
-  /** На трассе лежат предметы третьего слота. */
+  /** На трассе стоят ящики. */
   readonly items: boolean;
+  private seed: number;
   private readonly countdownTicks: number;
   private world!: RAPIER.World;
   private queue!: RAPIER.EventQueue;
@@ -48,6 +54,7 @@ export class Simulation {
     this.track = track;
     this.laps = options.laps ?? Infinity;
     this.items = options.items ?? false;
+    this.seed = options.seed ?? 0;
     this.countdownTicks = Math.round((options.countdown ?? 0) / SIM_DT);
     this.build(entries);
   }
@@ -72,10 +79,11 @@ export class Simulation {
       this.world.createCollider(desc);
     }
 
-    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps, this.items));
+    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps));
     this.byCollider = new Map(this.racers.map((r) => [r.collider, r]));
     this.order = standings(this.racers);
-    this.arsenal = new Arsenal(this.track, this.racers);
+    this.crates = new Crates(this.track, this.racers, this.seed, this.items);
+    this.arsenal = new Arsenal(this.track, this.racers, this.crates.rows);
     this.events = [];
   }
 
@@ -83,8 +91,9 @@ export class Simulation {
    * Начать заново. Мир физики создаётся с нуля, поэтому от прошлого заезда
    * ничего не остаётся, а трасса и её модель используются те же.
    */
-  restart(entries: readonly RacerEntry[] = this.entries): void {
+  restart(entries: readonly RacerEntry[] = this.entries, seed = this.seed): void {
     this.dispose();
+    this.seed = seed;
     this.build(entries);
   }
 
@@ -97,6 +106,11 @@ export class Simulation {
     return Math.max(0, this.countdownTicks - this.tick) * SIM_DT;
   }
 
+  /** Что летает и лежит на трассе: это видят все. */
+  get field(): { traps: Arsenal["traps"]; rockets: Arsenal["rockets"]; rows: Crates["rows"] } {
+    return { traps: this.arsenal.traps, rockets: this.arsenal.rockets, rows: this.crates.rows };
+  }
+
   /** Место машины, с 1. */
   placeOf(racer: Racer): number {
     return this.order.indexOf(racer) + 1;
@@ -104,7 +118,7 @@ export class Simulation {
 
   /**
    * Один такт: команды → тяга, тормоз и сцепление, пуски и сбросы → физика →
-   * попадания → ворота и правила → заряды → места и прицелы.
+   * попадания → ворота и правила → заряды → ящики → места и прицелы.
    */
   step(commands: readonly Commands[]): void {
     for (const r of this.racers) r.events = [];
@@ -115,12 +129,18 @@ export class Simulation {
 
     this.racers.forEach((r, i) => r.applyCommands(commands[i], SIM_DT));
     this.arsenal.use(commands, this.events);
+    for (const r of this.racers) r.brace();
     this.world.step(this.queue);
     this.readCollisions();
-    for (const r of this.racers) r.readBody();
+    for (const r of this.racers) {
+      r.resist();
+      r.readBody();
+    }
     this.arsenal.update(SIM_DT, this.events);
     this.racers.forEach((r, i) => r.finishStep(commands[i], SIM_DT, this.racers));
+    this.crates.update(this.events);
     this.order = standings(this.racers);
+    this.crates.crown(this.order[0]);
     this.arsenal.aim();
   }
 
@@ -128,6 +148,7 @@ export class Simulation {
   sync(io: StateIO): void {
     this.tick = io.num(this.tick);
     for (const r of this.racers) r.sync(io);
+    this.crates.sync(io);
     this.arsenal.sync(io);
     if (!io.reading) return;
     this.events = [];

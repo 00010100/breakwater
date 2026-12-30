@@ -202,6 +202,23 @@ export function nitro(): Float32Array {
   );
 }
 
+/** «Шаленство»: рык мотора поверх пламени, выше и злее нитро. */
+export function frenzy(): Float32Array {
+  const fire = noise(79, (t) => 160 + 500 * Math.min(1, t * 4), (t) => 900 + 2600 * Math.min(1, t * 3));
+  const roar = tone((t) => 58 + 74 * Math.min(1, t * 2.6));
+  const bite = tone((t) => 117 + 150 * Math.min(1, t * 2.6));
+  return finish(
+    render(1.5, (t) => {
+      const growl = roar(t) + 0.6 * Math.sign(bite(t)) * (0.7 + 0.3 * Math.sin(TAU * 23 * t));
+      return (2.4 * fire(t) + 0.5 * growl) * Math.min(1, t * 18) * Math.exp(-1.1 * t);
+    }),
+    0.8,
+  );
+}
+
+/** «Шаленство» вот-вот кончится: два коротких тона вниз. */
+export const calming = () => finish(notes([[988, 0], [740, 0.12], [554, 0.24]], 0.2, 12), 0.55);
+
 /** Щит раскрылся: низкий тон поднимается, поверх звон. */
 export function shieldUp(): Float32Array {
   const rise = tone((t) => 180 + 420 * Math.min(1, t * 3.4));

@@ -32,6 +32,8 @@ export interface CarPose {
   breached: boolean;
   /** Сколько ещё секунд держится щит. */
   shield: number;
+  /** Сколько секунд ещё длится «Шаленство». */
+  frenzy: number;
 }
 
 /** Из чего собрана машина в этом заезде. */

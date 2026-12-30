@@ -695,6 +695,10 @@ export function startApp(root: HTMLElement): void {
     },
     chooseScheme: (scheme: SchemeId) => actions.setKeys(chooseScheme(settings.keys, scheme)),
     resetKeys: () => actions.setKeys(DEFAULT_KEYS),
+    setDumpButton(on: boolean): void {
+      settings.dumpButton = on;
+      refresh();
+    },
     chooseSteering(mode: SteeringMode): void {
       settings.steering = mode;
       refresh();

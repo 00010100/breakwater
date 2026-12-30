@@ -1,5 +1,5 @@
-import type { ItemId } from "../content/items";
-import type { ChargeStripDef, PickupDef, TrackDef, TrackPoint } from "../content/types";
+import { CRATE_LANE } from "../content/items";
+import type { ChargeStripDef, CrateRowDef, TrackDef, TrackPoint } from "../content/types";
 import { cos, hypot, sin } from "./math";
 import { Path, type PathSample, type Vec2 } from "./spline";
 
@@ -46,16 +46,10 @@ export interface TrackLocation {
   progress: number;
 }
 
-/** Место с предметом и его координаты. */
-export type PickupSpot = PickupDef & Vec2;
-
-export interface PickupGroup {
-  id: string;
-  spots: PickupSpot[];
+/** Ряд ящиков: места равномерно по ширине дороги. */
+export interface CrateRow extends CrateRowDef {
+  spots: (Vec2 & { offset: number })[];
 }
-
-/** Что лежит на этом месте для машины, которая едет круг lap, с 1. */
-export const itemAt = ({ items }: PickupDef, lap: number): ItemId => items[(Math.max(1, lap) - 1) % items.length];
 
 export interface Track {
   def: TrackDef;
@@ -66,7 +60,7 @@ export interface Track {
   wallSegments: Float64Array;
   gates: Gate[];
   strips: ChargeStripDef[];
-  pickups: PickupGroup[];
+  rows: CrateRow[];
 }
 
 /** Шаг точек стены, метры. */
@@ -219,12 +213,17 @@ export function buildTrack(def: TrackDef): Track {
       }),
     ),
   );
-  const pickups = def.pickups.map(({ id, spots }) => ({
-    id,
-    spots: spots.map((q) => ({ ...q, ...(branches.find((b) => b.id === q.path)?.path ?? main).offsetPoint(q.at, q.offset) })),
-  }));
+  const rows = def.crates.map((row): CrateRow => {
+    const { paved } = main.at(row.at);
+    const n = paved * 2 >= 4 * CRATE_LANE.width + 2 * CRATE_LANE.side ? 4 : 3;
+    const spots = Array.from({ length: n }, (_, i) => {
+      const offset = paved * ((2 * i + 1) / n - 1);
+      return { offset, ...main.offsetPoint(row.at, offset) };
+    });
+    return { ...row, spots };
+  });
 
-  return { def, main, branches, walls, wallSegments, gates, strips: [...def.strips], pickups };
+  return { def, main, branches, walls, wallSegments, gates, strips: [...def.strips], rows };
 }
 
 /** Первая стена на отрезке from → to: доля отрезка 0–1 или null, если путь свободен. */

@@ -2,7 +2,7 @@ import { Bot } from "../src/game/ai/bot";
 import { Driver } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
 import { type CarDef, CARS, carOf, SHERSHEN, SKAT } from "../src/game/content/cars";
-import { ITEMS } from "../src/game/content/items";
+import { ITEM_IDS } from "../src/game/content/items";
 import { AUTOPILOT, type BotFight, type BotSkill, LEVELS, RIVALS } from "../src/game/content/rivals";
 import { STOCK, tuneCar, tuneFront } from "../src/game/content/upgrades";
 import { COMBAT, ROCKET, type RocketDef, SHOTGUN, TRAPS } from "../src/game/content/weapons";
@@ -14,6 +14,7 @@ import { Simulation } from "../src/game/sim/sim";
 import { layTrap } from "../src/game/sim/traps";
 import { createCommands, landed } from "../src/game/sim/types";
 import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
+import { afterStop, countItems, PILOT, PILOT_FIGHT, season } from "./journal";
 import { speedway } from "./speedway";
 import { steer } from "./steering";
 
@@ -194,7 +195,7 @@ function levels(): void {
         const cmd = createCommands();
         const rivals = sim.racers.slice(1);
         while (sim.time < 260 && sim.racers.some((r) => r.race.finish === null)) {
-          if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.arsenal);
+          if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.field);
           match.step(cmd);
           for (const e of sim.events) {
             if ((e.type === "launch" || e.type === "shot") && e.by !== player.id) shots += 1;
@@ -314,87 +315,79 @@ function rockets(): void {
   );
 }
 
-/** Третий слот: что меняют предметы в гонке и не стала ли одна ветка всегда выгоднее. */
-function items(): void {
-  console.log("### Развилка с предметами: второй круг хорошего водителя, с\n");
-  const forks = KITS.filter((kit) => kit.track.pickups.length > 0).flatMap((kit) =>
-    CARS.map((def) => {
-      const { track, routes } = kit;
-      const [branch] = track.branches;
-      /** from — с какого метра круга включено нитро, null — без него. */
-      const lap = (long: boolean, from: number | null) => {
-        const sim = new Simulation(track, [{ id: "solo", def, grid: { at: -14, offset: 0 } }]);
-        const [car] = sim.racers;
-        const bot = new Bot(routes, { pace: 0.9, line: 0.9, reaction: 0.1, mistakes: 0, longWay: long ? 1 : 0 }, seeded(1));
-        const cmd = createCommands();
-        let used = false;
-        while (car.race.laps.length < 2 && sim.time < 150) {
-          bot.drive(car, sim.racers, cmd);
-          if (from !== null && !used && car.race.lap === 2 && car.location.progress >= from) {
-            car.fighter.nitro = ITEMS.nitro.seconds;
-            used = true;
-          }
-          sim.step([cmd]);
-        }
-        sim.dispose();
-        return car.race.laps[1].time;
+/** Ящики: журнал 20 гонок на уровень и трассу, одни и те же зёрна. */
+function crates(): void {
+  const RACES = 20;
+  console.log(`### Ящики: ${RACES} гонок на уровень и трассу, игрок средней руки\n`);
+  const seasons = KITS.flatMap((kit) => LEVELS.map((level) => ({ name: [kit.name, level.name], s: season(kit, level.id, RACES) })));
+  const share = (part: number, all: number) => `${num((100 * part) / Math.max(1, all), 0)} %`;
+  table(
+    ["Трасса", "Уровень", "Подборов на машину", "Применено", "Выброшено", "Берёт 1-й", "2-й", "3-й", "4-й", "Смен лидера", "Место игрока", "4-й позади 1-го, с", "Игрок один, доля времени"],
+    seasons.map(({ name, s }) => {
+      const at = (place: number) => {
+        const own = s.passes.filter((p) => p.place === place);
+        return share(own.filter((p) => p.got !== null).length, own.length);
       };
-      // Нитро бережливый игрок включает там, где оно даст больше всего.
-      const best = (long: boolean) => {
-        const spots = Array.from({ length: 6 }, (_, i) => branch.from + 20 + (i * (track.main.length - branch.from - 40)) / 5);
-        return Math.min(...spots.map((at) => lap(long, at)));
-      };
-      const nitroOn = (path: string) => track.pickups.some((g) => g.spots.some((s) => s.path === path && s.items[0] === "nitro"));
-      const [main, side] = [lap(false, null), lap(true, null)];
-      return [kit.name, `«${def.name}»`, num(main), nitroOn("main") ? num(best(false)) : "–", num(side), nitroOn(branch.id) ? num(best(true)) : "–"];
+      const mine = s.finishes.filter((f) => f.id === "player");
+      return [
+        ...name,
+        num(s.passes.filter((p) => p.got !== null).length / RACES / 4, 1),
+        num(s.uses.length / RACES / 4, 1),
+        num(s.dumped / RACES / 4, 1),
+        ...[1, 2, 3, 4].map(at),
+        num(s.leads / RACES, 1),
+        num(mine.reduce((sum, f) => sum + f.place, 0) / RACES, 1),
+        num(median(s.finishes.filter((f) => f.place === 4).map((f) => f.gap)), 1),
+        share(s.alone, s.seconds),
+      ];
     }),
   );
-  table(["Трасса", "Машина", "Главный путь", "и нитро с него", "Ветка", "и нитро с неё"], forks);
 
-  console.log("### Гонки с предметами и без: 20 на уровень «Середньо», на машину за гонку\n");
-  const rows = KITS.flatMap((kit) =>
-    [false, true].map((on) => {
-      const RACES = 20;
-      const laps: number[] = [];
-      const places: number[] = [];
-      const n = { picked: 0, used: 0, blocked: 0, hits: 0, breaches: 0, long: 0, all: 0 };
-      for (let seed = 1; seed <= RACES; seed++) {
-        const match = new Match(kit.track, seed, STARTER, kit.routes, { items: on });
-        const { sim, player } = match;
-        const pilot = new Bot(kit.routes, PILOT, seeded(seed + 900), PILOT_FIGHT);
-        const cmd = createCommands();
-        const on2 = new Set<string>();
-        while (sim.time < 200 && sim.racers.some((r) => r.race.finish === null)) {
-          if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.arsenal);
-          match.step(cmd);
-          for (const e of sim.events) if (e.type === "use") n.used += 1;
-          for (const r of sim.racers) {
-            if (r.location.path !== "main") on2.add(`${r.id} ${r.race.lap}`);
-            for (const e of r.events) {
-              if (e.type === "pickup") n.picked += 1;
-              if (e.type === "lap") n.all += 1;
-              if (e.type !== "hurt") continue;
-              if (e.result === "blocked") n.blocked += 1;
-              if (landed(e.result)) n.hits += 1;
-              if (e.result === "breach") n.breaches += 1;
-            }
-          }
-        }
-        n.long += on2.size;
-        for (const r of sim.racers) laps.push(...r.race.laps.map((l) => l.time));
-        places.push(sim.placeOf(player));
-        sim.dispose();
-      }
-      const each = (v: number) => num(v / RACES / 4, 1);
-      return [kit.name, on ? "есть" : "нет", num(median(laps)), num(places.reduce((a, b) => a + b, 0) / RACES, 1), each(n.picked), each(n.used), each(n.blocked), each(n.hits), each(n.breaches), `${num((100 * n.long) / n.all, 0)} %`];
+  console.log("### «Шаленство» в тех же гонках\n");
+  table(
+    ["Трасса", "Уровень", "Гонок, где его взял последний", "Гонок, где выиграл его обладатель", "Замен лидеру за гонку", "Последний после первого круга выиграл"],
+    seasons.map(({ name, s }) => [...name, share(s.lastFrenzy, RACES), share(s.frenzyWins, RACES), num(s.swapped / RACES, 2), share(s.comebacks, RACES)]),
+  );
+
+  console.log("### Что выпало по местам, все гонки вместе\n");
+  const passes = seasons.flatMap(({ s }) => s.passes).filter((p) => p.got !== null);
+  table(
+    ["Место за 30 м до ряда", "Подборов", ...ITEM_IDS],
+    [1, 2, 3, 4].map((place) => {
+      const own = passes.filter((p) => p.place === place);
+      const count = countItems(own.map((p) => p.got));
+      return [String(place), String(own.length), ...ITEM_IDS.map((id) => share(count[id], own.length))];
     }),
   );
-  table(["Трасса", "Предметы", "Круг, с", "Среднее место игрока", "Подобрано", "Применено", "Щит погасил", "Попадания", "Пробои", "Круги через ветку"], rows);
+
+  console.log("### Отставание от машины впереди: до предмета и через 5 с, медиана, с\n");
+  const uses = seasons.flatMap(({ s }) => s.uses).filter((u) => u.before !== null && u.after !== null);
+  table(
+    ["Предмет", "Применений", "До", "Через 5 с", "Обогнали за 5 с"],
+    ITEM_IDS.map((id) => {
+      const own = uses.filter((u) => u.item === id);
+      return [id, String(own.length), num(median(own.map((u) => u.before!))), num(median(own.map((u) => u.after!))), share(own.filter((u) => u.after === 0).length, own.length)];
+    }),
+  );
 }
 
-/** Игрок средней руки в гонках-замерах. */
-const PILOT: BotSkill = { pace: 0.72, line: 0.7, reaction: 0.2, mistakes: 0.5, longWay: 0 };
-const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
+/** Одна ошибка игрока: стоит столько-то секунд на первом круге. Возвращается ли он к группе. */
+function mistake(): void {
+  const RACES = 12;
+  console.log(`### Игрок средней руки один раз остановился на первом круге: ${RACES} гонок\n`);
+  const rows = KITS.flatMap((kit) =>
+    LEVELS.map(({ id: level, name }) => {
+      const gaps = ([0, 2.5] as const).map((stop) => Array.from({ length: RACES }, (_, i) => afterStop(kit, level, i + 1, stop)));
+      const line = (runs: readonly ReturnType<typeof afterStop>[]) => [
+        num(median(runs.map((r) => r.lap1)), 1),
+        num(median(runs.map((r) => r.end)), 1),
+        num(runs.reduce((sum, r) => sum + r.place, 0) / RACES, 1),
+      ];
+      return [kit.name, name, ...line(gaps[0]), ...line(gaps[1]), `${gaps[1].filter((r) => r.lost).length} из ${RACES}`];
+    }),
+  );
+  table(["Трасса", "Уровень", "Без ошибки: до ближайшего после 1-го круга, с", "на финише", "место", "С остановкой 2,5 с: после 1-го круга", "на финише", "место", "Отстал и не догнал"], rows);
+}
 
 /** Кто выигрывает: три игрока разного умения на «Середньо» и «Складно», с предметами. */
 function wins(): void {
@@ -417,7 +410,7 @@ function wins(): void {
           const pilot = new Bot(kit.routes, skill, seeded(i + 901), fight);
           const cmd = createCommands();
           while (sim.time < 260 && player.race.finish === null) {
-            if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.arsenal);
+            if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.field);
             match.step(cmd);
           }
           const place = sim.placeOf(player);
@@ -431,6 +424,6 @@ function wins(): void {
   table(["Трасса", "Уровень", ...players.map(([name]) => name)], rows);
 }
 
-const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, rockets, items, wins };
+const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, rockets, crates, mistake, wins };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

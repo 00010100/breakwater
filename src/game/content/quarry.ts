@@ -76,23 +76,11 @@ export const QUARRY: TrackDef = {
     { id: "hairpin", path: "main", from: 92, to: 130, offset: 3.4, width: 3.2 },
     { id: "upper", path: "upper", from: 48, to: 92, offset: 0, width: 3.2 },
   ],
-  // Ветки по времени равны, а заряд лежит на верхней. Поэтому нитро на нижней.
-  pickups: [
-    {
-      id: "fork",
-      spots: [
-        { path: "main", at: 405, offset: 0, items: ["nitro"], sign: { at: 353, offset: -3 } },
-        { path: "upper", at: 39, offset: 0, items: ["shield"], sign: { at: 353, offset: 3 } },
-      ],
-    },
-    // Второй раз за круг, вдали от развилки.
-    {
-      id: "straight",
-      spots: [
-        { path: "main", at: 44, offset: -3.4, items: ["impulse", "interceptor", "repair"] },
-        { path: "main", at: 44, offset: 3.4, items: ["emp", "repair", "interceptor"] },
-      ],
-    },
+  // Перед шпилькой, на серпантине и у белой стены. На серпантине узко, там ящиков три.
+  crates: [
+    { id: "crusher", at: 50 },
+    { id: "serpentine", at: 287 },
+    { id: "wall", at: 586 },
   ],
   grid: [
     { at: -8, offset: -2.8 },

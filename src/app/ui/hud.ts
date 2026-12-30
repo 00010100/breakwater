@@ -191,6 +191,7 @@ export class Hud {
 
   sync(s: Settings): void {
     this.pads.dataset.mode = s.steering;
+    this.weapons.dumpButton = s.dumpButton;
     const map = mapOf(s.keys);
     if (map !== this.keymap) {
       this.keymap = map;
@@ -229,6 +230,8 @@ export class Hud {
       }
       // На первых заездах заодно и что предмет делает.
       if (e.type === "pickup") this.say(this.teach ? `${ITEM_NAME[e.item]} · ${ITEM_TEXT[e.item]}` : ITEM_NAME[e.item], this.teach ? 2.4 : NOTE_SECONDS, "good");
+      if (e.type === "dumped") this.say(`Викинуто: ${ITEM_NAME[e.item].toLowerCase()}`, 1);
+      if (e.type === "swapped") this.say(`Ти перший: замість «${ITEM_NAME[e.from]}» — ${ITEM_NAME[e.item].toLowerCase()}`, 2.2);
       if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "guard");
       if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");
       if (e.type === "hurt" && e.result === "hit") {

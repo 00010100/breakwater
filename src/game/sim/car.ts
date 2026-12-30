@@ -38,11 +38,13 @@ export interface Condition {
   thrust: number;
   /** Предел скорости на этом покрытии. */
   speed: number;
+  /** Сопротивление воздуха: чем оно меньше, тем выше предел при той же тяге. */
+  air: number;
   /** Трение о борт: какую долю скорости оно снимает за секунду, 1/с. */
   scrape: number;
 }
 
-export const HEALTHY: Readonly<Condition> = { grip: 1, thrust: 1, speed: 1, scrape: 0 };
+export const HEALTHY: Readonly<Condition> = { grip: 1, thrust: 1, speed: 1, air: 1, scrape: 0 };
 
 /** За сколько секунд тяга возвращается после тормоза. */
 export const THROTTLE_SECONDS = 0.15;
@@ -91,7 +93,7 @@ export function drive(
     const air = f / def.maxSpeed;
     // Грунт держит сам: на нём машина не разгоняется дальше своего предела.
     const ground = Math.min(1, Math.abs(air) / condition.speed);
-    f += def.engineAccel * (throttle * condition.thrust - Math.sign(f) * Math.max(air * air, ground * ground)) * dt;
+    f += def.engineAccel * (throttle * condition.thrust - Math.sign(f) * Math.max(air * air * condition.air, ground * ground)) * dt;
   }
   f *= fade(condition.scrape * dt);
 

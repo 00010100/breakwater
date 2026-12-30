@@ -1,16 +1,16 @@
-import { ITEMS, type ItemId } from "../content/items";
+import type { ItemId } from "../content/items";
 import type { BotFight, BotSkill } from "../content/rivals";
-import type { Arsenal } from "../sim/arsenal";
 import { approach, clamp, localVelocity } from "../sim/car";
 import { hypot } from "../sim/math";
 import type { Racer } from "../sim/racer";
 import type { Threat } from "../sim/threats";
-import { itemAt, MAIN } from "../sim/track";
+import type { Simulation } from "../sim/sim";
+import { MAIN } from "../sim/track";
 import type { Trap } from "../sim/traps";
 import { type Commands, createCommands } from "../sim/types";
 import { reachFor, steerTo } from "./driver";
 import { type Chaser, Gunner, STRAIGHT } from "./gunner";
-import { ItemUser, type Outlook } from "./itemUser";
+import { ItemUser, type Move, type Outlook } from "./itemUser";
 import type { Random } from "./random";
 import type { Route, RoutePosition } from "./route";
 
@@ -39,8 +39,6 @@ const DETOUR_SECONDS = 1.3;
 const FORK_FROM = 70;
 /** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
 const CHARGE_WORTH = [0.9, 0.4, 0.05, 0];
-/** Сколько секунд сильному боту стоит предмет, если слот пуст. Нитро он и сам отыграет на прямой. */
-const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15, repair: 0.2, interceptor: 0.25, emp: 0.15 };
 /** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
 const TRAFFIC_WORTH = 0.4;
 /** Соперники дальше этого в бою не участвуют, метры. */
@@ -51,6 +49,14 @@ const ROCKET_SOON = 0.9;
 const AIM_NEAR = 60;
 /** Ловушку ближе этого уже не объехать, метры. */
 const TRAP_NEAR = 9;
+/** За сколько метров до ряда бот выбирает ящик. */
+const CRATES_FROM = { line: 46, charge: 58, full: 70 } as const;
+/** А за столько освобождает под него слот. */
+const ROW_NEAR = 45;
+/** К ящику бот сворачивает резче, чем меняет полосу. */
+const SWERVE = 1.4;
+/** Дороже этого крюк за ящиком того не стоит. */
+const CRATE_LIMIT = 3.6;
 /** Ловушка ближе этого к цели объезда мешает до неё доехать, метры. */
 const TRAP_BESIDE = 14;
 /** Насколько далеко вперёд смотреть, хватит ли места для нитро, метры. */
@@ -64,6 +70,8 @@ interface Seen {
   gap: number;
   offset: number;
   speed: number;
+  /** Как быстро смещается вправо, м/с. */
+  drift: number;
 }
 
 /** Ловушка глазами бота. */
@@ -86,12 +94,14 @@ interface Decision {
   /** В кого стрелять. */
   fireAt: Racer | null;
   trap: boolean;
-  /** Применить этот предмет. Пока бот нажимал, слот мог смениться. */
+  /** Применить или выбросить этот предмет. Пока бот нажимал, слот мог смениться. */
   item: ItemId | null;
+  move: Move | null;
 }
 
-/** Куда бот сворачивает с гоночной линии: полоса подзарядки или предмет. */
+/** Куда бот сворачивает с гоночной линии: полоса подзарядки или ящик. */
 interface Goal {
+  id: string;
   /** Метры маршрута и сдвиг от центра дороги. */
   from: number;
   to: number;
@@ -99,8 +109,9 @@ interface Goal {
 }
 
 /** Что летает и лежит на трассе. */
-type Field = Pick<Arsenal, "traps" | "rockets">;
-const EMPTY: Field = { traps: [], rockets: [] };
+type Field = Simulation["field"];
+type Row = Field["rows"][number];
+const EMPTY: Field = { traps: [], rockets: [], rows: [] };
 const IDLE = createCommands();
 
 /**
@@ -137,6 +148,8 @@ export class Bot {
   /** Куда бот сворачивает, и насколько он уже там, 0–1. */
   private detour: Goal | null = null;
   private pull = 0;
+  /** С какого такта выбранный ящик уже не свободен: бот замечает это не сразу. */
+  private lost = Infinity;
   /** Сдвиг этого места от центра дороги, метры. */
   private strip = 0;
   /** На сколько секунд каждая ветка дольше главного пути. */
@@ -173,12 +186,15 @@ export class Bot {
       // Пока бот нажимал, цель могла уйти или смениться на ту, что его не видела.
       out.fire ||= next.fireAt !== null && this.gunner!.locked(next.fireAt);
       out.trap ||= next.trap;
-      out.boost ||= next.item !== null && next.item === self.fighter.item;
+      const same = next.item !== null && next.item === self.fighter.item;
+      out.boost ||= same && next.move === "use";
+      out.dump ||= same && next.move === "dump";
       this.lane = next.lane;
     }
 
     // Перестроение занимает время и на малой скорости идёт медленнее.
     this.shift = approach(this.shift, this.lane * LANE_WIDTH, shiftRate(speed) / 60);
+    if (this.detour) this.strip = this.pull < 0.2 ? this.detour.offset : approach(this.strip, this.detour.offset, (SWERVE * shiftRate(speed)) / 60);
     this.pull = approach(this.pull, this.detour ? 1 : 0, 1 / (60 * DETOUR_SECONDS));
 
     const { def, car } = self;
@@ -234,7 +250,8 @@ export class Bot {
       const gap = this.route.ahead(me.r, at.r);
       if (gap < -10 || gap > SIGHT) continue;
       const p = this.route.center(at.r);
-      seen.push({ gap, offset: at.offset, speed: o.car.vx * p.tx + o.car.vy * p.ty });
+      const { vx, vy } = o.car;
+      seen.push({ gap, offset: at.offset, speed: vx * p.tx + vy * p.ty, drift: vx * p.ty - vy * p.tx });
     }
     return seen;
   }
@@ -244,11 +261,11 @@ export class Bot {
     me: RoutePosition,
     speed: number,
     all: readonly Racer[],
-    { traps, rockets }: Field,
+    { traps, rockets, rows }: Field,
   ): void {
     const seen = self.ghost ? [] : this.see(all, self, me);
     const hazards = self.ghost ? [] : this.spot(traps, self, me);
-    this.chooseDetour(self, me, hazards);
+    this.chooseDetour(self, me, speed, seen, hazards, rows);
     const held = (this.tick - this.intentSince) / 60 < HOLD_SECONDS;
     const lane = held ? this.intent : this.chooseLane(me, speed, seen, hazards);
     if (lane !== this.intent) {
@@ -257,13 +274,13 @@ export class Bot {
     }
     this.orders.fire = false;
     this.orders.trap = false;
-    let useItem = false;
+    let move: Move | null = null;
     if (this.gunner) {
       const bend = this.bendAhead(me.r, self.aim?.distance ?? 0);
       const here = Math.abs(this.route.center(me.r).curvature);
       const threat = this.route.incoming(rockets, self);
-      this.gunner.think(self, THINK_TICKS / 60, this.chasers(self, me, all), bend, here, this.passedPickup(me), threat, this.orders);
-      useItem = this.items!.think(self, THINK_TICKS / 60, this.outlook(self, me, speed, all, hazards, threat));
+      this.gunner.think(self, THINK_TICKS / 60, this.chasers(self, me, all), bend, here, this.passedRow(me, rows), threat, this.orders);
+      move = this.items!.think(self, THINK_TICKS / 60, this.outlook(self, me, speed, all, hazards, threat, rows));
     }
     this.pending.push({
       at: this.tick + Math.round(this.skill.reaction * 60),
@@ -271,13 +288,14 @@ export class Bot {
       follow: this.followSpeed(me, seen),
       fireAt: this.orders.fire ? (self.aim?.target ?? null) : null,
       trap: this.orders.trap,
-      item: useItem ? self.fighter.item : null,
+      item: move ? self.fighter.item : null,
+      move,
     });
     this.maybeSlip();
   }
 
   /** Угрозы и место для нитро. */
-  private outlook(self: Racer, me: RoutePosition, speed: number, all: readonly Racer[], hazards: readonly Hazard[], threat: Threat | null): Outlook {
+  private outlook(self: Racer, me: RoutePosition, speed: number, all: readonly Racer[], hazards: readonly Hazard[], threat: Threat | null, rows: readonly Row[]): Outlook {
     const { car } = self;
     const flying = threat !== null && threat.eta! < ROCKET_SOON;
     const ahead = this.offsetAt(me.r + TRAP_NEAR / 2, this.shift);
@@ -287,6 +305,11 @@ export class Bot {
       struck: flying || hazards.some((h) => h.gap < TRAP_NEAR && Math.abs(h.offset - ahead) < h.reach),
       nearest: Math.min(...all.filter((o) => o !== self && o.solid).map((o) => hypot(o.car.x - car.x, o.car.y - car.y))),
       bending: Math.abs(this.route.center(me.r).curvature) > STRAIGHT,
+      first: all.every((o) => o === self || (o.race.finish === null && o.distance <= self.distance)),
+      row: self.race.lap > 0 && rows.some((row) => {
+        const gap = this.route.ahead(me.r, this.route.along(MAIN, row.at)!);
+        return gap > 0 && gap < ROW_NEAR && !self.race.pickups.includes(row.id) && row.crates.some((c) => c.wait === 0);
+      }),
       company: all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE),
     };
   }
@@ -300,10 +323,10 @@ export class Bot {
     return NITRO_SIGHT;
   }
 
-  /** Место с предметом только что осталось позади: туда же поедут и остальные. */
-  private passedPickup(me: RoutePosition): boolean {
-    return this.route.pickups.some(({ spot }) => {
-      const behind = -this.route.ahead(me.r, this.route.along(spot.path, spot.at)!);
+  /** Ряд ящиков только что остался позади: туда же поедут и остальные. */
+  private passedRow(me: RoutePosition, rows: readonly Row[]): boolean {
+    return rows.some((row) => {
+      const behind = -this.route.ahead(me.r, this.route.along(MAIN, row.at)!);
       return behind > 2 && behind < 9;
     });
   }
@@ -354,45 +377,106 @@ export class Bot {
     return bend;
   }
 
-  /** Свернуть на полосу подзарядки или к предмету. Что ближе, то и важнее. */
-  private chooseDetour(self: Racer, me: RoutePosition, hazards: readonly Hazard[]): void {
+  /** Свернуть на полосу подзарядки или к ящику. Что ближе, то и важнее. */
+  private chooseDetour(self: Racer, me: RoutePosition, speed: number, seen: readonly Seen[], hazards: readonly Hazard[], rows: readonly Row[]): void {
+    const was = this.detour;
     this.detour = null;
-    let nearest = DETOUR_FROM;
-    for (const goal of this.goals(self, me)) {
+    let nearest = Infinity;
+    const free = (goal: Goal) => {
+      const [from, to] = [goal.from, goal.to].map((r) => this.route.ahead(me.r, r));
+      return !hazards.some((h) => h.gap > from - TRAP_BESIDE && h.gap < to + TRAP_BESIDE && Math.abs(h.offset - goal.offset) < h.reach);
+    };
+    const consider = (goal: Goal | null) => {
+      if (!goal) return;
       const from = this.route.ahead(me.r, goal.from);
-      if (from >= nearest || this.route.ahead(me.r, goal.to) < 0) continue;
-      const to = this.route.ahead(me.r, goal.to);
-      if (hazards.some((h) => h.gap > from - TRAP_BESIDE && h.gap < to + TRAP_BESIDE && Math.abs(h.offset - goal.offset) < h.reach)) continue;
+      if (from >= nearest || this.route.ahead(me.r, goal.to) < 0) return;
       nearest = from;
       this.detour = goal;
-      this.strip = goal.offset;
-    }
+    };
+    for (const strip of this.chargeStrips(self)) if (this.route.ahead(me.r, strip.from) < DETOUR_FROM && free(strip)) consider(strip);
+    for (const row of rows) consider(this.chooseCrate(self, me, speed, seen, free, row, was));
   }
 
-  /** Что боту сейчас нужно: полосы — с пустой батареей, предметы — с пустым слотом. */
-  private goals({ race, fighter }: Racer, me: RoutePosition): Goal[] {
+  /** Полосы подзарядки, если батарея пуста. */
+  private chargeStrips({ race, fighter }: Racer): Goal[] {
     const { fight, route } = this;
-    const goals: Goal[] = [];
-    if (!fight || race.lap === 0 || race.finish !== null) return goals;
-    if (fighter.energy <= fight.recharge) {
-      for (const { id, path, from, to, offset } of route.strips) {
-        if (!race.strips.includes(id)) goals.push({ from: route.along(path, from)!, to: route.along(path, to)! - 8, offset });
+    if (!fight || race.lap === 0 || race.finish !== null || fighter.energy > fight.recharge) return [];
+    return route.strips
+      .filter(({ id }) => !race.strips.includes(id))
+      .map(({ id, path, from, to, offset }) => ({ id, from: route.along(path, from)!, to: route.along(path, to)! - 8, offset }));
+  }
+
+  /**
+   * Свободный ящик в ряду впереди. Что в нём, бот не знает. Лёгкий едет к
+   * ближайшему, средний уступает тот, к которому соперник ближе, сильный
+   * считает, где все окажутся у ряда, и помнит, когда ящик вернётся.
+   */
+  private chooseCrate(
+    self: Racer,
+    me: RoutePosition,
+    speed: number,
+    seen: readonly Seen[],
+    free: (goal: Goal) => boolean,
+    { id, at, crates }: Row,
+    was: Goal | null,
+  ): Goal | null {
+    const { race, fighter } = self;
+    if (!this.fight || race.lap === 0 || race.pickups.includes(id) || fighter.item !== null) return null;
+    const plan = this.fight.plan ?? "charge";
+    const r = this.route.along(MAIN, at)!;
+    const gap = this.route.ahead(me.r, r);
+    if (gap <= 0 || gap > CRATES_FROM[plan]) return null;
+    const eta = gap / Math.max(8, speed);
+    const line = this.offsetAt(r, this.shift);
+    const limit = this.route.limit(r);
+    const claimed = plan === "line" ? new Set<number>() : this.claims(seen, gap, eta, crates);
+    let best: Goal | null = null;
+    let least = CRATE_LIMIT;
+    crates.forEach(({ offset, wait }, i) => {
+      const goal = { id: `${id}:${i}`, from: r, to: r, offset: clamp(offset, -limit, limit) };
+      const back = wait / 60;
+      const same = was?.id === goal.id;
+      if (wait > 0 && !(plan === "full" && back < eta - 0.2)) {
+        // Ящик взяли у бота перед носом: увидит он это через свою обычную задержку.
+        if (!same) return;
+        this.lost = Math.min(this.lost, this.tick);
+        if ((this.tick - this.lost) / 60 >= this.skill.reaction) return;
       }
-    }
-    // Простой бот за предметами не гоняется: берёт то, что лежит на пути.
-    if (fighter.item === null && fight.plan !== "line") {
-      const spots = route.pickups.filter((p) => !race.pickups.includes(p.id) && this.wants(itemAt(p.spot, race.lap), fighter));
-      for (const id of new Set(spots.map((p) => p.id))) {
-        // Из группы нужен один: сильный выбирает, что полезнее, средний — что ближе.
-        const group = spots.filter((p) => p.id === id);
-        const worth = ({ spot }: (typeof group)[number]) =>
-          fight.plan === "full" ? ITEM_WORTH[itemAt(spot, race.lap)] : -Math.abs(spot.offset - me.offset);
-        const { spot } = group.reduce((a, b) => (worth(b) > worth(a) ? b : a));
-        const at = route.along(spot.path, spot.at)!;
-        goals.push({ from: at, to: at, offset: spot.offset });
+      if (!free(goal)) return;
+      const run = Math.abs(goal.offset - me.offset);
+      let cost = 0.11 * Math.abs(goal.offset - (plan === "line" ? me.offset : line)) - (same ? 0.4 : 0);
+      if (run > SWERVE * shiftRate(speed) * eta + 1.2) cost += 4;
+      if (plan !== "line") {
+        if (claimed.has(i)) cost += plan === "full" ? 2.4 : 1.8;
+        for (const o of seen) {
+          // Между ботом и ящиком чужой борт.
+          const between = Math.abs(o.gap) <= ALONGSIDE && (goal.offset - me.offset) * (o.offset - me.offset) > 0 && Math.abs(o.offset - me.offset) < run + SIDE_CLEARANCE;
+          if (between) cost += 2;
+        }
       }
+      if (cost < least) {
+        least = cost;
+        best = goal;
+      }
+    });
+    if ((best as Goal | null)?.id !== was?.id) this.lost = Infinity;
+    return best;
+  }
+
+  /** Какие ящики заберут те, кто впереди: каждый по очереди берёт ближайший к себе. Сильный видит и куда они смещаются. */
+  private claims(seen: readonly Seen[], gap: number, eta: number, crates: Row["crates"]): Set<number> {
+    const drift = this.fight?.plan === "full" ? Math.min(1, eta) : 0;
+    const taken = new Set<number>();
+    for (const o of seen.filter((q) => q.gap > -2 && q.gap < gap).sort((a, b) => b.gap - a.gap)) {
+      const there = o.offset + o.drift * drift;
+      let near = -1;
+      crates.forEach(({ offset, wait }, i) => {
+        if (wait > 0 || taken.has(i)) return;
+        if (near < 0 || Math.abs(offset - there) < Math.abs(crates[near].offset - there)) near = i;
+      });
+      if (near >= 0) taken.add(near);
     }
-    return goals;
+    return taken;
   }
 
   private chooseLane(
@@ -492,7 +576,7 @@ export class Bot {
       case "full": {
         // Без соперников рядом заряд подождёт, а время не вернётся.
         const fighting = all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE);
-        const worth = CHARGE_WORTH[energy] * (fighting ? 1 : 0.4) + (busy ? TRAFFIC_WORTH : 0) + this.itemWorth(self, fork);
+        const worth = CHARGE_WORTH[energy] * (fighting ? 1 : 0.4) + (busy ? TRAFFIC_WORTH : 0);
         return this.costOf(fork, self) < worth;
       }
       default: {
@@ -501,21 +585,6 @@ export class Bot {
         return this.random() < (empty ? 1 : this.skill.longWay + (busy ? 0.3 : 0));
       }
     }
-  }
-
-  /** Ремкомплект с целой бронёй только займёт слот. */
-  private wants(item: ItemId, { armour, maxArmour }: Racer["fighter"]): boolean {
-    return item !== "repair" || maxArmour - armour >= ITEMS.repair.armour;
-  }
-
-  /** Насколько предмет на ветке нужнее того, что лежит на главном пути, секунды. */
-  private itemWorth({ fighter, race }: Racer, fork: Route): number {
-    if (fighter.item !== null) return 0;
-    const sum = (own: Route, other: Route) =>
-      own.pickups
-        .filter((p) => !race.pickups.includes(p.id) && !other.pickups.some((q) => q.spot === p.spot))
-        .reduce((all, p) => all + ITEM_WORTH[itemAt(p.spot, race.lap)], 0);
-    return sum(fork, this.routes[0]) - sum(this.routes[0], fork);
   }
 
   /** На сколько секунд круг через ветку дольше обычного. */

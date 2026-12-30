@@ -75,8 +75,10 @@ export interface RaceState {
   lapTime: number;
   touches: number;
   strips: string[];
-  /** Группы предметов, из которых машина на этом круге уже взяла. */
+  /** Ряды ящиков, из которых машина на этом круге уже взяла. */
   pickups: string[];
+  /** «Шаленство» уже выпадало: за гонку оно одно, даже если его выбросили. */
+  frenzied: boolean;
   returns: number;
   laps: LapRecord[];
   best: number | null;
@@ -109,8 +111,14 @@ export type SimEvent =
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
-  /** Предмет лёг в третий слот. */
-  | { type: "pickup"; item: ItemId }
+  /** Предмет из ящика лёг в третий слот. place — место в момент касания, ранний ряд у всех один. */
+  | { type: "pickup"; item: ItemId; row: string; place: number }
+  /** Предмет выброшен, слот свободен. */
+  | { type: "dumped"; item: ItemId }
+  /** Предмет в слоте сменился сам: лидеру «Шаленство» не положено. */
+  | { type: "swapped"; from: ItemId; item: ItemId }
+  /** «Шаленство» кончилось. */
+  | { type: "calmed" }
   /** В эту машину попали. by — чья атака. */
   | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
@@ -130,6 +138,8 @@ export type WorldEvent =
   /** Выстрел дробью: куда долетел каждый заряд и попал ли он в машину. */
   | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
+  /** Машина открыла ящик. */
+  | { type: "crate"; x: number; y: number; by: string }
   /** Машина применила предмет. */
   | { type: "use"; x: number; y: number; by: string; item: ItemId }
   /** Мина машины by взорвалась вместе с ракетой машины of. */

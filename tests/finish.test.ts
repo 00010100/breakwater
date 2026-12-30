@@ -63,7 +63,7 @@ describe("последний на трассе", () => {
 
   it("доезжает на круг позже и получает обычную награду один раз", () => {
     const { profile, match, book } = leftBehind("single");
-    drive(match, 5, true, () => match.player.race.finish !== null || match.sim.time > 199);
+    drive(match, 5, true, () => match.player.race.finish !== null || match.sim.time > 260);
     expect(match.player.race.finish).not.toBeNull();
     for (let i = 0; i < 200; i++) {
       book.watch(match);

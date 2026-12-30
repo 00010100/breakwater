@@ -1379,6 +1379,10 @@ kbd {
   --tint: #5cb8ff;
 }
 
+.weapon[data-kind="frenzy"] {
+  --tint: #ff6a4a;
+}
+
 .weapon .icon {
   width: 46px;
   height: 46px;
@@ -1467,6 +1471,48 @@ kbd {
   font: italic 900 15px/1.2 var(--font);
   text-align: center;
   transform: translateX(-50%);
+}
+
+/* Чем выбросить предмет. С пустым слотом выбрасывать нечего. */
+.weapon kbd.dump {
+  bottom: auto;
+  top: -12px;
+  left: 6px;
+  min-width: 0;
+  background: #c9ced6;
+  font-size: 13px;
+  transform: none;
+}
+
+.weapon[data-state="empty"] kbd.dump,
+.weapon[data-state="working"] kbd.dump {
+  display: none;
+}
+
+/* Кнопка сброса на телефоне, если её включили. */
+.dumper {
+  display: none;
+  position: absolute;
+  right: calc(134px + var(--right));
+  bottom: calc(172px + var(--bottom));
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 21px;
+  background: rgba(24, 26, 31, 0.82);
+  color: #c9ced6;
+  opacity: 0.45;
+}
+
+.dumper.full {
+  opacity: 1;
+}
+
+.dumper svg {
+  width: 22px;
+  height: 22px;
 }
 
 .label {
@@ -2055,6 +2101,7 @@ kbd {
 .solo .power,
 .solo .targets,
 .solo .weapon,
+.solo .dumper,
 .alone .place,
 .alone .table {
   display: none;
@@ -2254,7 +2301,12 @@ kbd {
     bottom: calc(160px + var(--bottom));
   }
 
+  .dumper.on {
+    display: flex;
+  }
+
   .weapon kbd,
+  .weapon kbd.dump,
   .hints.on,
   .mouse-only,
   .teach .keys {

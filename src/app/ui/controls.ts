@@ -27,6 +27,10 @@ const STEERING: readonly { id: SteeringMode; name: string }[] = [
   { id: "buttons", name: "Кнопки" },
   { id: "drag", name: "Слайд" },
 ];
+const DUMPING: readonly { id: "swipe" | "button"; name: string }[] = [
+  { id: "swipe", name: "Свайп" },
+  { id: "button", name: "І кнопка" },
+];
 const STEERING_TEXT: Record<SteeringMode, string> = {
   buttons: "Кермо: дві кнопки ліворуч. Палець може ковзати з однієї на другу.",
   drag: "Кермо: поклади палець ліворуч і веди. Що далі зсунув, то сильніше поворот.",
@@ -53,6 +57,7 @@ export interface ControlsActions {
   chooseScheme(scheme: SchemeId): void;
   resetKeys(): void;
   chooseSteering(mode: SteeringMode): void;
+  setDumpButton(on: boolean): void;
   closeControls(): void;
 }
 
@@ -69,6 +74,7 @@ export class ControlsSheet {
   private readonly clashText: HTMLElement;
   private readonly steering: Choice<SteeringMode>;
   private readonly steeringText: HTMLElement;
+  private readonly dumping: Choice<"swipe" | "button">;
   private readonly actions: ControlsActions;
   private tab: Tab;
   private keys: KeySettings;
@@ -119,7 +125,8 @@ export class ControlsSheet {
     const touchPane = el("div", "binding", card);
     this.steering = new Choice(touchPane, "Кермо на телефоні", STEERING, actions.chooseSteering);
     this.steeringText = el("div", "text", touchPane);
-    el("div", "text", touchPane, "Праворуч: зброя, підсилювач і гальмо. Газ автоматичний.");
+    this.dumping = new Choice(touchPane, "Викинути предмет", DUMPING, (id) => actions.setDumpButton(id === "button"));
+    el("div", "text", touchPane, "Торкнись предмета, щоб застосувати його, проведи від нього вниз, щоб викинути. Поруч зброя і гальмо, газ автоматичний.");
     this.panes = { keys: keyboard, touch: touchPane };
 
     const foot = el("div", "row", card);
@@ -186,6 +193,7 @@ export class ControlsSheet {
     this.keys = s.keys;
     this.scheme.sync(s.keys.scheme);
     this.steering.sync(s.steering);
+    this.dumping.sync(s.dumpButton ? "button" : "swipe");
     setText(this.steeringText, STEERING_TEXT[s.steering]);
     this.draw();
   }

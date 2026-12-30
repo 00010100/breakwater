@@ -22,6 +22,8 @@ interface Pad {
   badge: HTMLElement;
   key: HTMLElement;
   label: HTMLElement;
+  /** Клавиша, которая выбрасывает предмет. */
+  dump: HTMLElement | null;
   drawn: { kind: string; state: string; cool: string };
   shake: number;
 }
@@ -35,6 +37,8 @@ export class WeaponHud {
   private readonly count: HTMLElement;
   private readonly cells: HTMLElement[];
   private readonly slots: Record<Slot, Pad>;
+  /** Маленькая кнопка сброса на телефоне. */
+  private readonly dumper: HTMLElement;
   private drawnArmour = "";
   private drawnEnergy = "";
 
@@ -55,11 +59,14 @@ export class WeaponHud {
       el("i", "cool", face);
       const badge = el("i", "badge", node);
       const key = el("kbd", "", node);
+      const dump = name === "item" ? el("kbd", "dump", node) : null;
       const label = el("span", "label", node);
-      return { root: node, icon, badge, key, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
+      return { root: node, icon, badge, key, label, dump, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
     };
     this.slots = { front: pad("front"), rear: pad("rear"), item: pad("item") };
-    this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, boost: this.slots.item.root, brake };
+    this.dumper = el("div", "dumper", root);
+    this.dumper.innerHTML = ICONS.dump;
+    this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, boost: this.slots.item.root, brake, dump: this.dumper };
   }
 
   /** Подписать кнопки клавишами действующей раскладки. */
@@ -67,6 +74,12 @@ export class WeaponHud {
     setText(this.slots.front.key, keyName(map.front));
     setText(this.slots.rear.key, keyName(map.rear));
     setText(this.slots.item.key, keyName(map.boost));
+    setText(this.slots.item.dump!, `✕ ${keyName(map.dump)}`);
+  }
+
+  /** Отдельная кнопка сброса на телефоне: её включают в настройках управления. */
+  set dumpButton(on: boolean) {
+    this.dumper.classList.toggle("on", on);
   }
 
   /** Кнопку нажали, но модуль не готов. */
@@ -112,10 +125,12 @@ export class WeaponHud {
     this.showItem(player, frameSeconds);
   }
 
-  /** Предмет или то, что он делает прямо сейчас: круг тает, пока работает нитро или щит. */
+  /** Предмет или то, что он делает прямо сейчас: круг тает, пока работает нитро, щит или «Шаленство». */
   private showItem(player: RaceLike["player"], frameSeconds: number): void {
-    const { item, nitro, shield } = player.fighter;
+    const { item, nitro, shield, frenzy } = player.fighter;
+    this.dumper.classList.toggle("full", item !== null);
     if (item) return this.show("item", item, ITEM_NAME[item], player.itemDenial() ?? "ready", 0, frameSeconds);
+    if (frenzy > 0) return this.show("item", "frenzy", ITEM_NAME.frenzy, "working", 1 - frenzy / ITEMS.frenzy.seconds, frameSeconds);
     if (shield > 0) return this.show("item", "shield", ITEM_NAME.shield, "working", 1 - shield / ITEMS.shield.seconds, frameSeconds);
     if (nitro > 0) return this.show("item", "nitro", ITEM_NAME.nitro, "working", 1 - nitro / ITEMS.nitro.seconds, frameSeconds);
     this.show("item", "empty", "Порожньо", "empty", 0, frameSeconds);

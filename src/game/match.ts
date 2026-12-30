@@ -34,7 +34,7 @@ export interface MatchOptions {
   level?: LevelId;
   /** С какого места решётки стартует игрок, с 0. Обычно с последнего. */
   slot?: number;
-  /** На трассе лежат предметы третьего слота. Без них — только для замеров. */
+  /** На трассе стоят ящики. Без них — только для замеров. */
   items?: boolean;
 }
 
@@ -76,6 +76,7 @@ export class Match implements RaceLike {
       laps: LAPS,
       countdown: COUNTDOWN_SECONDS,
       items,
+      seed,
     });
   }
 
@@ -133,9 +134,9 @@ export class Match implements RaceLike {
   step(player: Commands): void {
     const { sim, commands } = this;
     if (sim.countdown === 0) {
-      const { racers, arsenal } = sim;
+      const { racers, field } = sim;
       this.bots.forEach((bot, i) => {
-        if (racers[i + 1].race.finish === null) bot.drive(racers[i + 1], racers, commands[i + 1], arsenal);
+        if (racers[i + 1].race.finish === null) bot.drive(racers[i + 1], racers, commands[i + 1], field);
       });
     }
     Object.assign(commands[0], player);
@@ -145,6 +146,6 @@ export class Match implements RaceLike {
   /** Реванш: та же трасса, новая расстановка и новые решения ботов. */
   restart(seed = this.seed + 1): void {
     this.seed = seed;
-    this.sim.restart(this.lineUp(this.sim.track));
+    this.sim.restart(this.lineUp(this.sim.track), seed);
   }
 }

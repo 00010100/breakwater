@@ -26,13 +26,14 @@ export function shotsText(front: ModuleId, { fired, hit, blocked, caught, breach
 }
 
 /** Предметы третьего слота. */
-export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс", repair: "Ремкомплект", interceptor: "Перехоплювач", emp: "ЕМІ" };
+export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс", repair: "Ремкомплект", interceptor: "Перехоплювач", emp: "ЕМІ", frenzy: "Шаленство" };
 export const ITEM_TEXT: Record<ItemId, string> = {
   nitro: `+18 % швидкості на ${ITEMS.nitro.seconds} с`,
   shield: `Гасить одне влучання за ${ITEMS.shield.seconds} с`,
   impulse: `Відштовхує всіх ближче ${ITEMS.impulse.radius} м`,
   repair: `+${ITEMS.repair.armour} броні`,
   emp: `Вимикає зброю всім ближче ${ITEMS.emp.radius} м на ${decimal(ITEMS.emp.seconds)} с`,
+  frenzy: `+${Math.round((ITEMS.frenzy.top - 1) * 100)} % швидкості й жодного влучання ${decimal(ITEMS.frenzy.seconds)} с`,
   interceptor: `Сам шукає ціль попереду, знімає ${ITEMS.interceptor.damage} броні`,
 };
 
