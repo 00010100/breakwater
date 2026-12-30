@@ -39,7 +39,7 @@ const FORK_FROM = 70;
 /** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
 const CHARGE_WORTH = [1.2, 0.65, 0.15, 0];
 /** Сколько секунд сильному боту стоит предмет, если слот пуст. Нитро он и сам отыграет на прямой. */
-const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15, repair: 0.2, interceptor: 0.25 };
+const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15, repair: 0.2, interceptor: 0.25, emp: 0.15 };
 /** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
 const TRAFFIC_WORTH = 0.4;
 /** Соперники дальше этого в бою не участвуют, метры. */

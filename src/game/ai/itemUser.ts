@@ -23,6 +23,8 @@ export interface Outlook {
 const CLEAR = { charge: 50, full: 70 } as const;
 /** Ближе этого импульс толкает почти в полную силу, метры. */
 const SHOVE_FROM = 5;
+/** А ЭМИ достаёт с запасом отсюда. */
+const JAM_FROM = 8;
 /** Держать предмет дольше незачем: слот пора освободить под следующий, секунды. */
 const HOLD_SECONDS = 14;
 /** Простой бот нажимает просто через время после подбора, секунды: от и до. */
@@ -67,6 +69,9 @@ export class ItemUser {
       case "interceptor":
         // Сильный не тратит ракету на закрытую цель.
         return self.mark!.fighter.immune === 0 && (this.plan === "charge" || self.mark!.fighter.shield === 0);
+      case "emp":
+        // Сильный глушит того, кто в него целится, средний — любого рядом.
+        return outlook.nearest < JAM_FROM && (this.plan === "charge" || outlook.aimed || overdue);
       case "impulse":
         // Сильный ждёт поворота: там толчок уносит дальше.
         return outlook.nearest < SHOVE_FROM && (this.plan === "charge" || outlook.bending || overdue);

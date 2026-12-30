@@ -126,6 +126,7 @@ export class CombatMesh {
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
       if (e.type === "use" && e.item === "interceptor") this.launch(e.x, e.y);
       if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
+      if (e.type === "use" && e.item === "emp") this.wave(e.x, e.y, ITEMS.emp.radius, ITEM_TINT.emp);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
@@ -247,6 +248,7 @@ export class CombatMesh {
     this.drawTraps(sim, player);
     this.drawRockets(sim, alpha);
     this.drawBreaches(sim, cars, frameSeconds);
+    this.drawJams(sim, cars, frameSeconds);
     this.drawDebris(frameSeconds);
     this.drawAim(sim, player, cars);
     this.drawThreats(sim, player, cars);
@@ -324,6 +326,16 @@ export class CombatMesh {
         this.trails.set(r.id, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
       }
     }
+  }
+
+  /** Пока оружие отключено, по нему бегают искры. */
+  private drawJams(sim: Simulation, cars: readonly { x: number; y: number }[], frameSeconds: number): void {
+    const { particles: p } = this;
+    if (Math.floor(this.clock * 26) === Math.floor((this.clock - frameSeconds) * 26)) return;
+    sim.racers.forEach((r, i) => {
+      if (r.fighter.jam === 0) return;
+      p.spawn({ x: cars[i].x + (p.random() - 0.5) * 2, y: cars[i].y + (p.random() - 0.5) * 3, h: 1.3 + p.random() * 0.9, vx: r.car.vx, vy: r.car.vy, life: 0.12, from: 0.7, to: 0.2, sprite: SPRITE.flash, color: 0xffffff, fade: ITEM_TINT.emp, alpha: 1, glow: 1, rise: 0 });
+    });
   }
 
   /** За пробитой машиной тянется чёрный дым с огнём. */

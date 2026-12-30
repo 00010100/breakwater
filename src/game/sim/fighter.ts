@@ -25,6 +25,8 @@ export class Fighter {
   /** Сколько ещё секунд работают нитро и щит. */
   nitro = 0;
   shield = 0;
+  /** Сколько ещё секунд оружие отключено чужим ЭМИ. */
+  jam = 0;
 
   /** Секунд накоплено до следующего заряда. */
   private charging = 0;
@@ -47,6 +49,7 @@ export class Fighter {
 
   /** Почему модуль сейчас не сработает. null — готов. */
   denial(slot: ModuleSlot): Denial | null {
+    if (this.jam > 0) return "jammed";
     if (this.cooldown[slot] > 0) return "cooldown";
     return this.energy < 1 ? "energy" : null;
   }
@@ -158,6 +161,7 @@ export class Fighter {
     this.item = ITEM_IDS[io.int(this.item === null ? ITEM_IDS.length : ITEM_IDS.indexOf(this.item))] ?? null;
     this.nitro = io.num(this.nitro);
     this.shield = io.num(this.shield);
+    this.jam = io.num(this.jam);
   }
 
   /** Конец такта: таймеры, починка после пробоя и подзарядка. */
@@ -172,6 +176,7 @@ export class Fighter {
     this.oilBlock = Math.max(0, this.oilBlock - dt);
     this.nitro = Math.max(0, this.nitro - dt);
     this.shield = Math.max(0, this.shield - dt);
+    this.jam = Math.max(0, this.jam - dt);
     this.sinceHurt += dt;
     if (this.breach > 0) {
       this.breach = Math.max(0, this.breach - dt);

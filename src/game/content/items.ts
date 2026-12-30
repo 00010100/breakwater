@@ -16,6 +16,8 @@ export const ITEMS = {
    * промахивается, а стены её останавливают.
    */
   interceptor: { damage: 40, speed: 50, range: 75, reach: 55, cone: (25 * Math.PI) / 180, turn: (60 * Math.PI) / 180, radius: 0.25 },
+  /** Отключает передний и задний модули всем вокруг. Третий слот у них работает. */
+  emp: { radius: 9, seconds: 1.5 },
 } as const;
 
 export type ItemId = keyof typeof ITEMS;

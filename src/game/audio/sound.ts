@@ -26,6 +26,7 @@ const SOUNDS = {
   shieldUp: synth.shieldUp,
   shieldHit: synth.shieldHit,
   impulse: synth.impulse,
+  emp: synth.emp,
   count: synth.count,
   go: synth.go,
   fanfare: synth.fanfare,
@@ -33,7 +34,7 @@ const SOUNDS = {
 export type SoundName = keyof typeof SOUNDS;
 
 /** Чем звучит применённый предмет. */
-const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse", repair: "repaired", interceptor: "launch" };
+const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse", repair: "repaired", interceptor: "launch", emp: "emp" };
 
 const MASTER = 0.6;
 /** На таком расстоянии чужой взрыв вдвое тише, метры. */

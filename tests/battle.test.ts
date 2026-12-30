@@ -27,7 +27,7 @@ describe("20 гонок с оружием", () => {
   const breaches: Breach[] = [];
   const warnings: number[] = [];
   const places: number[] = [];
-  const hits: Record<Cause, number> = { rocket: 0, shotgun: 0, mine: 0, oil: 0, impulse: 0, interceptor: 0 };
+  const hits: Record<Cause, number> = { rocket: 0, shotgun: 0, mine: 0, oil: 0, impulse: 0, interceptor: 0, emp: 0 };
   let shots = 0;
 
   it.each(races)("гонка %i, у игрока %s: все финишируют честно и на ходу", (seed, trap) => {

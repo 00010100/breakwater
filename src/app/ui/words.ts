@@ -6,6 +6,8 @@ import type { IconName } from "./icons";
 
 // Названия и пояснения для гаража. Числа берутся из тех же данных, что и в заезде.
 
+export const decimal = (x: number, digits = 1): string => x.toFixed(digits).replace(".", ",");
+
 export const MODULE_NAME: Record<ModuleId, string> = { rocket: "Ракета", shotgun: "Дробовик", oil: "Мастило", mine: "Міна" };
 
 export const MODULE_TEXT: Record<ModuleId, string> = {
@@ -16,12 +18,13 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
 };
 
 /** Предметы третьего слота. */
-export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс", repair: "Ремкомплект", interceptor: "Перехоплювач" };
+export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс", repair: "Ремкомплект", interceptor: "Перехоплювач", emp: "ЕМІ" };
 export const ITEM_TEXT: Record<ItemId, string> = {
   nitro: `+18 % швидкості на ${ITEMS.nitro.seconds} с`,
   shield: `Гасить одне влучання за ${ITEMS.shield.seconds} с`,
   impulse: `Відштовхує всіх ближче ${ITEMS.impulse.radius} м`,
   repair: `+${ITEMS.repair.armour} броні`,
+  emp: `Вимикає зброю всім ближче ${ITEMS.emp.radius} м на ${decimal(ITEMS.emp.seconds)} с`,
   interceptor: `Летить за ціллю, знімає ${ITEMS.interceptor.damage} броні`,
 };
 
@@ -46,8 +49,6 @@ export const PART_ICON: Record<PartId, IconName> = { engine: "engine", tyres: "t
 
 const ROMAN = ["", "I", "II", "III"] as const;
 export const roman = (level: number): string => ROMAN[level];
-
-export const decimal = (x: number, digits = 1): string => x.toFixed(digits).replace(".", ",");
 
 const change = (name: string, now: string, next: string | null, unit: string): string =>
   `${name} ${now}${next === null || next === now ? "" : ` › ${next}`}${unit}`;

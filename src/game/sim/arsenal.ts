@@ -115,6 +115,7 @@ export class Arsenal {
     const item = racer.fighter.useItem(racer.events);
     events.push({ type: "use", x, y, by: racer.id, item });
     if (item === "impulse") this.shove(racer);
+    if (item === "emp") this.jam(racer);
     if (item === "interceptor") this.release(racer, ITEMS.interceptor, racer.car.heading, racer.mark);
   }
 
@@ -123,6 +124,16 @@ export class Arsenal {
     const { radius, push } = ITEMS.impulse;
     for (const { victim, gap } of this.around(racer, radius)) {
       this.report(racer.id, victim, { cause: "impulse", result: victim.push(racer.car, push * (1 - gap / radius / 2)), damage: 0, slowed: 0 });
+    }
+  }
+
+  /** ЭМИ: оружие соперников рядом молчит. */
+  private jam(racer: Racer): void {
+    const { radius, seconds } = ITEMS.emp;
+    for (const { victim } of this.around(racer, radius)) {
+      const guard = victim.fighter.guard();
+      if (!guard) victim.fighter.jam = seconds;
+      this.report(racer.id, victim, { cause: "emp", result: guard ?? "hit", damage: 0, slowed: 0 });
     }
   }
 

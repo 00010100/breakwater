@@ -95,7 +95,7 @@ export const DRY_DOCK: TrackDef = {
       id: "straight",
       spots: [
         { path: "main", at: 330, offset: -3, items: ["impulse", "interceptor", "repair"] },
-        { path: "main", at: 330, offset: 3, items: ["impulse", "repair", "interceptor"] },
+        { path: "main", at: 330, offset: 3, items: ["emp", "repair", "interceptor"] },
       ],
     },
   ],

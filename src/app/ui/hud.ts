@@ -14,7 +14,7 @@ import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
 import { MiniMap } from "./minimap";
 import { WeaponHud } from "./weapons";
-import { ITEM_NAME, MODULE_NAME } from "./words";
+import { ITEM_NAME, ITEM_TEXT, MODULE_NAME } from "./words";
 
 /** В нас попали. */
 const HURT: Record<Exclude<Cause, "oil">, string> = {
@@ -23,13 +23,14 @@ const HURT: Record<Exclude<Cause, "oil">, string> = {
   mine: "Підірвалися на міні",
   impulse: "Відкинув імпульс",
   interceptor: "Наздогнав перехоплювач",
+  emp: "Зброю вимкнув ЕМІ",
 };
 
 /** Чем закончилась своя атака, если цель не пробита. */
-const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули" };
+const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули", emp: "ЕМІ" };
 
 /** Почему слот не сработал. Про перезарядку и пустой слот хватает самой кнопки. */
-const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", target: "Немає цілі" };
+const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", target: "Немає цілі", jammed: "Зброю вимкнено" };
 
 /** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
@@ -202,7 +203,8 @@ export class Hud {
         this.weapons.refuse(e.slot);
         if (REFUSED[e.reason]) this.say(REFUSED[e.reason]!, 0.8);
       }
-      if (e.type === "pickup") this.say(ITEM_NAME[e.item], NOTE_SECONDS, "good");
+      // На первых заездах заодно и что предмет делает.
+      if (e.type === "pickup") this.say(this.teach ? `${ITEM_NAME[e.item]} · ${ITEM_TEXT[e.item]}` : ITEM_NAME[e.item], this.teach ? 2.4 : NOTE_SECONDS, "good");
       if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "charge");
       if (e.type === "scored" && e.result === "blocked") this.say(`Щит: ${this.names.get(e.target)}`, NOTE_SECONDS);
       if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");

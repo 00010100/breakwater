@@ -411,6 +411,41 @@ describe("перехватчик", () => {
   });
 });
 
+describe("ЭМИ", () => {
+  const pulse = (shield = false) => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 48, offset: 0 }, { at: 55, offset: 0 }]);
+    if (shield) range.cars[1].fighter.shield = 3;
+    range.give(0, "emp");
+    range.give(1, "nitro");
+    range.step(boost, hold, hold);
+    return range;
+  };
+
+  it("на 1,5 с отключает оба модуля в 9 м, дальних и своё оружие не трогает", () => {
+    const range = pulse();
+    expect(range.cars.map((r) => r.fighter.denial("front"))).toEqual([null, "jammed", null]);
+    expect(range.cars[1].fighter.denial("rear")).toBe("jammed");
+    const { energy } = range.cars[1].fighter;
+    range.step(hold, { ...hold, fire: true });
+    expect(range.cars[1].events).toContainEqual({ type: "denied", slot: "front", reason: "jammed" });
+    expect(range.cars[1].fighter.energy).toBe(energy);
+    range.run(ITEMS.emp.seconds, () => hold);
+    expect(range.cars[1].fighter.denial("front")).toBeNull();
+  });
+
+  it("третий слот у цели работает", () => {
+    const range = pulse();
+    range.step(hold, { ...hold, boost: true });
+    expect(range.cars[1].fighter.nitro).toBeGreaterThan(0);
+  });
+
+  it("щит его гасит", () => {
+    const { cars } = pulse(true);
+    expect(cars[1].fighter).toMatchObject({ jam: 0, shield: 0 });
+    expect(cars[0].events).toContainEqual({ type: "scored", target: "car1", cause: "emp", result: "blocked", damage: 0, slowed: 0 });
+  });
+});
+
 describe("импульс", () => {
   /** Четыре машины: стрелок, сосед справа, преследователь и далёкий. */
   const wave = (shield = false) => {

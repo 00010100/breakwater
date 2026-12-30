@@ -88,7 +88,7 @@ export const TERMINAL_07: TrackDef = {
       id: "straight",
       spots: [
         { path: "main", at: 92, offset: -3.4, items: ["impulse", "interceptor", "repair"] },
-        { path: "main", at: 92, offset: 3.4, items: ["impulse", "repair", "interceptor"] },
+        { path: "main", at: 92, offset: 3.4, items: ["emp", "repair", "interceptor"] },
       ],
     },
   ],

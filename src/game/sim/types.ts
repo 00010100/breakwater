@@ -25,9 +25,9 @@ export type ModuleSlot = "front" | "rear";
 /** Все три слота. В третьем — подобранный предмет. */
 export type Slot = ModuleSlot | "item";
 /** Чем попали. */
-export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse" | "interceptor";
+export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse" | "interceptor" | "emp";
 /** Почему слот не сработал. */
-export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "target";
+export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "target" | "jammed";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
 export type HitResult = "hit" | "breach" | "immune" | "blocked";
 /** Попадание подействовало. */

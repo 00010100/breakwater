@@ -226,6 +226,16 @@ export function impulse(): Float32Array {
   return finish(render(0.7, (t) => wave(t) * Math.exp(-5.5 * t) + 3 * air(t) * Math.exp(-8 * t)), 0.85);
 }
 
+/** ЭМИ: треск и тон, который срывается вниз. */
+export function emp(): Float32Array {
+  const fall = tone((t) => 1500 * Math.exp(-6 * t) + 90);
+  const crackle = noise(83, () => 2200, () => 7000);
+  return finish(
+    render(0.65, (t) => fall(t) * Math.exp(-6 * t) + 2.4 * crackle(t) * (Math.sin(TAU * 37 * t) > 0.2 ? 1 : 0.1) * Math.exp(-7 * t)),
+    0.6,
+  );
+}
+
 /** Покупка в гараже: две звонкие ноты. */
 export function coin(): Float32Array {
   const low = tone(() => 988);
