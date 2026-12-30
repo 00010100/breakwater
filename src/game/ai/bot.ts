@@ -37,7 +37,7 @@ const DETOUR_SECONDS = 1.3;
 /** За сколько метров до развилки выбирать ветку. */
 const FORK_FROM = 70;
 /** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
-const CHARGE_WORTH = [1.2, 0.65, 0.15, 0];
+const CHARGE_WORTH = [0.9, 0.4, 0.05, 0];
 /** Сколько секунд сильному боту стоит предмет, если слот пуст. Нитро он и сам отыграет на прямой. */
 const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15, repair: 0.2, interceptor: 0.25, emp: 0.15 };
 /** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
@@ -306,7 +306,7 @@ export class Bot {
       const at = this.route.locate(trap.location, trap.x, trap.y);
       if (!at) continue;
       const gap = this.route.ahead(me.r, at.r);
-      if (gap < 0 || gap > SIGHT) continue;
+      if (gap < 0 || gap > (this.fight?.sight ?? SIGHT)) continue;
       let sees = this.noticed.get(trap.id);
       if (sees === undefined) {
         sees = this.random() < (this.fight?.notice ?? 1);

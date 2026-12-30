@@ -39,6 +39,8 @@ export interface BotFight {
   recharge: number;
   /** Шанс вовремя заметить ловушку на дороге, 0–1. */
   notice: number;
+  /** За сколько метров он её замечает. */
+  sight?: number;
   /** Какую долю подходящих моментов использует, 0–1. Без неё — все. */
   attack?: number;
   plan?: Plan;
@@ -53,7 +55,7 @@ export interface LevelDef {
   /** На сколько круг медленнее чистого круга опытного игрока, доли: от и до. */
   slower: readonly [number, number];
   skill: Pick<BotSkill, "line" | "reaction" | "mistakes">;
-  fight: Pick<BotFight, "attack" | "notice" | "plan">;
+  fight: Pick<BotFight, "attack" | "notice" | "sight" | "plan">;
 }
 
 export const LEVELS: readonly LevelDef[] = [
@@ -62,21 +64,21 @@ export const LEVELS: readonly LevelDef[] = [
     name: "Легко",
     slower: [0.1, 0.15],
     skill: { line: 0.35, reaction: 0.5, mistakes: 1 },
-    fight: { attack: 0.5, notice: 0.65, plan: "line" },
+    fight: { attack: 0.5, notice: 0.65, sight: 32, plan: "line" },
   },
   {
     id: "normal",
     name: "Середньо",
     slower: [0.04, 0.08],
     skill: { line: 0.6, reaction: 0.3, mistakes: 0.6 },
-    fight: { attack: 0.75, notice: 0.8, plan: "charge" },
+    fight: { attack: 0.75, notice: 0.8, sight: 32, plan: "charge" },
   },
   {
     id: "hard",
     name: "Складно",
     slower: [0, 0.03],
     skill: { line: 0.9, reaction: 0.17, mistakes: 0.3 },
-    fight: { attack: 0.9, notice: 0.92, plan: "full" },
+    fight: { attack: 0.9, notice: 0.92, sight: 48, plan: "full" },
   },
 ];
 export const DEFAULT_LEVEL: LevelId = "normal";
