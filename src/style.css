@@ -38,6 +38,7 @@
 :root {
   --ink: #16181c;
   --panel: rgba(24, 26, 31, 0.93);
+  --slate: #1a1c21;
   --tile: #2a2e36;
   --edge: #454c57;
   --yellow: #f7b916;
@@ -804,38 +805,68 @@ button:focus-visible {
   display: block;
 }
 
+/* Панель с жёлтым кантом: кант — сама панель, поверх неё лист графита. */
+.frame {
+  position: relative;
+  isolation: isolate;
+  background: var(--yellow);
+}
+
+.frame::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  background: var(--slate);
+  clip-path: inherit;
+}
+
 .standing {
   position: absolute;
   top: calc(8px + var(--top));
   left: calc(8px + var(--left));
 }
 
+.board {
+  display: flex;
+  margin-left: -4px;
+}
+
 .standing .place {
   display: flex;
-  align-items: baseline;
-  width: 150px;
-  height: 66px;
-  padding: 4px 0 0 26px;
-  background: var(--panel);
-  font: italic 900 40px/60px var(--font);
-  clip-path: polygon(18px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 54px;
+  padding: 0 6px 0 4px;
+  font: italic 900 32px/54px var(--font);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
 }
 
 .standing .place b {
   color: var(--yellow);
-  font-size: 62px;
+  font-size: 46px;
   font-weight: 900;
 }
 
 .standing .lap {
-  width: 146px;
-  height: 32px;
-  margin-top: 3px;
-  padding-left: 22px;
-  background: var(--panel);
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 46px;
+  margin-left: -13px;
   text-transform: uppercase;
-  font: italic 900 21px/32px var(--font);
-  clip-path: polygon(8px 0, calc(100% - 4px) 0, calc(100% - 12px) 100%, 0 100%);
+  font: italic 900 21px/46px var(--font);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.standing .lap b {
+  font-size: 25px;
+  font-weight: 900;
 }
 
 .standing .table {
@@ -895,8 +926,8 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 8px;
   background: var(--panel);
   pointer-events: auto;
@@ -932,11 +963,17 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  height: 44px;
   padding: 0 24px;
-  background: var(--panel);
   clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
   transform: translateX(-50%);
+}
+
+.power .count {
+  width: 38px;
+  color: var(--cyan);
+  font: italic 900 23px/1 var(--font);
+  text-align: center;
 }
 
 .power .shield {
@@ -944,7 +981,7 @@ button:focus-visible {
 }
 
 .power .bolt {
-  margin-left: 8px;
+  margin-left: 4px;
   color: var(--yellow);
 }
 
@@ -978,7 +1015,9 @@ button:focus-visible {
 }
 
 .power[data-armour="low"] .shield,
-.power[data-armour="broken"] .shield {
+.power[data-armour="low"] .count,
+.power[data-armour="broken"] .shield,
+.power[data-armour="broken"] .count {
   color: var(--red);
 }
 
@@ -990,9 +1029,123 @@ button:focus-visible {
   background: var(--yellow);
 }
 
+/* Скорость: на компьютере слева внизу. */
+.speed {
+  position: absolute;
+  bottom: calc(18px + var(--bottom));
+  left: calc(14px + var(--left));
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  width: 176px;
+  height: 58px;
+  font: italic 900 20px/54px var(--font);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+.speed b {
+  min-width: 78px;
+  font-size: 44px;
+  font-weight: 900;
+  text-align: right;
+}
+
+/* Полоса брони над соперником. */
+.targets {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+}
+
+.target.on {
+  opacity: 1;
+}
+
+.target .track {
+  position: relative;
+  overflow: hidden;
+  width: 78px;
+  height: 12px;
+  border: 2px solid var(--slate);
+  background: var(--slate);
+}
+
+.target .lost,
+.target .armour {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* Снятая часть полсекунды видна светлой, потом догоняет остаток. */
+.target .lost {
+  background: var(--text);
+  transition: width 0.3s 0.5s;
+}
+
+.target .armour {
+  background: var(--cyan);
+}
+
+.target.low .armour {
+  background: var(--red);
+}
+
+/* Пять делений, как на своей броне. */
+.target .track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), var(--slate) calc(20% - 2px) 20%);
+}
+
+.target .word {
+  padding: 2px 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: italic 900 19px/1.1 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.target.hit {
+  z-index: 1;
+}
+
+.target.hit .word {
+  opacity: 1;
+}
+
+.target[data-result="breach"] .word {
+  background: #d63a22;
+  color: var(--text);
+}
+
+.target[data-result="blocked"] .word {
+  background: #5cb8ff;
+}
+
+.target[data-result="immune"] .word {
+  background: var(--muted);
+}
+
+/* Сообщения стоят под бронёй: ниже начинается дорога. */
 .note {
   position: absolute;
-  top: 20%;
+  top: calc(60px + var(--top));
   left: 50%;
   padding: 8px 22px;
   background: var(--panel);
@@ -1018,6 +1171,11 @@ button:focus-visible {
   color: var(--ink);
 }
 
+.note.guard {
+  background: #5cb8ff;
+  color: var(--ink);
+}
+
 .note.charge {
   background: var(--cyan);
   color: var(--ink);
@@ -1026,7 +1184,7 @@ button:focus-visible {
 /* После масла: сколько сцепления уже вернулось. */
 .grip {
   position: absolute;
-  top: calc(20% + 48px);
+  top: calc(104px + var(--top));
   left: 50%;
   display: none;
   align-items: center;
@@ -1117,7 +1275,7 @@ kbd {
 
 .stats {
   position: absolute;
-  bottom: calc(8px + var(--bottom));
+  bottom: calc(86px + var(--bottom));
   left: calc(8px + var(--left));
   display: none;
   padding: 6px 10px;
@@ -1130,24 +1288,39 @@ kbd {
   display: block;
 }
 
-/* Кнопки оружия. Нарисованы, касания ловит canvas под ними. */
+/* Три слота. Нарисованы, касания ловит canvas под ними. */
 .weapon {
   --tint: var(--yellow);
+  --edge-tint: var(--yellow);
   position: absolute;
-  bottom: calc(26px + var(--bottom));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 76px;
-  height: 76px;
-  border: 3px solid var(--tint);
-  border-radius: 38px;
-  background: rgba(24, 26, 31, 0.82);
+  bottom: calc(28px + var(--bottom));
+  width: 88px;
+  height: 74px;
   color: var(--tint);
 }
 
+.weapon .face {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--edge-tint);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+
+.weapon .face::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  background: var(--slate);
+  clip-path: inherit;
+}
+
 .weapon.front {
-  right: calc(204px + var(--right));
+  right: calc(210px + var(--right));
 }
 
 .weapon.rear {
@@ -1157,7 +1330,7 @@ kbd {
 
 .weapon.item {
   --tint: var(--text);
-  right: calc(24px + var(--right));
+  right: calc(18px + var(--right));
 }
 
 .weapon[data-kind="nitro"] {
@@ -1185,36 +1358,71 @@ kbd {
 }
 
 .weapon .icon {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
 }
 
 /* Перезарядка: тёмный сектор тает по часовой стрелке. */
-.weapon::before {
-  content: "";
+.weapon .cool {
   position: absolute;
-  inset: 0;
-  border-radius: 38px;
-  background: conic-gradient(rgba(10, 12, 15, 0.78) calc(var(--cool, 0) * 360deg), transparent 0);
+  inset: 3px;
+  background: conic-gradient(rgba(10, 12, 15, 0.8) calc(var(--cool, 0) * 360deg), transparent 0);
   transform: scaleX(-1);
 }
 
 .weapon:not([data-state="ready"], [data-state="working"]) {
-  border-color: rgba(255, 255, 255, 0.28);
+  --edge-tint: #59606b;
 }
 
-.weapon[data-state="energy"],
-.weapon[data-state="empty"],
-.weapon[data-state="full"],
-.weapon[data-state="jammed"],
-.weapon[data-state="target"],
-.weapon[data-state="breach"],
-.weapon[data-state="locked"] {
+.weapon[data-state="energy"] .face,
+.weapon[data-state="empty"] .face,
+.weapon[data-state="full"] .face,
+.weapon[data-state="jammed"] .face,
+.weapon[data-state="target"] .face,
+.weapon[data-state="breach"] .face,
+.weapon[data-state="locked"] .face {
   color: rgba(255, 255, 255, 0.35);
 }
 
+/* Почему слот не сработает: своя причина — свой значок. */
+.weapon .badge {
+  position: absolute;
+  top: -9px;
+  right: -5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--slate);
+  border-radius: 14px;
+  background: var(--text);
+  color: var(--ink);
+}
+
+.weapon .badge.on {
+  display: flex;
+}
+
+.weapon .badge svg {
+  width: 16px;
+  height: 16px;
+}
+
+.weapon[data-state="energy"] .badge {
+  background: var(--yellow);
+}
+
+.weapon[data-state="jammed"] .badge {
+  background: #c3a2ff;
+}
+
+.weapon[data-state="target"] .badge {
+  background: #ff7a66;
+}
+
 .weapon.refuse {
-  border-color: var(--red);
+  --edge-tint: var(--red);
   animation: refuse 0.12s linear infinite;
 }
 
@@ -1230,18 +1438,34 @@ kbd {
 
 .weapon kbd {
   position: absolute;
-  bottom: -11px;
+  bottom: -12px;
+  left: 50%;
+  min-width: 34px;
+  background: var(--yellow);
+  font: italic 900 15px/1.2 var(--font);
+  text-align: center;
+  transform: translateX(-50%);
 }
 
 .label {
   position: absolute;
   bottom: -19px;
+  left: 50%;
   display: none;
   color: var(--text);
   font-size: 13px;
   line-height: 1;
   text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  transform: translateX(-50%);
   white-space: nowrap;
+}
+
+/* Под тормозом уже край экрана: подпись стоит сбоку. */
+.pad.brake .label {
+  right: calc(100% + 8px);
+  bottom: 24px;
+  left: auto;
+  transform: none;
 }
 
 /* Руль и тормоз на телефоне. Касания ловит canvas под ними. */
@@ -1557,6 +1781,15 @@ kbd {
   color: var(--yellow);
 }
 
+.results .shots {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.results .shots:empty {
+  display: none;
+}
+
 .results .line {
   display: flex;
   align-items: center;
@@ -1786,6 +2019,7 @@ kbd {
 
 /* Заезд на время: оружия нет, без призрака нет и места. */
 .solo .power,
+.solo .targets,
 .solo .weapon,
 .alone .place,
 .alone .table {
@@ -1930,11 +2164,47 @@ kbd {
     display: block;
   }
 
-  /* Оружие рядом, над ним предмет, под ним тормоз. */
+  /* Оружие рядом, над ним предмет, под ним тормоз. Кнопки круглые, дорога сквозь них видна. */
   .weapon {
+    --edge-tint: var(--tint);
     bottom: calc(86px + var(--bottom));
     width: 66px;
     height: 66px;
+  }
+
+  .weapon .face {
+    border: 3px solid var(--edge-tint);
+    border-radius: 33px;
+    background: rgba(24, 26, 31, 0.82);
+    clip-path: none;
+  }
+
+  .weapon .face::before,
+  .speed {
+    display: none;
+  }
+
+  .weapon .cool {
+    inset: 0;
+    border-radius: 30px;
+  }
+
+  .weapon .icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .weapon .badge {
+    top: -7px;
+    right: -7px;
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Справа от левой кнопки стоят остальные. */
+  .weapon.front .badge {
+    right: auto;
+    left: -7px;
   }
 
   .weapon.front {
@@ -1961,6 +2231,10 @@ kbd {
     display: block;
   }
 
+  .weapon[data-state="empty"] .label {
+    display: none;
+  }
+
   .stats {
     top: calc(56px + var(--top));
     bottom: auto;
@@ -1974,6 +2248,27 @@ kbd {
 
   .headline.mouse {
     display: none;
+  }
+}
+
+/* Подсказка по клавишам не ложится на слоты: их клавиши подписаны на самих слотах. */
+@media (max-width: 1300px) {
+  .keys .arm {
+    display: none;
+  }
+}
+
+/* Между скоростью и слотами места нет вовсе: подсказка уходит под броню. */
+@media (max-width: 880px) {
+  .keys {
+    top: calc(48px + var(--top));
+    bottom: auto;
+    height: 36px;
+    gap: 12px;
+  }
+
+  .teach .note {
+    top: calc(90px + var(--top));
   }
 }
 
@@ -2202,23 +2497,29 @@ kbd {
   }
 
   .standing .place {
-    width: 118px;
-    height: 48px;
-    padding-left: 22px;
-    font-size: 28px;
-    line-height: 42px;
+    width: 78px;
+    height: 40px;
+    font-size: 23px;
+    line-height: 40px;
+    clip-path: polygon(12px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
   }
 
   .standing .place b {
-    font-size: 44px;
+    font-size: 33px;
   }
 
   .standing .lap {
-    width: 116px;
-    height: 26px;
-    padding-left: 18px;
-    font-size: 17px;
-    line-height: 26px;
+    gap: 4px;
+    width: 104px;
+    height: 34px;
+    margin-left: -10px;
+    font-size: 15px;
+    line-height: 34px;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+  }
+
+  .standing .lap b {
+    font-size: 18px;
   }
 
   .standing .table {
@@ -2243,19 +2544,49 @@ kbd {
   }
 
   .power {
+    gap: 5px;
     height: 34px;
-    padding: 0 20px;
+    padding: 0 15px;
+  }
+
+  .power .bar,
+  .power .cells {
+    gap: 3px;
   }
 
   .power .plate,
   .power .cell {
-    width: 24px;
-    height: 16px;
+    width: 20px;
+    height: 15px;
+    clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
   }
 
   .power .icon {
-    width: 20px;
-    height: 20px;
+    width: 17px;
+    height: 17px;
+  }
+
+  .power .count {
+    width: 29px;
+    font-size: 17px;
+  }
+
+  .note {
+    top: calc(48px + var(--top));
+    font-size: 18px;
+  }
+
+  .grip {
+    top: calc(86px + var(--top));
+  }
+
+  .target .word {
+    font-size: 16px;
+  }
+
+  .target .track {
+    width: 62px;
+    height: 10px;
   }
 
   .panel {
@@ -2317,6 +2648,10 @@ kbd {
   .results .line {
     height: 23px;
     font-size: 15px;
+  }
+
+  .results .shots {
+    font-size: 13px;
   }
 }
 

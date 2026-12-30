@@ -11,6 +11,7 @@ import { type CameraMode, DISTANCE_RANGE, nextCamera, snapDistance } from "../ga
 import type { RaceView } from "../game/render/raceView";
 import { GameRenderer } from "../game/render/scene";
 import { buildWorld } from "../game/render/worlds";
+import { countShots, noShots } from "../game/shots";
 import { FixedStepLoop } from "../game/sim/loop";
 import { cloneCar } from "../game/sim/sim";
 import type { CarState } from "../game/sim/types";
@@ -96,6 +97,8 @@ export function startApp(root: HTMLElement): void {
   const audio = new GameAudio(!settings.sound);
   const commands = createCommands();
   const watch = new FrameWatch();
+  /** Выстрелы игрока в этом заезде. */
+  let shots = noShots();
   /** Собранная трасса: сцена и гонка с ботами на ней. */
   let stage: { track: TrackId; match: Match; view: RaceView } | null = null;
   /** Трасса, которую просили последней: её сцена и останется. */
@@ -248,6 +251,7 @@ export function startApp(root: HTMLElement): void {
   const present = (race: RaceLike, view: RaceView): void => {
     view.dress(profile.data.livery);
     view.reset();
+    shots = noShots();
     prev = carsNow(race);
     input.clear();
     loop.reset();
@@ -829,6 +833,7 @@ export function startApp(root: HTMLElement): void {
     scene.debug.record(player.car);
     // В испытании заряды ни к чему, о них и не говорим.
     const news = trial ? player.events.filter((e) => e.type !== "strip" && e.type !== "charge") : player.events;
+    countShots(shots, player.id, player.events, sim.events);
     hud.onEvents(news);
     scene.onEvents(sim.events);
     audio.onEvents(news, sim.events, player.car);
@@ -959,6 +964,8 @@ export function startApp(root: HTMLElement): void {
     else if (race.substituted && race.player.race.finish === null) hud.say("Машину веде автопілот", 0.3);
   }
 
+  const topOf = (car: number) => stage?.view.topOf(car) ?? null;
+
   function frame(now: number): void {
     const seconds = Math.min(0.25, Math.max(0, now - last) / 1000);
     last = now;
@@ -975,15 +982,15 @@ export function startApp(root: HTMLElement): void {
       if (scene.ghost) scene.ghost.pose = ghostAt;
       scene.update(running ? prev : carsNow(race), alpha, running ? seconds : 0, net?.nudges);
       renderer.draw(scene);
-      hud.frame(race, running ? seconds : 0, session.resume, ghostAt);
+      hud.frame(race, running ? seconds : 0, session.resume, topOf, ghostAt);
       if (running) audio.frame(race, seconds);
       const calm = !session.paused && !session.tall && !loading;
       if (net) showNet(net);
-      if (net) duoSheet.frame(duo, seconds, calm, true);
+      if (net) duoSheet.frame(duo, shots, seconds, calm, true);
       else if (trial) duelResults.frame(duel, seconds, calm);
       else {
         book.watch(match);
-        results.frame(match, book.outcome, seconds, calm);
+        results.frame(match, book.outcome, shots, seconds, calm);
       }
       const summary = results.open || duelResults.open || duoSheet.open;
       hud.show(!summary && !session.tall);
@@ -998,7 +1005,7 @@ export function startApp(root: HTMLElement): void {
       input.active = false;
       results.hide();
       duelResults.hide();
-      duoSheet.frame(duo, seconds, !loading && !settingsOpen && !accountOpen, false);
+      duoSheet.frame(duo, shots, seconds, !loading && !settingsOpen && !accountOpen, false);
       if (cameraOpen && stage) {
         const { match, view: scene } = stage;
         scene.update(carsNow(match), 1, 0);

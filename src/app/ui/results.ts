@@ -1,8 +1,10 @@
 import type { Match } from "../../game/match";
+import type { Shots } from "../../game/shots";
 import { CUP_WON, type Outcome } from "../raceBook";
 import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
+import { shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -19,6 +21,8 @@ export class Results {
   private readonly title: HTMLElement;
   private readonly table: HTMLElement;
   private readonly cup: HTMLElement;
+  /** Сколько выстрелов сделал и сколько из них попало. */
+  private readonly shots: HTMLElement;
   private readonly prize: { root: HTMLElement; reward: HTMLElement; total: HTMLElement; words: HTMLElement };
   private readonly hint: HTMLElement;
   private readonly next: HTMLElement;
@@ -35,6 +39,7 @@ export class Results {
     const tables = el("div", "columns", card);
     this.table = el("div", "final", tables);
     this.cup = el("div", "final standings", tables);
+    this.shots = el("div", "shots", card);
     const prize = el("div", "prize", card);
     icon(ICONS.nut, prize);
     this.prize = { root: prize, reward: el("b", "", prize), total: el("span", "", prize), words: el("span", "news", prize) };
@@ -64,7 +69,7 @@ export class Results {
     this.root.classList.remove("on");
   }
 
-  frame(match: Match, outcome: Outcome | null, frameSeconds: number, visible: boolean): void {
+  frame(match: Match, outcome: Outcome | null, shots: Shots, frameSeconds: number, visible: boolean): void {
     const { sim, player, teams } = match;
     const done = visible && player.race.finish !== null && outcome !== null;
     this.shownFor = done ? this.shownFor + frameSeconds : 0;
@@ -75,6 +80,7 @@ export class Results {
       return;
     }
 
+    setText(this.shots, shotsText(player.fighter.loadout.front.kind, shots));
     // Таблица меняется, только когда финиширует ещё одна машина.
     const leader = sim.order[0].race.finish!;
     const rows = sim.order.map((racer, i) => {

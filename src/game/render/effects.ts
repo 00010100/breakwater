@@ -88,11 +88,9 @@ export const wedge = (): THREE.BufferGeometry =>
   flat([0, 0, -1, -0.65, 0, 0, 0, 0, -0.25, 0.65, 0, 0], [0, 1, 2, 0, 2, 3]);
 
 /** Четыре уголка вокруг прямоугольника w × l. */
-export function brackets(w: number, l: number): THREE.BufferGeometry {
+export function brackets(w: number, l: number, arm = 0.9, thick = 0.28): THREE.BufferGeometry {
   const pos: number[] = [];
   const index: number[] = [];
-  const arm = 0.9;
-  const thick = 0.28;
   const quad = (x0: number, z0: number, x1: number, z1: number) => {
     const i = pos.length / 3;
     pos.push(x0, 0, z0, x1, 0, z0, x0, 0, z1, x1, 0, z1);

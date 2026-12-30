@@ -28,6 +28,10 @@ const COLORS = {
 const ROCKET_HEIGHT = 1.5;
 /** Клин предупреждения: метры от середины машины, высота и размер. */
 const WEDGE = { from: 3.4, height: 0.12, size: 1 };
+/** Уголки, которые стоят лицом к камере: ширина, высота и просвет под ними, метры. */
+const UPRIGHT = { width: 4.2, height: 3.1, under: 0.05 };
+/** С такого расстояния стоячие уголки растут, иначе вдали их не разглядеть, метры. */
+const UPRIGHT_FROM = 28;
 /** Камера низко за машиной: клин на дороге остался бы под нижним краем кадра. */
 const REAR_WEDGE = { from: 2.7, height: 0.9, size: 0.55 };
 /** Прямоугольник на дороге с картинкой лужи. */
@@ -51,12 +55,16 @@ export class CombatMesh {
   private readonly debris: Batch;
   private readonly wedges: Batch;
   private readonly marker: Batch;
+  /** Те же уголки для вида сзади: лежачие оттуда не видны. */
+  private readonly upright: Batch;
   private readonly batches: readonly Batch[];
   private readonly particles: Particles;
   /** Под какую машину сделаны уголки: для остальных они растягиваются. */
   private readonly markerFor = SHERSHEN;
   private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number }[] = [];
   private clock = 0;
+  /** Где стоит камера. */
+  private readonly eye = new THREE.Vector3();
   /** Где за каждой ракетой лёг последний клуб дыма. */
   private readonly trails = new Map<number, { x: number; y: number }>();
 
@@ -106,10 +114,15 @@ export class CombatMesh {
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
     this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 2);
+    this.upright = new Batch(
+      brackets(UPRIGHT.width, UPRIGHT.height, 0.8, 0.17).rotateX(Math.PI / 2).translate(0, UPRIGHT.height / 2 + UPRIGHT.under, 0),
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+      2,
+    );
     this.wedges.mesh.renderOrder = 8;
     this.oil.mesh.renderOrder = 3;
     this.rings.mesh.renderOrder = 5;
-    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.wedges];
+    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.upright, this.wedges];
     this.group.add(...this.batches.map((b) => b.mesh));
   }
 
@@ -242,7 +255,9 @@ export class CombatMesh {
     cars: readonly { x: number; y: number; heading: number }[],
     alpha: number,
     frameSeconds: number,
+    eye: THREE.Vector3,
   ): void {
+    this.eye.copy(eye);
     this.clock += frameSeconds;
     for (const b of this.batches) b.begin();
     this.drawTraps(sim, player);
@@ -365,6 +380,13 @@ export class CombatMesh {
 
   /** Уголки вокруг машины. */
   private frame({ x, y, heading }: { x: number; y: number; heading: number }, { def }: Racer, k: number, color: number): void {
+    if (this.rear) {
+      const dx = x - this.eye.x;
+      const dy = y + this.eye.z;
+      const grow = k * Math.max(1, Math.hypot(dx, dy) / UPRIGHT_FROM);
+      this.upright.add(x, y, 0, Math.atan2(dx, dy), grow, grow, grow, color);
+      return;
+    }
     const w = (def.width + 1.6) / (this.markerFor.width + 1.6);
     const l = (def.length + 1.6) / (this.markerFor.length + 1.6);
     this.marker.add(x, y, 0.1, heading, k * w, 1, k * l, color);

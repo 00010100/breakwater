@@ -1,5 +1,6 @@
 import { levelOf } from "../../game/content/rivals";
 import { trackInfo } from "../../game/content/tracks";
+import type { Shots } from "../../game/shots";
 import type { DuoRoom } from "../../online/duo";
 import type { Duo } from "../online/duo";
 import { inviteLink } from "../online/invite";
@@ -7,6 +8,7 @@ import type { NetRace } from "../online/netRace";
 import { button, el, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { LinkRow } from "./share";
+import { shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -63,7 +65,7 @@ export class DuoSheet {
   }
 
   /** racing — на экране заезд, а не меню. */
-  frame(duo: Duo, frameSeconds: number, visible: boolean, racing: boolean): void {
+  frame(duo: Duo, shots: Shots, frameSeconds: number, visible: boolean, racing: boolean): void {
     const { room, race } = duo;
     const done = racing && race !== null && race.finished;
     const on = visible && room !== null && room.phase !== "loading" && (done || !racing || room.phase === "lobby");
@@ -72,7 +74,8 @@ export class DuoSheet {
     for (const b of this.buttons) b.disabled = this.shownFor < GUARD_SECONDS || (b === this.go && !duo.online);
     if (!on || !room) return;
     const rows = done ? finalRows(race) : [];
-    const key = JSON.stringify([room, rows, duo.online]);
+    const shot = done ? shotsText(race.player.fighter.loadout.front.kind, shots) : "";
+    const key = JSON.stringify([room, rows, shot, duo.online]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -81,7 +84,7 @@ export class DuoSheet {
     const place = done ? race.sim.placeOf(race.player) : 0;
     setText(this.title, !done ? "Гонка вдвох" : place === 1 ? "Перемога!" : `${place} місце`);
     this.root.classList.toggle("won", place === 1);
-    setText(this.facts, `${trackInfo(room.track).name} · 3 кола · ви двоє і два боти: ${levelOf(room.level).name.toLowerCase()}`);
+    setText(this.facts, shot || `${trackInfo(room.track).name} · 3 кола · ви двоє і два боти: ${levelOf(room.level).name.toLowerCase()}`);
     this.final.classList.toggle("off", !done);
     this.seats.classList.toggle("off", done);
     this.final.textContent = this.seats.textContent = "";

@@ -2,6 +2,7 @@ import { type Loadout, TRAPS } from "../../game/content/weapons";
 import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
+import { threatsTo } from "../../game/sim/threats";
 import { type Cause, type Denial, landed, type SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
@@ -13,6 +14,7 @@ import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
 import { MiniMap } from "./minimap";
+import { TargetBars, type TopOf } from "./targets";
 import { WeaponHud } from "./weapons";
 import { ITEM_NAME, ITEM_TEXT, MODULE_NAME } from "./words";
 
@@ -39,6 +41,11 @@ const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${
 const NOTE_SECONDS = 1.4;
 /** Сколько секунд после старта видно «Старт!». */
 const GO_SECONDS = 0.8;
+/** Новое сообщение не перебивает более важное: об угрозе говорим раньше, чем о заряде. */
+const RANK = { warn: 4, bad: 3, guard: 3, "": 2, good: 1, charge: 1 } as const;
+type Tone = keyof typeof RANK;
+/** Предупреждение о ракете живёт, пока она летит. */
+const THREAT_SECONDS = 0.15;
 /** Сколько секунд гонки держится подсказка по кнопкам. */
 const KEYS_SECONDS = 9;
 /** Мини-карта обновляется 15 раз в секунду: чаще глаз не заметит. */
@@ -59,6 +66,8 @@ export class Hud {
   private readonly lap: HTMLElement;
   private readonly time: HTMLElement;
   private readonly best: HTMLElement;
+  private readonly speed: HTMLElement;
+  private readonly targets: TargetBars;
   /** Время пути до сервера в сетевой гонке. */
   private readonly net: HTMLElement;
   private readonly rows: Row[];
@@ -81,6 +90,8 @@ export class Hud {
   private solo = false;
   private rival: Rival | null = null;
   private noteLeft = 0;
+  private noteRank = 0;
+  private race: RaceLike | null = null;
   private sinceMap = MAP_STEP;
   /** Подсказка по кнопкам на первых заездах. */
   private teach = false;
@@ -88,11 +99,14 @@ export class Hud {
   constructor(parent: HTMLElement, cars: number, onPause: () => void) {
     const root = el("div", "race-hud", parent);
     this.root = root;
+    // Полосы над машинами лежат под остальными панелями.
+    this.targets = new TargetBars(root, cars);
     const standing = el("div", "standing", root);
-    const place = el("div", "place", standing);
+    const board = el("div", "board", standing);
+    const place = el("div", "place frame", board);
     this.place = el("b", "", place);
     this.cars = el("span", "", place);
-    this.lap = el("div", "lap", standing);
+    this.lap = el("b", "", el("div", "lap frame", board, "Коло"));
     const table = el("div", "table", standing);
     this.rows = Array.from({ length: cars }, () => {
       const row = el("div", "line", table);
@@ -118,6 +132,10 @@ export class Hud {
     el("span", "", this.grip, "Зчеплення");
     this.gripFill = el("i", "", el("div", "bar", this.grip));
     this.lights = el("div", "lights", root);
+
+    const speed = el("div", "speed frame", root);
+    this.speed = el("b", "", speed);
+    el("span", "", speed, "км/год");
 
     this.keys = el("div", "keys", root);
 
@@ -146,6 +164,7 @@ export class Hud {
 
   /** Другой заезд: карта и названия команд. solo — испытание без оружия, против призрака rival. */
   bind(race: RaceLike, solo = false, rival: Rival | null = null): void {
+    this.race = race;
     this.map.setTrack(race.sim.track);
     this.names = new Map(race.teams.map((t) => [t.id, t.name]));
     this.solo = solo;
@@ -182,15 +201,18 @@ export class Hud {
   /** Подсказка первых заездов. Клавиши в ней те, что действуют сейчас. */
   private drawKeys(): void {
     this.keys.textContent = "";
-    for (const [keys, text] of keyHints(this.keymap, ...this.armed)) {
-      const item = el("span", "item", this.keys);
+    keyHints(this.keymap, ...this.armed).forEach(([keys, text], i) => {
+      // Клавиши оружия подписаны и на самих кнопках: на узком экране их здесь нет.
+      const item = el("span", i > 1 ? "item arm" : "item", this.keys);
       for (const k of keys) el("kbd", "", item, k);
       el("span", "", item, text);
-    }
+    });
     el("span", "item soft", this.keys, "газ автоматичний");
   }
 
   onEvents(events: readonly SimEvent[]): void {
+    const { race } = this;
+    if (race && !this.solo) this.targets.onEvents(events, race);
     for (const e of events) {
       if (e.type === "lap") {
         const patch = events.find((q) => q.type === "patched");
@@ -205,13 +227,13 @@ export class Hud {
       }
       // На первых заездах заодно и что предмет делает.
       if (e.type === "pickup") this.say(this.teach ? `${ITEM_NAME[e.item]} · ${ITEM_TEXT[e.item]}` : ITEM_NAME[e.item], this.teach ? 2.4 : NOTE_SECONDS, "good");
-      if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "charge");
-      if (e.type === "scored" && e.result === "blocked") this.say(`Щит: ${this.names.get(e.target)}`, NOTE_SECONDS);
+      if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "guard");
       if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");
       if (e.type === "hurt" && e.result === "hit") {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
-      if (e.type === "scored" && landed(e.result)) {
+      // Когда цель на экране, о попадании говорит полоса над ней, а дорога остаётся открытой.
+      if (e.type === "scored" && landed(e.result) && !this.targets.sees(race?.sim.racers.findIndex((r) => r.id === e.target) ?? -1)) {
         const what = e.result === "breach" ? "Пробій" : (SCORED[e.cause] ?? "Влучання");
         this.say(`${what}: ${this.names.get(e.target)}`, NOTE_SECONDS, "good");
       }
@@ -227,27 +249,32 @@ export class Hud {
     this.armed = [MODULE_NAME[front.kind].toLowerCase(), MODULE_NAME[rear.kind].toLowerCase()];
     this.drawKeys();
     this.weapons.reset();
+    this.targets.reset();
   }
 
-  say(text: string, seconds = NOTE_SECONDS, tone = ""): void {
-    this.note.textContent = text;
+  say(text: string, seconds = NOTE_SECONDS, tone: Tone = ""): void {
+    if (this.noteLeft > 0 && RANK[tone] < this.noteRank) return;
+    this.noteRank = RANK[tone];
+    setText(this.note, text);
     this.note.className = `note on ${tone}`;
     this.noteLeft = seconds;
   }
 
   /** Каждый кадр: отсчёт, место, таймер и сообщения. resume — отсчёт после паузы. */
-  frame(match: RaceLike, frameSeconds: number, resume: number, ghostAt: { x: number; y: number } | null = null): void {
+  frame(match: RaceLike, frameSeconds: number, resume: number, topOf: TopOf, ghostAt: { x: number; y: number } | null = null): void {
     const { sim, player } = match;
     const { race } = player;
     this.showLights(resume > 0 ? resume : sim.countdown, race.time, resume > 0);
     if (!this.solo) setText(this.place, String(sim.placeOf(player)));
-    setText(this.lap, `Коло ${Math.min(sim.laps, Math.max(1, race.lap))}/${sim.laps}`);
+    setText(this.lap, `${Math.min(sim.laps, Math.max(1, race.lap))}/${sim.laps}`);
+    setText(this.speed, String(Math.max(0, Math.round(localVelocity(player.car).forward * 3.6))));
     setText(this.time, formatTime(race.finish ?? race.time));
     setText(this.best, race.best === null ? "" : `Найкраще ${formatTime(race.best)}`);
     if (this.solo) this.showRival(match);
     else {
       this.showTable(match);
       this.weapons.frame(match, frameSeconds);
+      this.targets.frame(match, frameSeconds, topOf);
     }
     const slide = player.fighter.slide;
     this.grip.classList.toggle("on", slide > 0);
@@ -263,6 +290,8 @@ export class Hud {
       this.map.setCars(cars);
     }
 
+    const rocket = this.solo ? undefined : threatsTo(sim, player).find((t) => t.flying);
+    if (rocket && frameSeconds > 0) this.say(rocket.homing ? "Перехоплювач!" : "Ракета!", THREAT_SECONDS, "bad");
     if (player.wrongWay && race.finish === null) {
       this.say("Не туди! Розвертайся", 0.3, "warn");
     } else if (this.noteLeft > 0) {

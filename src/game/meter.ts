@@ -1,7 +1,8 @@
+import { countShots, noShots, type Shots } from "./shots";
 import { localVelocity } from "./sim/car";
 import type { Racer } from "./sim/racer";
 import type { Simulation } from "./sim/sim";
-import { type Commands, landed, type SimEvent, type WorldEvent } from "./sim/types";
+import { type Commands, landed } from "./sim/types";
 
 // Замеры заезда: сколько машина тёрлась о борт, где потеряла скорость, сколько
 // брони сняла и вернула. Только смотрит на симуляцию и ничего в ней не меняет,
@@ -33,38 +34,6 @@ export interface CarReport {
   taken: number;
   repaired: number;
   shots: Shots;
-}
-
-/** Выстрелы переднего модуля одной машины. Каждый кончается промахом, блоком или попаданием. */
-export interface Shots {
-  fired: number;
-  missed: number;
-  /** Ушло в щит или в защиту после пробоя. */
-  blocked: number;
-  hit: number;
-  /** Попадания, которые пробили броню. */
-  breached: number;
-  /** Сколько брони они сняли на самом деле. */
-  damage: number;
-}
-
-export const noShots = (): Shots => ({ fired: 0, missed: 0, blocked: 0, hit: 0, breached: 0, damage: 0 });
-
-/** Дописать такт в счёт машины id. own — её события, world — события на трассе. */
-export function countShots(shots: Shots, id: string, own: readonly SimEvent[], world: readonly WorldEvent[]): void {
-  for (const e of world) {
-    if (!("by" in e) || e.by !== id) continue;
-    if (e.type === "launch" || e.type === "shot") shots.fired += 1;
-    if (e.type === "blast" && e.cause === "rocket" && !e.hit) shots.missed += 1;
-    if (e.type === "shot" && e.ends.every((end) => !end.hit)) shots.missed += 1;
-  }
-  for (const e of own) {
-    if (e.type !== "scored" || (e.cause !== "rocket" && e.cause !== "shotgun")) continue;
-    if (landed(e.result)) shots.hit += 1;
-    else shots.blocked += 1;
-    if (e.result === "breach") shots.breached += 1;
-    shots.damage += e.damage;
-  }
 }
 
 const newReport = (): CarReport => ({

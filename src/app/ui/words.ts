@@ -2,6 +2,7 @@ import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../..
 import { type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
+import type { Shots } from "../../game/shots";
 import type { IconName } from "./icons";
 
 // Названия и пояснения для гаража. Числа берутся из тех же данных, что и в заезде.
@@ -16,6 +17,13 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
   oil: `Слизька пляма на ${TRAPS.oil.life} секунд. Знімає ${Math.round(TRAPS.oil.loss * 100)} % швидкості, у повороті зносить.`,
   mine: `Чекає на дорозі ${TRAPS.mine.life} секунд. Вибух знімає ${TRAPS.mine.damage} броні.`,
 };
+
+/** Счёт переднего модуля за заезд одной строкой. */
+export function shotsText(front: ModuleId, { fired, hit, blocked, breached, damage }: Shots): string {
+  if (fired === 0) return "";
+  const held = blocked > 0 ? ` · у захист ${blocked}` : "";
+  return `${front === "rocket" ? "Ракети" : "Дробовик"}: пострілів ${fired} · влучань ${hit}${held} · пробоїв ${breached} · знято ${Math.round(damage)} броні`;
+}
 
 /** Предметы третьего слота. */
 export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс", repair: "Ремкомплект", interceptor: "Перехоплювач", emp: "ЕМІ" };

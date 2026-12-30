@@ -39,6 +39,10 @@ const GHOST_FADE = [2, 6] as const;
 /** Вид сзади: соперник между камерой и машиной игрока тает, метры от камеры. */
 const REAR_FADE = [3, 7] as const;
 
+/** Выше этого у машин ничего нет, метры. */
+const ROOF = 2.3;
+const corner = new THREE.Vector3();
+
 /** Поправка к месту машины на экране: сетевая гонка прячет в ней рывки. */
 export interface Nudge {
   x: number;
@@ -230,7 +234,7 @@ export class RaceView {
     this.cars.update(this.ghost ? [...poses, ghostPose(this.ghost, me)] : poses, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
     this.shells.update(this.drawn, frameSeconds);
-    this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
+    this.combat.update(sim, player, this.drawn, alpha, frameSeconds, this.rig.camera.position);
     this.particles.update(frameSeconds);
     this.pickups.update(player, this.rig.camera, frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
@@ -248,6 +252,30 @@ export class RaceView {
     if (part >= 1) return car;
     const shown = Math.max(0, part) / GHOST_OPACITY;
     return { ...car, ghost: true, shown: car.ghost ? Math.min(1, shown) : shown };
+  }
+
+  /** Точка над крышей машины на экране, доли ширины и высоты. null — машина за кадром. */
+  topOf(car: number): { x: number; y: number } | null {
+    const at = this.drawn[car];
+    const { camera } = this.rig;
+    const { def } = this.race.sim.racers[car];
+    const s = Math.sin(at.heading);
+    const c = Math.cos(at.heading);
+    camera.updateMatrixWorld();
+    let left = Infinity;
+    let right = -Infinity;
+    let top = -Infinity;
+    for (const across of [-def.width / 2, def.width / 2]) {
+      for (const along of [-def.length / 2, def.length / 2]) {
+        const p = corner.set(at.x + c * across + s * along, ROOF, s * across - at.y - c * along).project(camera);
+        if (p.z > 1) return null;
+        left = Math.min(left, p.x);
+        right = Math.max(right, p.x);
+        top = Math.max(top, p.y);
+      }
+    }
+    if (right < -1 || left > 1 || top < -1 || top > 1.2) return null;
+    return { x: 0.5 + (left + right) / 4, y: 0.5 - top / 2 };
   }
 
   snapCamera(): void {

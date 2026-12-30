@@ -1,6 +1,6 @@
 import type { RaceLike } from "../../game/match";
 import { COMBAT } from "../../game/content/weapons";
-import type { Slot } from "../../game/sim/types";
+import type { Denial, Slot } from "../../game/sim/types";
 import { ITEMS } from "../../game/content/items";
 import type { WeaponPads } from "../platform/input";
 import { type KeyMap, keyName } from "../platform/keymap";
@@ -13,9 +13,13 @@ const PLATES = 5;
 /** Сколько секунд кнопка трясётся, если модуль не сработал. */
 const SHAKE_SECONDS = 0.25;
 
+/** Значок в углу кнопки: почему слот сейчас не сработает. */
+const WHY: Partial<Record<Denial, IconName>> = { energy: "cell", cooldown: "clock", jammed: "silent", target: "aim", full: "check", breach: "clock", locked: "lock" };
+
 interface Pad {
   root: HTMLElement;
   icon: HTMLElement;
+  badge: HTMLElement;
   key: HTMLElement;
   label: HTMLElement;
   drawn: { kind: string; state: string; cool: string };
@@ -27,26 +31,32 @@ export class WeaponHud {
   readonly pads: WeaponPads;
   private readonly panel: HTMLElement;
   private readonly plates: HTMLElement[];
+  /** Остаток брони числом. */
+  private readonly count: HTMLElement;
   private readonly cells: HTMLElement[];
   private readonly slots: Record<Slot, Pad>;
   private drawnArmour = "";
   private drawnEnergy = "";
 
   constructor(root: HTMLElement, brake: HTMLElement) {
-    this.panel = el("div", "power", root);
+    this.panel = el("div", "power frame", root);
     el("i", "icon shield", this.panel).innerHTML = ICONS.shield;
     const bar = el("div", "bar", this.panel);
     this.plates = Array.from({ length: PLATES }, () => el("div", "fill", el("div", "plate", bar)));
+    this.count = el("b", "count", this.panel);
     el("i", "icon bolt", this.panel).innerHTML = ICONS.bolt;
     const row = el("div", "cells", this.panel);
     this.cells = Array.from({ length: COMBAT.energy.max }, () => el("div", "fill", el("div", "cell", row)));
 
     const pad = (name: string): Pad => {
       const node = el("div", `weapon ${name}`, root);
-      const icon = el("i", "icon", node);
+      const face = el("div", "face", node);
+      const icon = el("i", "icon", face);
+      el("i", "cool", face);
+      const badge = el("i", "badge", node);
       const key = el("kbd", "", node);
       const label = el("span", "label", node);
-      return { root: node, icon, key, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
+      return { root: node, icon, badge, key, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
     };
     this.slots = { front: pad("front"), rear: pad("rear"), item: pad("item") };
     this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, boost: this.slots.item.root, brake };
@@ -72,6 +82,7 @@ export class WeaponHud {
     const { fighter } = player;
     const part = fighter.breach > 0 ? 1 - fighter.breach / COMBAT.breach.seconds : fighter.armour / fighter.maxArmour;
     const mood = fighter.breach > 0 ? "broken" : part <= 0.4 ? "low" : "ok";
+    setText(this.count, String(fighter.breach > 0 ? 0 : Math.ceil(fighter.armour)));
     const armour = `${mood} ${Math.round(part * 100)}`;
     if (armour !== this.drawnArmour) {
       this.drawnArmour = armour;
@@ -125,6 +136,9 @@ export class WeaponHud {
     if (drawn.state !== state) {
       drawn.state = state;
       root.dataset.state = state;
+      const why = WHY[state as Denial];
+      pad.badge.innerHTML = why ? ICONS[why] : "";
+      pad.badge.classList.toggle("on", why !== undefined);
     }
     if (drawn.cool !== cool) {
       drawn.cool = cool;

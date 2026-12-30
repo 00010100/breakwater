@@ -76,9 +76,7 @@ describe("замеры заезда", () => {
     sim.racers.forEach((r) => {
       const { shots, taken, repaired } = meter.report(r.id);
       const flying = sim.arsenal.rockets.filter((q) => q.owner === r).length;
-      expect(shots.missed + shots.blocked + shots.hit + flying, r.id).toBeGreaterThanOrEqual(shots.fired);
-      // Дробь может попасть в двоих сразу, ракета — только в одного.
-      if (r.fighter.loadout.front.kind === "rocket") expect(shots.missed + shots.blocked + shots.hit + flying).toBe(shots.fired);
+      expect(shots.missed + shots.blocked + shots.hit + flying, r.id).toBe(shots.fired);
       expect(taken - repaired).toBeCloseTo(r.fighter.maxArmour - r.fighter.armour, 6);
       fired += shots.fired;
     });
