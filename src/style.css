@@ -1164,6 +1164,10 @@ kbd {
   --tint: #7ddc5a;
 }
 
+.weapon[data-kind="impulse"] {
+  --tint: #ffa040;
+}
+
 .weapon[data-kind="shield"] {
   --tint: #5cb8ff;
 }

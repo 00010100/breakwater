@@ -70,11 +70,12 @@ export class Fighter {
     return item;
   }
 
-  /** Щит гасит одно воздействие и на этом кончается. false — щита нет. */
-  private absorbs(): boolean {
-    if (this.shield === 0) return false;
+  /** Защита от одного воздействия: щит на этом кончается. null — защиты нет. */
+  guard(): "immune" | "blocked" | null {
+    if (this.immune > 0) return "immune";
+    if (this.shield === 0) return null;
     this.shield = 0;
-    return true;
+    return "blocked";
   }
 
   /** Полоса подзарядки. */
@@ -100,8 +101,8 @@ export class Fighter {
 
   /** Попадание. keep — какая доля скорости остаётся сразу после него. */
   hit(damage: number): { result: HitResult; keep: number } {
-    if (this.immune > 0) return { result: "immune", keep: 1 };
-    if (this.absorbs()) return { result: "blocked", keep: 1 };
+    const guard = this.guard();
+    if (guard) return { result: guard, keep: 1 };
     // Несколько попаданий подряд тормозят как одно.
     const slowed = this.sinceHurt < COMBAT.hit.gap;
     this.sinceHurt = 0;
@@ -118,7 +119,7 @@ export class Fighter {
   /** Наехала на масло. null — масло сейчас не действует. */
   slip(oil: OilDef): HitResult | null {
     if (this.immune > 0 || this.oilBlock > 0) return null;
-    if (this.absorbs()) return "blocked";
+    if (this.guard()) return "blocked";
     this.grip = oil.grip;
     this.pull = oil.thrust;
     this.slide = oil.slide;

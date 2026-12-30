@@ -16,10 +16,11 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
 };
 
 /** Предметы третьего слота. */
-export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит" };
+export const ITEM_NAME: Record<ItemId, string> = { nitro: "Нітро", shield: "Щит", impulse: "Імпульс" };
 export const ITEM_TEXT: Record<ItemId, string> = {
   nitro: `+18 % швидкості на ${ITEMS.nitro.seconds} с`,
   shield: `Гасить одне влучання за ${ITEMS.shield.seconds} с`,
+  impulse: `Відштовхує всіх ближче ${ITEMS.impulse.radius} м`,
 };
 
 /** Сменная настройка третьего уровня: название и чем она платит. */

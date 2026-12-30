@@ -12,13 +12,19 @@ export interface Outlook {
   struck: boolean;
   /** Рядом есть с кем воевать. */
   company: boolean;
+  /** Метры до ближайшего соперника, между серединами. */
+  nearest: number;
+  /** Дорога под колёсами изгибается: столкнуть здесь проще всего. */
+  bending: boolean;
 }
 
 /** Нитро: столько метров без торможения нужно, чтобы ускорение не пропало перед поворотом. */
 const CLEAR = { charge: 50, full: 70 } as const;
+/** Ближе этого импульс толкает почти в полную силу, метры. */
+const SHOVE_FROM = 5;
 /** Держать предмет дольше незачем: слот пора освободить под следующий, секунды. */
 const HOLD_SECONDS = 14;
-/** Легкий бот нажимает просто через время после подбора, секунды: от и до. */
+/** Простой бот нажимает просто через время после подбора, секунды: от и до. */
 const WHIM = [1.5, 5] as const;
 
 /**
@@ -47,13 +53,16 @@ export class ItemUser {
     this.held += dt;
     if (!self.canFight || fighter.itemDenial()) return false;
     if (this.plan === "line") return this.held >= this.whim;
-    if (this.held >= HOLD_SECONDS && outlook.company) return true;
+    const overdue = this.held >= HOLD_SECONDS && outlook.company;
     switch (fighter.item) {
       case "nitro":
-        return outlook.clear >= CLEAR[this.plan] && fighter.breach === 0;
+        return overdue || (outlook.clear >= CLEAR[this.plan] && fighter.breach === 0);
       case "shield":
         // Под защитой после пробоя щит ничего не добавит.
-        return fighter.immune === 0 && (outlook.struck || (this.plan === "charge" && outlook.aimed));
+        return overdue || (fighter.immune === 0 && (outlook.struck || (this.plan === "charge" && outlook.aimed)));
+      case "impulse":
+        // Сильный ждёт поворота: там толчок уносит дальше.
+        return outlook.nearest < SHOVE_FROM && (this.plan === "charge" || outlook.bending || overdue);
     }
   }
 }

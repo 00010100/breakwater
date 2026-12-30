@@ -1,5 +1,6 @@
+import { ITEMS } from "../content/items";
 import type { RocketDef, ShotgunDef } from "../content/weapons";
-import { atan2, cos, sin } from "./math";
+import { atan2, cos, hypot, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
@@ -106,7 +107,25 @@ export class Arsenal {
       return;
     }
     const { x, y } = racer.car;
-    events.push({ type: "use", x, y, by: racer.id, item: racer.fighter.useItem() });
+    const item = racer.fighter.useItem();
+    events.push({ type: "use", x, y, by: racer.id, item });
+    if (item === "impulse") this.shove(racer);
+  }
+
+  /** Импульс: кто ближе, того толкает сильнее. */
+  private shove(racer: Racer): void {
+    const { radius, push } = ITEMS.impulse;
+    for (const { victim, gap } of this.around(racer, radius)) {
+      this.report(racer.id, victim, { cause: "impulse", result: victim.push(racer.car, push * (1 - gap / radius / 2)), damage: 0, slowed: 0 });
+    }
+  }
+
+  /** Соперники не дальше radius от машины, между серединами. */
+  private around(racer: Racer, radius: number): { victim: Racer; gap: number }[] {
+    return this.racers
+      .filter((r) => r !== racer && !r.ghost)
+      .map((victim) => ({ victim, gap: hypot(victim.car.x - racer.car.x, victim.car.y - racer.car.y) }))
+      .filter(({ gap }) => gap <= radius);
   }
 
   /** Дробь долетает в тот же миг. Сколько бы зарядов ни попало, удар по цели один. */

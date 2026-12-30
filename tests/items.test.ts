@@ -7,6 +7,7 @@ import { COMBAT, ROCKET, TRAPS } from "../src/game/content/weapons";
 import { launchAt } from "../src/game/meter";
 import { CAMERA_MODES, CameraRig } from "../src/game/render/camera";
 import { cameraSubject } from "../src/game/render/subject";
+import { localVelocity } from "../src/game/sim/car";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { MAIN } from "../src/game/sim/track";
 import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
@@ -72,8 +73,9 @@ function laps(route: string, count: number, use: (sim: Simulation) => boolean = 
 describe("предметы на трассе", () => {
   it("на короткой ветке «Терміналу 07» щит, на длинной нитро, один раз за круг", () => {
     const always = () => true;
-    expect(laps(MAIN, 2, always).picked).toEqual([{ lap: 1, item: "shield" }, { lap: 2, item: "shield" }]);
-    expect(laps("long", 2, always).picked).toEqual([{ lap: 1, item: "nitro" }, { lap: 2, item: "nitro" }]);
+    const fork = (route: string) => laps(route, 2, always).picked.filter((p) => p.item === "shield" || p.item === "nitro");
+    expect(fork(MAIN)).toEqual([{ lap: 1, item: "shield" }, { lap: 2, item: "shield" }]);
+    expect(fork("long")).toEqual([{ lap: 1, item: "nitro" }, { lap: 2, item: "nitro" }]);
   });
 
   it("с занятым слотом предмет остаётся на дороге: ни замены, ни пропажи", () => {
@@ -298,6 +300,53 @@ describe("щит", () => {
     target.fighter.shield = 3;
     expect(target.takeHit(50)).toBe("immune");
     expect(target.fighter.shield).toBe(3);
+  });
+});
+
+describe("импульс", () => {
+  /** Четыре машины: стрелок, сосед справа, преследователь и далёкий. */
+  const wave = (shield = false) => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 40, offset: 4 }, { at: 34.5, offset: 0 }, { at: 60, offset: 0 }]);
+    for (const r of range.cars) launchAt(r, 20);
+    if (shield) range.cars[1].fighter.shield = 3;
+    const armour = range.cars.map((r) => r.fighter.armour);
+    const start = range.cars.map((r) => ({ ...r.car }));
+    range.give(0, "impulse");
+    range.step(boost, gas, gas, gas);
+    const events = range.cars.map((r) => [...r.events]);
+    return { range, start, armour, events };
+  };
+
+  it("толкает всех в 7 м, дальних не трогает, урона и разворота нет", () => {
+    const { range, start, armour, events } = wave();
+    const side = range.cars.map((r) => localVelocity(r.car).lateral);
+    expect(side[1]).toBeGreaterThan(4);
+    // Преследователя толчок тормозит, а не подгоняет.
+    expect(range.speed(2)).toBeLessThan(17);
+    expect(range.speed(3)).toBeCloseTo(20, 0);
+    expect(range.cars.map((r) => r.fighter.armour)).toEqual(armour);
+    for (const r of range.cars) expect(Math.abs(r.car.yawRate)).toBeLessThan(0.01);
+    expect(events[0].filter((e) => e.type === "scored").map((e) => e.type === "scored" && e.target)).toEqual(["car1", "car2"]);
+    range.run(0.6, () => gas);
+    // Сдвиг заметный: больше метра вбок.
+    expect(Math.abs(range.cars[1].car.y - start[1].y)).toBeGreaterThan(1.2);
+    for (const r of range.cars) expect(Math.abs(r.car.heading - start[0].heading)).toBeLessThan(0.05);
+  });
+
+  it("машину впереди сдвигает вбок и не ускоряет", () => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 45.5, offset: 0 }]);
+    for (const r of range.cars) launchAt(r, 20);
+    range.give(0, "impulse");
+    range.step(boost, gas);
+    expect(localVelocity(range.cars[1].car).forward).toBeLessThan(20.3);
+    expect(Math.abs(localVelocity(range.cars[1].car).lateral)).toBeGreaterThan(3);
+  });
+
+  it("щит его гасит", () => {
+    const { range, events } = wave(true);
+    expect(events[1]).toContainEqual(expect.objectContaining({ type: "hurt", cause: "impulse", result: "blocked" }));
+    expect(Math.abs(localVelocity(range.cars[1].car).lateral)).toBeLessThan(0.1);
+    expect(range.cars[1].fighter.shield).toBe(0);
   });
 });
 

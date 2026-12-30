@@ -8,6 +8,7 @@ import type { Aim } from "./arsenal";
 import { clamp, type Condition, DEAD_END_SPEED, drive, localVelocity } from "./car";
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
+import type { Vec2 } from "./spline";
 import type { StateIO } from "./state";
 import { itemAt, locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
 import type { CarState, Commands, HitResult, RaceState, SimEvent } from "./types";
@@ -171,6 +172,25 @@ export class Racer {
     const j = this.def.mass * speed;
     this.body.applyImpulse({ x: fy * j, y: -fx * j }, true);
     this.readBody();
+  }
+
+  /**
+   * Толчок от точки from со скоростью speed, м/с. Приложен к середине кузова,
+   * поэтому не разворачивает. Вперёд не подгоняет: переднюю машину сдвигает вбок.
+   */
+  push(from: Vec2, speed: number): HitResult {
+    const guard = this.fighter.guard();
+    if (guard) return guard;
+    const { car, def } = this;
+    const [fx, fy] = [sin(car.heading), cos(car.heading)];
+    const [dx, dy] = [car.x - from.x, car.y - from.y];
+    const along = Math.min(0, dx * fx + dy * fy);
+    // Ровно впереди: сторону всё равно надо выбрать.
+    const aside = dx * fy - dy * fx || 0.01;
+    const j = (def.mass * speed) / hypot(along, aside);
+    this.body.applyImpulse({ x: (fx * along + fy * aside) * j, y: (fy * along - fx * aside) * j }, true);
+    this.readBody();
+    return "hit";
   }
 
   /** Попадание: броня, потеря скорости, пробой. */

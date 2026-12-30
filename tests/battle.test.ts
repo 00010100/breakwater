@@ -6,7 +6,7 @@ import { LAPS } from "../src/game/match";
 import type { Racer } from "../src/game/sim/racer";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { narrowest } from "../src/game/sim/traps";
-import { createCommands, landed } from "../src/game/sim/types";
+import { type Cause, createCommands, landed } from "../src/game/sim/types";
 import { Battle, track } from "./helpers";
 
 beforeAll(loadPhysics);
@@ -27,7 +27,7 @@ describe("20 гонок с оружием", () => {
   const breaches: Breach[] = [];
   const warnings: number[] = [];
   const places: number[] = [];
-  const hits = { rocket: 0, shotgun: 0, mine: 0, oil: 0 };
+  const hits: Record<Cause, number> = { rocket: 0, shotgun: 0, mine: 0, oil: 0, impulse: 0 };
   let shots = 0;
 
   it.each(races)("гонка %i, у игрока %s: все финишируют честно и на ходу", (seed, trap) => {

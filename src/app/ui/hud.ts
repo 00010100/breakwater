@@ -21,7 +21,11 @@ const HURT: Record<Exclude<Cause, "oil">, string> = {
   rocket: "Влучила ракета",
   shotgun: "Дістали з дробовика",
   mine: "Підірвалися на міні",
+  impulse: "Відкинув імпульс",
 };
+
+/** Чем закончилась своя атака, если цель не пробита. */
+const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули" };
 
 /** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
@@ -201,7 +205,7 @@ export class Hud {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
       if (e.type === "scored" && landed(e.result)) {
-        const what = e.result === "breach" ? "Пробій" : e.cause === "oil" ? "На мастилі" : "Влучання";
+        const what = e.result === "breach" ? "Пробій" : (SCORED[e.cause] ?? "Влучання");
         this.say(`${what}: ${this.names.get(e.target)}`, NOTE_SECONDS, "good");
       }
     }

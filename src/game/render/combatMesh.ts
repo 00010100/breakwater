@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SHERSHEN } from "../content/cars";
+import { ITEMS } from "../content/items";
 import { TRAPS } from "../content/weapons";
 import type { Racer } from "../sim/racer";
 import type { Simulation } from "../sim/sim";
@@ -7,6 +8,7 @@ import { threatsTo } from "../sim/threats";
 import { armed } from "../sim/traps";
 import type { WorldEvent } from "../sim/types";
 import { Batch, brackets, painted, ring, wedge } from "./effects";
+import { ITEM_TINT } from "./itemArt";
 import { type Particles, SPRITE } from "./particles";
 import { oilTexture } from "./textures";
 
@@ -122,6 +124,7 @@ export class CombatMesh {
       if (e.type === "launch") this.launch(e.x, e.y);
       if (e.type === "shot") this.shot(e);
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
+      if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
   }
@@ -159,6 +162,20 @@ export class CombatMesh {
       const a = heading + (p.random() - 0.5) * 0.9;
       const v = 4 + p.random() * 5;
       p.spawn({ ...muzzle, h: ROCKET_HEIGHT, vx: Math.sin(a) * v, vy: Math.cos(a) * v, vh: 0.5, life: 0.5 + p.random() * 0.4, from: 0.7, to: 2.2, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.5, drag: 3.5 });
+    }
+  }
+
+  /** Волна по дороге до самого края действия: видно, кого она достала. */
+  private wave(x: number, y: number, radius: number, color: number): void {
+    const { particles: p } = this;
+    // Кольцо на картинке занимает 0,87 её полуширины.
+    const reach = (radius * 2) / 0.87;
+    for (const [life, k] of [[0.42, 1], [0.32, 0.7]]) {
+      p.spawn({ x, y, h: 0.12, life, from: 2, to: reach * k, sprite: SPRITE.ring, color: 0xffffff, fade: color, alpha: 0.95, glow: 0.8, flat: true, rise: 0 });
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      p.spawn({ x: x + Math.sin(a) * 1.6, y: y + Math.cos(a) * 1.6, h: 0.4, vx: Math.sin(a) * 17, vy: Math.cos(a) * 17, life: 0.34, from: 1.1, to: 2, sprite: SPRITE.smoke, color: 0xd9c9b0, alpha: 0.5, drag: 2.5, rise: 0 });
     }
   }
 

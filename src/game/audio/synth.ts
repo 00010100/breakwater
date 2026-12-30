@@ -219,6 +219,13 @@ export function shieldHit(): Float32Array {
   );
 }
 
+/** Импульс: хлопок воздуха и гул, который расходится. */
+export function impulse(): Float32Array {
+  const wave = tone((t) => 320 * Math.exp(-9 * t) + 48);
+  const air = noise(79, () => 120, (t) => 3000 * Math.exp(-7 * t) + 260);
+  return finish(render(0.7, (t) => wave(t) * Math.exp(-5.5 * t) + 3 * air(t) * Math.exp(-8 * t)), 0.85);
+}
+
 /** Покупка в гараже: две звонкие ноты. */
 export function coin(): Float32Array {
   const low = tone(() => 988);

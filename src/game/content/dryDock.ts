@@ -90,6 +90,8 @@ export const DRY_DOCK: TrackDef = {
         { path: "main", at: 742, offset: 0, items: ["nitro"], sign: { at: 690, offset: 3 } },
       ],
     },
+    // Второй раз за круг, вдали от развилки.
+    { id: "straight", spots: [{ path: "main", at: 330, offset: -3, items: ["impulse"] }] },
   ],
   grid: [
     { at: -8, offset: -2.8 },

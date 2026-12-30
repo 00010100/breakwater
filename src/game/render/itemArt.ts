@@ -5,7 +5,7 @@ import { hexRgb, mixRgb, Picture, type RGB, smoothstep } from "./textures";
 // Жетоны предметов: шестиугольник своего цвета и значок. Цвет и форма значка
 // у каждого свои, чтобы предмет узнавался и без различения цветов.
 
-export const ITEM_TINT: Record<ItemId, number> = { nitro: 0x6fe04a, shield: 0x46b4ff };
+export const ITEM_TINT: Record<ItemId, number> = { nitro: 0x6fe04a, shield: 0x46b4ff, impulse: 0xff9a2e };
 
 /** Клеток в ряду атласа. */
 const COLUMNS = 4;
@@ -23,6 +23,12 @@ const MARKS: Record<ItemId, (x: number, y: number) => number> = {
   shield: (x, y) => {
     const body = (k: number) => Math.min(k * 0.66 * Math.sqrt(Math.max(0, Math.min(1, (y + 0.86 * k) / (0.95 * k)))) - Math.abs(x), k * 0.74 - y - 0.12 * Math.abs(x));
     return Math.max(Math.min(body(1), -body(0.76)), Math.min(body(0.62), x));
+  },
+  // Волны во все стороны от точки.
+  impulse: (x, y) => {
+    const r = Math.hypot(x, y);
+    const wave = (at: number) => Math.min(0.1 - Math.abs(r - at), Math.abs(Math.abs(x) - Math.abs(y)) / 1.414 - 0.1);
+    return Math.max(0.2 - r, wave(0.5), wave(0.84));
   },
 };
 

@@ -83,6 +83,8 @@ export const TERMINAL_07: TrackDef = {
         { path: "long", at: 48, offset: 0, items: ["nitro"], sign: { at: 344, offset: 3 } },
       ],
     },
+    // Второй раз за круг, вдали от развилки.
+    { id: "straight", spots: [{ path: "main", at: 92, offset: -3.4, items: ["impulse"] }] },
   ],
   // Два ряда уступом: первый поворот левый, первое место стоит с внутренней стороны.
   grid: [

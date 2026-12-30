@@ -2,13 +2,13 @@ import type { ItemId } from "../content/items";
 import type { BotFight, BotSkill } from "../content/rivals";
 import type { Arsenal } from "../sim/arsenal";
 import { approach, clamp, localVelocity } from "../sim/car";
-import { cos, sin } from "../sim/math";
+import { cos, hypot, sin } from "../sim/math";
 import type { Racer } from "../sim/racer";
 import { itemAt, MAIN } from "../sim/track";
 import type { Trap } from "../sim/traps";
 import { type Commands, createCommands } from "../sim/types";
 import { reachFor, steerTo } from "./driver";
-import { type Chaser, Gunner } from "./gunner";
+import { type Chaser, Gunner, STRAIGHT } from "./gunner";
 import { ItemUser, type Outlook } from "./itemUser";
 import type { Random } from "./random";
 import type { Route, RoutePosition } from "./route";
@@ -39,7 +39,7 @@ const FORK_FROM = 70;
 /** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
 const CHARGE_WORTH = [1.2, 0.65, 0.15, 0];
 /** Сколько секунд сильному боту стоит предмет, если слот пуст. Нитро он и сам отыграет на прямой. */
-const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2 };
+const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15 };
 /** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
 const TRAFFIC_WORTH = 0.4;
 /** Соперники дальше этого в бою не участвуют, метры. */
@@ -274,6 +274,8 @@ export class Bot {
       clear: this.clearAhead(self, me.r, speed),
       aimed: all.some((o) => o.aim?.target === self && o.fighter.denial("front") === null),
       struck: flying || hazards.some((h) => h.gap < TRAP_NEAR && Math.abs(h.offset - ahead) < h.reach),
+      nearest: Math.min(...all.filter((o) => o !== self && !o.ghost).map((o) => hypot(o.car.x - car.x, o.car.y - car.y))),
+      bending: Math.abs(this.route.center(me.r).curvature) > STRAIGHT,
       company: all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE),
     };
   }

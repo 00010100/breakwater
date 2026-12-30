@@ -6,6 +6,8 @@ export const ITEMS = {
   nitro: { thrust: 1.4, seconds: 2 },
   /** Гасит одно чужое попадание, пятно или толчок. */
   shield: { seconds: 3 },
+  /** Толкает всех вокруг: у края радиуса вдвое слабее, чем вплотную. Скорость толчка — м/с. */
+  impulse: { radius: 7, push: 8 },
 } as const;
 
 export type ItemId = keyof typeof ITEMS;
