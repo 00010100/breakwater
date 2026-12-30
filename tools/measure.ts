@@ -263,7 +263,7 @@ function rockets(): void {
   const toBreach = (armour: number, blows: readonly number[], repair = 0): number => {
     const fighter = new Fighter({ front: ROCKET, rear: TRAPS.oil }, armour);
     for (let n = 1; ; n++) {
-      if (fighter.hit(blows[(n - 1) % blows.length], 20).result === "breach") return n;
+      if (fighter.hit(blows[(n - 1) % blows.length]).result === "breach") return n;
       if (n === 1) fighter.repair(repair);
     }
   };

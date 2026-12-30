@@ -172,7 +172,7 @@ export class Racer {
   /** Попадание: броня, потеря скорости, пробой. */
   takeHit(damage: number): HitResult {
     const { vx, vy } = this.car;
-    const { result, keep } = this.fighter.hit(damage, hypot(vx, vy));
+    const { result, keep } = this.fighter.hit(damage);
     if (keep < 1) {
       const j = this.def.mass * (keep - 1);
       this.body.applyImpulse({ x: vx * j, y: vy * j }, true);
@@ -209,13 +209,13 @@ export class Racer {
 
   /** Бой, грунт под колёсами и борт вместе. */
   private get condition(): Condition {
-    const { fighter, def, car } = this;
-    const { dirt, maxSpeed } = def;
+    const { fighter, car } = this;
+    const { dirt } = this.def;
     // Сколько бы стен машина ни касалась, трение одно. Оторвалась — тяга сразу полная.
     const scrapes = car.touchingWall && car.scrape > WALL.freeSeconds && hypot(car.vx, car.vy) > DEAD_END_SPEED;
     return {
       grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
-      speed: Math.min(1 - (1 - dirt.speed) * this.dirt, fighter.limit / maxSpeed),
+      speed: 1 - (1 - dirt.speed) * this.dirt,
       thrust: Math.min(fighter.thrust, scrapes ? WALL.thrust : 1),
       scrape: scrapes ? WALL.friction : 0,
     };

@@ -282,7 +282,7 @@ describe("броня", () => {
     return range;
   };
 
-  it("пробой: скорость падает на 45% и держится 1,2 с, руль работает, потом полная броня", () => {
+  it("пробой: скорость один раз падает на 45%, 1,2 с тяга слабая, руль и тормоз работают, потом полная броня", () => {
     const range = rolling();
     const [racer] = range.cars;
     const before = range.speed(0);
@@ -300,6 +300,35 @@ describe("броня", () => {
     const [events] = range.run(0.1, () => gas);
     expect(events).toContainEqual({ type: "repaired" });
     expect(racer.fighter.armour).toBe(100);
+  });
+
+  it("тормоз после пробоя держит как обычно", () => {
+    const stop = (blow: number) => {
+      const range = rolling();
+      const [racer] = range.cars;
+      if (blow > 0) racer.takeHit(blow);
+      launchAt(racer, 15);
+      range.run(0.5, () => hold);
+      return range.speed(0);
+    };
+    expect(stop(100)).toBeCloseTo(stop(0), 6);
+  });
+
+  it("108 → 58 → 8 → 0: пробой на третьей ракете, и на экран идёт остаток", () => {
+    const range = new Range([{ at: 10 }, { at: 30 }]);
+    const [shooter, target] = range.cars;
+    target.fighter.armour = 108;
+    const left: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      shooter.fighter.energy = 1;
+      range.step(fire);
+      const [own] = range.run(ROCKET.cooldown + 0.05, () => hold);
+      const scored = own.find((e) => e.type === "scored");
+      if (scored?.type === "scored") left.push(scored.damage);
+      if (i < 2) expect(target.fighter.armour).toBe([58, 8][i]);
+    }
+    expect(left).toEqual([50, 50, 8]);
+    expect(target.fighter.armour).toBe(target.fighter.maxArmour);
   });
 
   it("после пробоя две секунды ничего не действует: ни урон, ни масло", () => {

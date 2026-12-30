@@ -13,7 +13,7 @@ export class Fighter {
   energy: number = COMBAT.energy.start;
   /** Сколько секунд осталось до готовности каждого модуля. */
   readonly cooldown: Record<Slot, number> = { front: 0, rear: 0 };
-  /** Сколько ещё секунд машина едет медленно после пробоя. */
+  /** Сколько ещё секунд мотор тянет слабо после пробоя. */
   breach = 0;
   /** Сколько ещё секунд действует защита. */
   immune = 0;
@@ -24,7 +24,6 @@ export class Fighter {
   private charging = 0;
   private grip = 1;
   private pull = 1;
-  private topSpeed = Infinity;
   /** Сколько секунд назад машина получила урон. */
   private sinceHurt = Infinity;
   private oilBlock = 0;
@@ -73,20 +72,19 @@ export class Fighter {
   }
 
   /** Попадание. keep — какая доля скорости остаётся сразу после него. */
-  hit(damage: number, speed: number): { result: HitResult; keep: number } {
+  hit(damage: number): { result: HitResult; keep: number } {
     if (this.immune > 0) return { result: "immune", keep: 1 };
     // Несколько попаданий подряд тормозят как одно.
     const slowed = this.sinceHurt < COMBAT.hit.gap;
     this.sinceHurt = 0;
     this.armour = Math.max(0, this.armour - damage);
     if (this.armour > 0) return { result: "hit", keep: slowed ? 1 : COMBAT.hit.speed };
-    const before = slowed ? speed / COMBAT.hit.speed : speed;
     const { breach } = COMBAT;
     this.breach = breach.seconds;
     this.immune = breach.immunity;
     this.slide = 0;
-    this.topSpeed = Math.max(breach.minSpeed, before * breach.speed);
-    return { result: "breach", keep: Math.min(1, this.topSpeed / Math.max(speed, 1e-6)) };
+    // Толчок от попадания, которое было только что, уже входит в эти 45 %.
+    return { result: "breach", keep: slowed ? breach.speed / COMBAT.hit.speed : breach.speed };
   }
 
   /** Наехала на масло. false — масло сейчас не действует. */
@@ -104,14 +102,9 @@ export class Fighter {
     return this.slide > 0 ? this.grip : 1;
   }
 
-  /** Доля тяги: ведущие колёса в масле буксуют. */
+  /** Доля тяги: мотор слабеет после пробоя, а в масле ведущие колёса буксуют. */
   get thrust(): number {
-    return this.slide > 0 ? this.pull : 1;
-  }
-
-  /** Быстрее этого машина после пробоя не едет, м/с. */
-  get limit(): number {
-    return this.breach > 0 ? this.topSpeed : Infinity;
+    return Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
   }
 
   sync(io: StateIO): void {
@@ -125,7 +118,6 @@ export class Fighter {
     this.charging = io.num(this.charging);
     this.grip = io.num(this.grip);
     this.pull = io.num(this.pull);
-    this.topSpeed = io.num(this.topSpeed);
     this.sinceHurt = io.num(this.sinceHurt);
     this.oilBlock = io.num(this.oilBlock);
   }
