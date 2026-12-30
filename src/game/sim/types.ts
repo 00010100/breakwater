@@ -29,7 +29,7 @@ export type Slot = ModuleSlot | "item";
 /** Чем попали. */
 export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse" | "interceptor" | "emp";
 /** Почему слот не сработал. */
-export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "target" | "jammed";
+export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "jammed" | "room";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
 export type HitResult = "hit" | "breach" | "immune" | "blocked";
 /** Попадание подействовало. */
@@ -115,6 +115,10 @@ export type SimEvent =
   | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
   | ({ type: "scored"; target: string } & Impact)
+  /** Своя мина поймала ракету машины from. */
+  | { type: "intercept"; from: string }
+  /** Свою ракету поймала мина машины by. */
+  | { type: "intercepted"; by: string }
   /** Линия круга или ремкомплект вернули часть брони. */
   | { type: "patched"; armour: number }
   /** Пробой закончился, броня снова полная. */
@@ -128,6 +132,8 @@ export type WorldEvent =
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
   /** Машина применила предмет. */
   | { type: "use"; x: number; y: number; by: string; item: ItemId }
+  /** Мина машины by взорвалась вместе с ракетой машины of. */
+  | { type: "intercept"; x: number; y: number; by: string; of: string; cause: "rocket" | "interceptor" }
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
   | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean };
 

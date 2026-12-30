@@ -4,8 +4,8 @@ import { seeded } from "../src/game/ai/random";
 import { type CarDef, CARS, carOf, SHERSHEN, SKAT } from "../src/game/content/cars";
 import { ITEMS } from "../src/game/content/items";
 import { AUTOPILOT, type BotFight, type BotSkill, LEVELS, RIVALS } from "../src/game/content/rivals";
-import { STOCK, tuneCar } from "../src/game/content/upgrades";
-import { COMBAT, ROCKET, SHOTGUN, TRAPS } from "../src/game/content/weapons";
+import { STOCK, tuneCar, tuneFront } from "../src/game/content/upgrades";
+import { COMBAT, ROCKET, type RocketDef, SHOTGUN, TRAPS } from "../src/game/content/weapons";
 import { Match, STARTER } from "../src/game/match";
 import { launchAt, Meter, wallSeconds } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
@@ -14,6 +14,7 @@ import { Simulation } from "../src/game/sim/sim";
 import { layTrap } from "../src/game/sim/traps";
 import { createCommands, landed } from "../src/game/sim/types";
 import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
+import { speedway } from "./speedway";
 import { steer } from "./steering";
 
 // Замеры боевой гонки: npm run measure -- раздел раздел
@@ -229,7 +230,7 @@ function oil(): void {
     const [racer] = sim.racers;
     const { car } = racer;
     const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
-    if (oiled) sim.arsenal.traps.push(layTrap(track, [], { id: 1, def: patch, owner: "far", carWidth: SHERSHEN.width, x: x + fx * 10, y: y + fy * 10 }).trap);
+    if (oiled) sim.arsenal.traps.push(layTrap(track, [], { id: 1, def: patch, owner: "far", x: x + fx * 10, y: y + fy * 10 })!);
     launchAt(racer, kmh / 3.6);
     const gas = createCommands();
     const hold = { ...gas, brake: true };
@@ -280,33 +281,36 @@ function rockets(): void {
   );
 
   console.log("### Какой отрыв ракета догоняет на прямой, два «Ската»\n");
-  const { track } = KITS[0];
-  /** Самый большой просвет между бамперами, при котором цель на прицеле, а ракета попадает. */
-  const reach = (from: number, to: number, range: number) => {
-    let best = 0;
-    for (let gap = 1; gap < 56; gap += 1) {
-      const sim = new Simulation(track, [{ id: "a", def: SKAT, grid: { at: 12, offset: 0 } }, { id: "b", def: SKAT, grid: { at: 12 + SKAT.length + gap, offset: 0 } }]);
+  const far = tuneFront("rocket", { level: 3, alt: true }) as RocketDef;
+  /** Самый большой просвет между бамперами, при котором ракета ещё попадает. */
+  const reach = (from: number, to: number, front: RocketDef) => {
+    const lands = (gap: number) => {
+      const sim = new Simulation(speedway, [{ id: "a", def: SKAT, grid: { at: 310, offset: 0 } }, { id: "b", def: SKAT, grid: { at: 310 + SKAT.length + gap, offset: 0 } }]);
       const hold = { ...createCommands(), brake: true };
       while (sim.time < COMBAT.lockSeconds + 0.1) sim.step([hold, hold]);
-      sim.racers[0].fighter.loadout = { front: { ...ROCKET, range }, rear: TRAPS.oil };
+      sim.racers[0].fighter.loadout = { front, rear: TRAPS.oil };
       launchAt(sim.racers[0], from / 3.6);
       launchAt(sim.racers[1], to / 3.6);
-      sim.arsenal.aim();
-      const seen = sim.racers[0].aim !== null;
       const gas = createCommands();
       let hit = false;
-      for (let i = 0; i < 100 && !hit; i++) {
+      for (let i = 0; i < front.life * 60 + 2 && !hit; i++) {
         sim.step([{ ...gas, fire: i === 0 }, gas]);
         hit = sim.racers[1].events.some((e) => e.type === "hurt");
       }
       sim.dispose();
-      if (seen && hit) best = gap;
+      return hit;
+    };
+    let [near, miss] = [0, 280];
+    while (miss - near > 1) {
+      const gap = Math.floor((near + miss) / 2);
+      if (lands(gap)) near = gap;
+      else miss = gap;
     }
-    return best;
+    return near;
   };
   table(
-    ["Стрелок → цель, км/ч", "Дальность 45 м, как было", `Дальность ${ROCKET.range} м`],
-    ([[80, 0], [80, 80], [100, 100], [124, 100], [124, 124], [124, 146]] as const).map(([a, b]) => [`${a} → ${b}`, `${reach(a, b, 45)} м`, `${reach(a, b, ROCKET.range)} м`]),
+    ["Стрелок → цель, км/ч", `Гаражная: ${ROCKET.speed} м/с, ${ROCKET.range} м`, `Дальняя: ${far.speed} м/с, ${far.range} м`],
+    ([[80, 0], [80, 80], [100, 100], [112, 112], [124, 124], [124, 146]] as const).map(([a, b]) => [`${a} → ${b}`, `${reach(a, b, ROCKET)} м`, `${reach(a, b, far)} м`]),
   );
 }
 

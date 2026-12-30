@@ -9,7 +9,7 @@ import { locate } from "../src/game/sim/track";
 import { layTrap } from "../src/game/sim/traps";
 import type { Commands, SimEvent } from "../src/game/sim/types";
 import { createCommands } from "../src/game/sim/types";
-import { track } from "./helpers";
+import { flying, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -180,24 +180,6 @@ describe("ракета", () => {
     });
   });
 
-  it("летит 50 м/с, исчезает через 55 м и не цепляет стрелка", () => {
-    const range = new Range([{ at: 10 }]);
-    range.step(fire);
-    const start = range.cars[0].car.x;
-    let far = 0;
-    let time = 0;
-    while (range.sim.arsenal.rockets.length > 0) {
-      far = range.sim.arsenal.rockets[0].x - start;
-      range.step(hold);
-      time += SIM_DT;
-    }
-    const nose = SHERSHEN.length / 2;
-    expect(far).toBeGreaterThan(ROCKET.range + nose - 1);
-    expect(far).toBeLessThanOrEqual(ROCKET.range + nose);
-    expect(time).toBeCloseTo((ROCKET.range + nose) / ROCKET.speed, 1);
-    expect(range.cars[0].fighter.armour).toBe(100);
-  });
-
   it("не пролетает сквозь машину ни с какого расстояния, даже навстречу", () => {
     for (let gap = 4.6; gap < 40; gap += 0.37) {
       const range = new Range([{ at: 10 }, { at: 10 + gap }]);
@@ -216,18 +198,7 @@ describe("ракета", () => {
     shooter.car.heading = 0;
     range.sim.arsenal.aim();
     expect(shooter.aim).toBeNull();
-    range.sim.arsenal.rockets.push({
-      id: 99,
-      def: ROCKET,
-      owner: shooter,
-      x: shooter.car.x,
-      y: shooter.car.y,
-      px: 0,
-      py: 0,
-      heading: 0,
-      homing: null,
-      left: ROCKET.range,
-    });
+    range.sim.arsenal.rockets.push(flying(shooter));
     let blast: { y: number; hit: boolean } | null = null;
     for (let i = 0; i < 60 && !blast; i++) {
       range.step(hold);
@@ -239,36 +210,13 @@ describe("ракета", () => {
     expect(blast?.y).toBeCloseTo(8, 0);
   });
 
-  it("на полном ходу догоняет такую же машину с отрывом до 16 м между бамперами", () => {
-    const shot = (gap: number) => {
-      const range = new Range([{ at: 10 }, { at: 10 + SHERSHEN.length + gap }]);
-      for (const r of range.cars) launchAt(r, SHERSHEN.maxSpeed);
-      range.sim.arsenal.aim();
-      const seen = range.cars[0].aim !== null;
-      range.step({ ...gas, fire: true }, gas);
-      return { seen, hit: hurts(range.run(1.5, () => gas)[1]).length > 0 };
-    };
-    expect(shot(16)).toEqual({ seen: true, hit: true });
-    // Прицел обещает не больше, чем ракета умеет.
-    for (const gap of [18, 20, 22]) expect(shot(gap).seen).toBe(false);
-    expect(shot(24).hit).toBe(false);
-  });
-
-  it("помогает прицелиться только в конусе 7 градусов", () => {
-    const aimAt = (offset: number) => new Range([{ at: 10 }, { at: 40, offset }]).cars[0].aim;
-    expect(aimAt(3)?.target.id).toBe("car1");
-    expect(aimAt(-3)?.target.id).toBe("car1");
-    expect(aimAt(4.5)).toBeNull();
-    expect(aimAt(-4.5)).toBeNull();
-  });
-
   it("не доворачивает в полёте: кто сменил линию после пуска, тот ушёл", () => {
     const shot = (dodge: boolean) => {
-      const range = new Range([{ at: 5 }, { at: 32 }]);
-      range.run(1.6, () => gas);
+      const range = new Range([{ at: 5 }, { at: 60 }]);
+      range.run(1, () => gas);
       range.step({ ...gas, fire: true }, gas);
       expect(range.sim.arsenal.rockets).toHaveLength(1);
-      const log = range.run(1, (car) => (car === 1 && dodge ? { ...gas, steer: 1 } : gas));
+      const log = range.run(1.6, (car) => (car === 1 && dodge ? { ...gas, steer: 1 } : gas));
       return hurts(log[1]).length;
     };
     expect(shot(false)).toBe(1);
@@ -458,8 +406,8 @@ describe("масло", () => {
     const { car } = racer;
     const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
     for (const { along = 10, across = 0 } of patches) {
-      const drop = { id: 90 + sim.arsenal.traps.length, def: oil, owner, carWidth: SHERSHEN.width, x: x + fx * along + fy * across, y: y + fy * along - fx * across };
-      sim.arsenal.traps.push(layTrap(track, [], drop).trap);
+      const drop = { id: 90 + sim.arsenal.traps.length, def: oil, owner, x: x + fx * along + fy * across, y: y + fy * along - fx * across };
+      sim.arsenal.traps.push(layTrap(track, [], drop)!);
     }
     launchAt(racer, kmh / 3.6);
     const run = { hits: [] as { slowed: number }[], before: 0, after: 0, slid: 0, drift: 0, time: Infinity, racer };
@@ -538,13 +486,33 @@ describe("масло", () => {
     expect(racer.fighter.thrust).toBe(oil.thrust);
   });
 
-  it("пара «машина — пятно» срабатывает один раз, даже если в пятне остановиться", () => {
+  it("пока машина стоит в пятне, скорость снимается один раз, а новый заезд после выезда снимает снова", () => {
     const range = new Range([{ at: 40 }, { at: 80 }]);
     range.step(hold, trap);
     const [patch] = range.sim.arsenal.traps;
-    [patch.x, patch.y] = [range.cars[0].car.x, range.cars[0].car.y];
-    const [events] = range.run(oil.life - 0.2, () => hold);
-    expect(hurts(events)).toHaveLength(1);
+    const [{ car }] = range.cars;
+    const on = { x: car.x, y: car.y };
+    const away = { x: patch.x, y: patch.y };
+    Object.assign(patch, on);
+    expect(hurts(range.run(6, () => hold)[0])).toHaveLength(1);
+    Object.assign(patch, away);
+    range.step(hold);
+    Object.assign(patch, on);
+    expect(hurts(range.run(6, () => hold)[0])).toHaveLength(1);
+  });
+
+  it("выехала и вернулась раньше 1,5 с: снова не действует, пока не выедет ещё раз", () => {
+    const range = new Range([{ at: 40 }, { at: 80 }]);
+    range.step(hold, trap);
+    const [patch] = range.sim.arsenal.traps;
+    const on = { x: range.cars[0].car.x, y: range.cars[0].car.y };
+    const away = { x: patch.x, y: patch.y };
+    Object.assign(patch, on);
+    expect(hurts(range.run(0.5, () => hold)[0])).toHaveLength(1);
+    Object.assign(patch, away);
+    range.step(hold);
+    Object.assign(patch, on);
+    expect(hurts(range.run(5, () => hold)[0])).toEqual([]);
   });
 
   it("другое пятно действует не раньше чем через 1,5 с", () => {
@@ -558,16 +526,16 @@ describe("масло", () => {
     expect(fighter.slip(oil)).toBe("hit");
   });
 
-  it("лежит 5 секунд, стоит один заряд и 4 секунды перезарядки", () => {
+  it("лежит до конца гонки, стоит один заряд и 4 секунды перезарядки", () => {
     const range = new Range([{ at: 40 }]);
     const [{ fighter }] = range.cars;
     const before = fighter.energy;
     range.step(trap);
     expect(before - fighter.energy).toBe(1);
     expect(fighter.cooldown.rear).toBeCloseTo(4, 1);
-    range.run(oil.life - 0.1, () => hold);
+    range.run(60, () => hold);
     expect(range.sim.arsenal.traps).toHaveLength(1);
-    range.run(0.2, () => hold);
+    range.sim.restart();
     expect(range.sim.arsenal.traps).toEqual([]);
   });
 });
@@ -587,21 +555,19 @@ describe("мина", () => {
     expect(range.sim.arsenal.traps).toEqual([]);
   });
 
-  it("живёт 10 секунд, хозяина не трогает, больше двух от одной машины не бывает", () => {
+  it("ждёт всю гонку, хозяина не трогает, старые от новых не исчезают", () => {
     const range = new Range([{ at: 40, trap: "mine" }]);
     const [racer] = range.cars;
-    range.step(trap);
-    const log = range.run(mine.life - 0.1, () => hold);
-    expect(hurts(log[0])).toEqual([]);
-    expect(range.sim.arsenal.traps).toHaveLength(1);
-    range.run(0.2, () => hold);
-    expect(range.sim.arsenal.traps).toEqual([]);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 1; i <= 5; i++) {
       racer.fighter.energy = 3;
       racer.fighter.cooldown.rear = 0;
       range.step(trap);
-      expect(range.sim.arsenal.traps.length).toBeLessThanOrEqual(mine.limit);
+      const log = range.run(12, () => (i % 2 ? gas : hold));
+      expect(hurts(log[0])).toEqual([]);
+      expect(range.sim.arsenal.traps.length).toBeGreaterThanOrEqual(Math.min(i, 3));
     }
+    const ids = range.sim.arsenal.traps.map((t) => t.id);
+    expect(ids).toEqual([...ids].sort((a, b) => a - b));
   });
 
   it("машина после возврата прозрачна и для оружия: мины и ракеты её не видят", () => {

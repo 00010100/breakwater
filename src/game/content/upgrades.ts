@@ -45,23 +45,28 @@ export interface ModuleState {
 }
 export const BASIC: ModuleState = { level: 1, alt: false };
 
+/** Настройка, которая платит перезарядкой: на столько модуль готовится дольше. */
+export const ALT_COOLDOWN = 0.25;
 /** Сменная настройка: что она меняет в модуле. Каждая чем-то платит. */
 const ALTS: { readonly [K in ModuleId]: Partial<Extract<FrontDef | RearDef, { kind: K }>> } = {
-  /** Дальняя: летит дальше, но на цель почти не доворачивает. */
-  rocket: { range: 70, assist: (3 * Math.PI) / 180 },
+  /** Дальняя: быстрее и дальше, но летит строго прямо. */
+  rocket: { speed: 80, range: 260, life: 4, assist: 0 },
   /** Кучная: бьёт дальше узким пучком. */
   shotgun: { range: 18, spread: (5 * Math.PI) / 180 },
-  /** Широкое: закрывает больше дороги, но живёт 3 секунды. */
-  oil: { width: 4.8, life: 3 },
-  /** Быстрый взвод: годится против того, кто сидит на бампере. */
-  mine: { arm: 0.25, life: 6 },
+  /** Широкое: закрывает больше дороги, но перезаряжается дольше. */
+  oil: { width: 4.8 },
+  /** Быстрый взвод: годится против того, кто сидит на бампере, но перезаряжается дольше. */
+  mine: { arm: 0.25 },
 };
+/** Ловушки лежат всю гонку, поэтому платят не временем жизни, а перезарядкой. */
+const SLOWER: ReadonlySet<ModuleId> = new Set<ModuleId>(["oil", "mine"]);
 
 function tuned<T extends FrontDef | RearDef>(def: T, { level, alt }: ModuleState): T {
+  const changed = alt && level === MAX_LEVEL;
   return {
     ...def,
-    ...(alt && level === MAX_LEVEL ? ALTS[def.kind] : {}),
-    cooldown: level > 1 ? def.cooldown * (1 - STEP.cooldown) : def.cooldown,
+    ...(changed ? ALTS[def.kind] : {}),
+    cooldown: def.cooldown * (level > 1 ? 1 - STEP.cooldown : 1) * (changed && SLOWER.has(def.kind) ? 1 + ALT_COOLDOWN : 1),
   };
 }
 

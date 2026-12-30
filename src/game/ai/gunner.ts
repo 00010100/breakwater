@@ -1,6 +1,8 @@
 import type { BotFight } from "../content/rivals";
 import { COMBAT } from "../content/weapons";
+import { cos, sin } from "../sim/math";
 import type { Racer } from "../sim/racer";
+import type { Threat } from "../sim/threats";
 import type { Commands, ModuleSlot } from "../sim/types";
 import type { Random } from "./random";
 
@@ -23,6 +25,8 @@ const BAIT_GAP = 8;
 const TRAP_ASIDE = 3;
 /** Кривизна дороги, при которой участок считается прямым, 1/м. */
 export const STRAIGHT = 0.012;
+/** Мину успеет встретить ракета, которой лететь от стольких до стольких секунд. */
+const DEFEND_ETA = [0.12, 1.6] as const;
 /** Цель пропала на столько секунд — следующая встреча уже новый шанс. */
 const LOST_SECONDS = 0.5;
 
@@ -66,6 +70,8 @@ export class Gunner {
   private target: Racer | null = null;
   /** Сколько секунд преследователь держится сзади. */
   private tailed = 0;
+  /** От каких ракет бот решил закрыться миной, по номерам. */
+  private readonly answers = new Map<number, boolean>();
   private readonly shot = new Chance();
   private readonly drop = new Chance();
   /**
@@ -106,15 +112,36 @@ export class Gunner {
    * колёсами: по нему видно, вышел ли бот из поворота. bait — только что проехали
    * место с предметом: преследователь поедет туда же.
    */
-  think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, here: number, bait: boolean, out: Commands): void {
+  think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, here: number, bait: boolean, threat: Threat | null, out: Commands): void {
     this.watchTail(self, dt, chasers);
     if (!self.canFight) return;
+    // Защита не ждёт паузы между выстрелами, но заряд и перезарядка нужны и ей.
+    if (this.defends(self, threat)) return this.use("rear", out);
     this.rest = Math.max(0, this.rest - dt);
     if (this.rest > 0) return;
     // Средний бережёт ракету до выхода из поворота: там цель идёт прямо. Дробь бьёт вплотную, ей всё равно.
     const patient = this.fight.plan === "charge" && self.fighter.loadout.front.kind === "rocket" && self.fighter.energy < COMBAT.energy.max;
     if (!(patient && here > STRAIGHT) && this.wantsShot(self, bend)) this.use("front", out);
     else if (this.wantsTrap(self) || (bait && this.baits(self, chasers))) this.use("rear", out);
+  }
+
+  /**
+   * Ракету сзади ловит мина. Бот решает про каждую ракету один раз и только когда
+   * её видно: до машины команда дойдёт через его обычную задержку реакции.
+   */
+  private defends(self: Racer, threat: Threat | null): boolean {
+    const { fighter, car } = self;
+    if (!threat || fighter.loadout.rear.kind !== "mine" || fighter.denial("rear") || fighter.shield > 0 || fighter.immune > 0) return false;
+    const [from, to] = DEFEND_ETA;
+    if (threat.eta! < from || threat.eta! > to) return false;
+    const behind = (threat.x - car.x) * sin(car.heading) + (threat.y - car.y) * cos(car.heading) < 0;
+    if (!behind) return false;
+    const id = threat.id!;
+    const known = this.answers.get(id);
+    if (known !== undefined) return false;
+    const answer = this.random() < (this.fight.defend ?? 0);
+    this.answers.set(id, answer);
+    return answer;
   }
 
   private use(slot: ModuleSlot, out: Commands): void {

@@ -1,5 +1,5 @@
 import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../../game/content/cars";
-import { type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
+import { ALT_COOLDOWN, type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
 import type { Shots } from "../../game/shots";
@@ -12,16 +12,16 @@ export const decimal = (x: number, digits = 1): string => x.toFixed(digits).repl
 export const MODULE_NAME: Record<ModuleId, string> = { rocket: "Ракета", shotgun: "Дробовик", oil: "Мастило", mine: "Міна" };
 
 export const MODULE_TEXT: Record<ModuleId, string> = {
-  rocket: `Летить прямо на ${ROCKET.range} м, знімає ${ROCKET.damage} броні.`,
+  rocket: `Летить прямо до ${ROCKET.range} м, знімає ${ROCKET.damage} броні. Цілі не потребує.`,
   shotgun: `${SHOTGUN.pellets} заряди віялом на ${SHOTGUN.range} м, по ${SHOTGUN.damage} броні кожен. Впритул сильніший.`,
-  oil: `Слизька пляма на ${TRAPS.oil.life} секунд. Знімає ${Math.round(TRAPS.oil.loss * 100)} % швидкості, у повороті зносить.`,
-  mine: `Чекає на дорозі ${TRAPS.mine.life} секунд. Вибух знімає ${TRAPS.mine.damage} броні.`,
+  oil: `Слизька пляма. Знімає ${Math.round(TRAPS.oil.loss * 100)} % швидкості, у повороті зносить. Залишається до кінця заїзду.`,
+  mine: `Вибух знімає ${TRAPS.mine.damage} броні, а чужу ракету міна збиває. Залишається до кінця заїзду.`,
 };
 
 /** Счёт переднего модуля за заезд одной строкой. */
-export function shotsText(front: ModuleId, { fired, hit, blocked, breached, damage }: Shots): string {
+export function shotsText(front: ModuleId, { fired, hit, blocked, caught, breached, damage }: Shots): string {
   if (fired === 0) return "";
-  const held = blocked > 0 ? ` · у захист ${blocked}` : "";
+  const held = (blocked > 0 ? ` · у захист ${blocked}` : "") + (caught > 0 ? ` · збито мінами ${caught}` : "");
   return `${front === "rocket" ? "Ракети" : "Дробовик"}: пострілів ${fired} · влучань ${hit}${held} · пробоїв ${breached} · знято ${Math.round(damage)} броні`;
 }
 
@@ -33,15 +33,15 @@ export const ITEM_TEXT: Record<ItemId, string> = {
   impulse: `Відштовхує всіх ближче ${ITEMS.impulse.radius} м`,
   repair: `+${ITEMS.repair.armour} броні`,
   emp: `Вимикає зброю всім ближче ${ITEMS.emp.radius} м на ${decimal(ITEMS.emp.seconds)} с`,
-  interceptor: `Летить за ціллю, знімає ${ITEMS.interceptor.damage} броні`,
+  interceptor: `Сам шукає ціль попереду, знімає ${ITEMS.interceptor.damage} броні`,
 };
 
 /** Сменная настройка третьего уровня: название и чем она платит. */
 export const ALT: Record<ModuleId, { name: string; text: string }> = {
-  rocket: { name: "Далека", text: "70 м, але майже не довертає" },
+  rocket: { name: "Далека", text: "260 м і швидша, але летить строго прямо" },
   shotgun: { name: "Купчаста", text: "18 м вузьким пучком" },
-  oil: { name: "Широка", text: "пляма 4,8 м, але лише 3 с" },
-  mine: { name: "Швидкий звід", text: "0,25 с, але чекає 6 с" },
+  oil: { name: "Широка", text: `пляма 4,8 м, але перезарядка +${Math.round(ALT_COOLDOWN * 100)} %` },
+  mine: { name: "Швидкий звід", text: `0,25 с, але перезарядка +${Math.round(ALT_COOLDOWN * 100)} %` },
 };
 
 /** Характер машины одной строкой. */

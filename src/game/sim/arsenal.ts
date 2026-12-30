@@ -1,18 +1,19 @@
 import { ITEMS } from "../content/items";
-import type { RocketDef, ShotgunDef } from "../content/weapons";
+import type { OilDef, RearDef, RocketDef, ShotgunDef } from "../content/weapons";
+import { WIDEST } from "../content/cars";
 import { clamp } from "./car";
 import { atan2, cos, hypot, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
-import { firstWall, locate, type Track } from "./track";
-import { armed, inBlast, layTrap, type Trap, wheelsInOil } from "./traps";
+import { firstWall, locate, pathOf, type Track } from "./track";
+import { armed, enterCircle, inBlast, layTrap, type Trap, trapAt, wheelsInOil } from "./traps";
 import type { Cause, Commands, Impact, ModuleSlot, WorldEvent } from "./types";
 
 /** Ракета в полёте: обычная из переднего модуля или перехватчик. */
 export interface Rocket {
   id: number;
-  def: Pick<RocketDef, "damage" | "speed" | "radius">;
+  def: Pick<RocketDef, "damage" | "speed" | "range" | "life" | "radius">;
   owner: Racer;
   x: number;
   y: number;
@@ -21,14 +22,26 @@ export interface Rocket {
   py: number;
   /** Направление полёта, радианы. У обычной ракеты не меняется. */
   heading: number;
-  /** За кем летит перехватчик. */
+  /** Перехватчик сам ищет цель и доворачивает на неё. */
+  seeker: boolean;
+  /** За кем он сейчас летит. */
   homing: Racer | null;
-  /** Сколько метров ещё пролетит. */
+  /** Сколько метров и секунд ещё пролетит. */
   left: number;
+  life: number;
 }
 
-/** Зазор между задним бампером и ловушкой, метры. */
-const DROP_GAP = 0.3;
+/** Зазор между задним бампером и пятном масла, метры. */
+const OIL_GAP = 0.3;
+/** Середина мины ложится так далеко за бампером: там она успевает поймать ракету, метры. */
+const MINE_GAP = 1.5;
+/** Ближе этого к точке возврата ловушек не ставят, метры. */
+const RETURN_CLEAR = 6;
+/** Решётка кончается за последней машиной, метры. */
+const GRID_TAIL = 6;
+/** Возраст ловушки в снимке: сотые доли секунды, дольше десяти минут она не лежит. */
+const AGE_STEP = 0.01;
+const AGE_LIMIT = 60000;
 
 /**
  * Всё оружие заезда: ракеты в полёте и ловушки на дороге.
@@ -44,6 +57,7 @@ export class Arsenal {
   constructor(track: Track, racers: readonly Racer[]) {
     this.track = track;
     this.racers = racers;
+    for (const r of racers) r.free = (at) => !this.traps.some((t) => t.owner !== r.id && hypot(t.x - at.x, t.y - at.y) < RETURN_CLEAR);
   }
 
   /** Что летит и лежит. Оружие хозяина известно заранее, в снимке его нет. */
@@ -61,21 +75,24 @@ export class Arsenal {
       const y = io.num(r?.y ?? 0);
       const heading = io.num(r?.heading ?? 0);
       const left = io.num(r?.left ?? 0);
+      const life = io.num(r?.life ?? 0);
+      const seeker = io.flag(r?.seeker ?? false);
       const homing = io.flag(r ? r.homing !== null : false) ? ownerOf(r?.homing?.id) : null;
-      const def = homing ? ITEMS.interceptor : (owner.fighter.loadout.front as RocketDef);
-      return r ?? { id, def, owner, x, y, px: x, py: y, heading, homing, left };
+      const def = seeker ? ITEMS.interceptor : (owner.fighter.loadout.front as RocketDef);
+      return r ?? { id, def, owner, x, y, px: x, py: y, heading, seeker, homing, left, life };
     });
+    // Ловушек к концу гонки много: пишем только то, чего не вывести из места и хозяина.
+    const known = new Map(this.traps.map((t) => [t.id, t]));
     this.traps = list(io, this.traps, (t) => {
       const owner = ownerOf(t?.owner);
       const id = io.int(t?.id ?? 0);
       const x = io.num(t?.x ?? 0);
       const y = io.num(t?.y ?? 0);
-      const heading = io.num(t?.heading ?? 0);
-      const halfWidth = io.num(t?.halfWidth ?? 0);
-      const age = io.num(t?.age ?? 0);
-      const met = io.int(t?.met ?? 0);
-      const def = owner.fighter.loadout.rear;
-      return t ?? { id, def, owner: owner.id, x, y, heading, location: locate(this.track, x, y), halfWidth, age, met };
+      const age = io.int(Math.min(AGE_LIMIT, Math.round((t?.age ?? 0) / AGE_STEP))) * AGE_STEP;
+      if (t) return t;
+      const old = known.get(id);
+      if (old && old.owner === owner.id && old.x === x && old.y === y) return { ...old, age };
+      return trapAt(this.track, { id, def: owner.fighter.loadout.rear, owner: owner.id, x, y, age });
     });
   }
 
@@ -87,18 +104,21 @@ export class Arsenal {
         if (def.kind === "rocket") this.launch(racer, def, events);
         else this.shoot(racer, def, events);
       }
-      if (commands[i].trap && this.spend(racer, "rear")) this.drop(racer, events);
+      if (commands[i].trap) this.drop(racer, events);
       if (commands[i].boost) this.useItem(racer, events);
     });
   }
 
-  private spend(racer: Racer, slot: ModuleSlot): boolean {
+  /** Готов ли модуль. Отказ говорит, чего не хватает. */
+  private ready(racer: Racer, slot: ModuleSlot): boolean {
     if (racer.race.finish !== null) return false;
     const reason = racer.canFight ? racer.fighter.denial(slot) : "locked";
-    if (reason) {
-      racer.events.push({ type: "denied", slot, reason });
-      return false;
-    }
+    if (reason) racer.events.push({ type: "denied", slot, reason });
+    return reason === null;
+  }
+
+  private spend(racer: Racer, slot: ModuleSlot): boolean {
+    if (!this.ready(racer, slot)) return false;
     racer.fighter.spend(slot);
     return true;
   }
@@ -116,7 +136,7 @@ export class Arsenal {
     events.push({ type: "use", x, y, by: racer.id, item });
     if (item === "impulse") this.shove(racer);
     if (item === "emp") this.jam(racer);
-    if (item === "interceptor") this.release(racer, ITEMS.interceptor, racer.car.heading, racer.mark);
+    if (item === "interceptor") this.release(racer, ITEMS.interceptor, racer.car.heading, true);
   }
 
   /** Импульс: кто ближе, того толкает сильнее. */
@@ -159,61 +179,73 @@ export class Arsenal {
 
   private launch(racer: Racer, def: RocketDef, events: WorldEvent[]): void {
     const { car } = racer;
-    this.release(racer, def, racer.aim ? racer.aim.heading : car.heading, null);
+    this.release(racer, def, racer.aim ? racer.aim.heading : car.heading, false);
     events.push({ type: "launch", x: car.x, y: car.y, by: racer.id });
   }
 
-  /** Ракета начинает путь от середины машины: цель вплотную к бамперу тоже считается. */
-  private release(racer: Racer, def: Rocket["def"] & { range: number }, heading: number, homing: Racer | null): void {
+  /** Ракета начинает путь от середины машины: цель вплотную к бамперу тоже считается. Цель для пуска не нужна. */
+  private release(racer: Racer, def: Rocket["def"], heading: number, seeker: boolean): void {
     const { x, y } = racer.car;
-    this.rockets.push({ id: this.nextId++, def, owner: racer, x, y, px: x, py: y, heading, homing, left: def.range + racer.def.length / 2 });
+    const left = def.range + racer.def.length / 2;
+    this.rockets.push({ id: this.nextId++, def, owner: racer, x, y, px: x, py: y, heading, seeker, homing: null, left, life: def.life });
   }
 
-  /** Перехватчик доворачивает за целью, но не быстрее своего предела. Цель выбыла — летит прямо. */
+  /**
+   * Перехватчик держит цель, пока видит её перед собой, а потерял — летит прямо и
+   * ищет дальше. Знает только, где машины сейчас: дорогу и чужие нажатия не читает.
+   */
   private guide(rocket: Rocket, dt: number): void {
-    const { homing } = rocket;
-    if (!homing || !homing.solid) return;
-    const { turn } = ITEMS.interceptor;
-    const off = atan2(homing.car.x - rocket.x, homing.car.y - rocket.y) - rocket.heading;
-    rocket.heading += clamp(atan2(sin(off), cos(off)), -turn * dt, turn * dt);
+    if (!rocket.seeker) return;
+    const { turn, hold } = ITEMS.interceptor;
+    if (rocket.homing && !this.holds(rocket, rocket.homing, hold)) rocket.homing = null;
+    rocket.homing ??= pickMark(this.track, rocket, rocket.owner, this.racers);
+    if (rocket.homing) rocket.heading += clamp(bearing(rocket, rocket.homing.car), -turn * dt, turn * dt);
   }
 
+  private holds(rocket: Rocket, target: Racer, cone: number): boolean {
+    return target.solid && Math.abs(bearing(rocket, target.car)) <= cone && firstWall(this.track, rocket, target.car) === null;
+  }
+
+  /** Сначала место, потом заряд: за отказ ничего не списывается. */
   private drop(racer: Racer, events: WorldEvent[]): void {
     const { car, id } = racer;
+    if (!this.ready(racer, "rear")) return;
     const def = racer.fighter.loadout.rear;
-    const own = def.kind === "oil" ? def.length / 2 : 0.6;
-    const back = racer.def.length / 2 + own + DROP_GAP;
-    if (def.kind === "mine") {
-      const mines = this.traps.filter((t) => t.owner === id && t.def.kind === "mine");
-      if (mines.length >= def.limit) this.remove([mines[0]]);
+    const back = racer.def.length / 2 + (def.kind === "oil" ? def.length / 2 + OIL_GAP : MINE_GAP);
+    const at = { x: car.x - sin(car.heading) * back, y: car.y - cos(car.heading) * back };
+    const trap = layTrap(this.track, this.traps, { id: this.nextId, def, owner: id, ...at }, this.banned(racer, def));
+    if (!trap) {
+      racer.events.push({ type: "denied", slot: "rear", reason: "room" });
+      return;
     }
-    const { trap, removed } = layTrap(this.track, this.traps, {
-      id: this.nextId++,
-      def,
-      owner: id,
-      carWidth: racer.def.width,
-      x: car.x - sin(car.heading) * back,
-      y: car.y - cos(car.heading) * back,
-    });
-    this.remove(removed);
+    this.nextId += 1;
+    racer.fighter.spend("rear");
     this.traps.push(trap);
     events.push({ type: "drop", x: trap.x, y: trap.y, by: id, trap: def.kind });
   }
 
-  private remove(gone: readonly Trap[]): void {
-    if (gone.length > 0) this.traps = this.traps.filter((t) => !gone.includes(t));
+  /** Где ловушке не место: на решётке, пока с неё не уехали, и там, куда сейчас вернут чужую машину. */
+  private banned(racer: Racer, def: RearDef): (at: Vec2) => boolean {
+    const { main, def: road } = this.track;
+    const points = this.racers.map((r) => r.returnPoint).filter((p) => p !== null);
+    const size = def.kind === "oil" ? def.length / 2 : def.radius;
+    const grid = main.length + Math.min(0, ...road.grid.map((slot) => slot.at)) - GRID_TAIL;
+    return (at) =>
+      (racer.race.lap === 0 && locate(this.track, at.x, at.y).progress > grid) ||
+      points.some((p) => hypot(p.x - at.x, p.y - at.y) < size + WIDEST);
   }
 
   /** Полёт, взрывы и масло после шага физики. */
   update(dt: number, events: WorldEvent[]): void {
     this.rockets = this.rockets.filter((r) => this.fly(r, dt, events));
     this.traps = this.traps.filter((t) => this.watch(t, dt, events));
+    for (const r of this.racers) this.soak(r);
   }
 
   /** Проверяется весь отрезок за такт до первого препятствия. false — ракеты больше нет. */
   private fly(rocket: Rocket, dt: number, events: WorldEvent[]): boolean {
     const { def } = rocket;
-    const cause = rocket.homing ? "interceptor" : "rocket";
+    const cause = rocket.seeker ? "interceptor" : "rocket";
     // Хозяин финишировал: его ракеты никому уже не вредят.
     if (rocket.owner.race.finish !== null) {
       events.push({ type: "blast", x: rocket.x, y: rocket.y, by: rocket.owner.id, cause, hit: false });
@@ -236,13 +268,28 @@ export class Arsenal {
         victim = racer;
       }
     }
+    // Мина ловит чужую ракету с первого такта. Если она и кузов на пути одновременно, мина раньше.
+    let mine: Trap | null = null;
+    for (const trap of this.traps) {
+      if (trap.def.kind !== "mine" || trap.owner === rocket.owner.id) continue;
+      const t = enterCircle(trap, trap.def.catch, from, to);
+      if (t !== null && (at === null || t < at || (t === at && !mine))) {
+        at = t;
+        mine = trap;
+      }
+    }
 
     rocket.px = from.x;
     rocket.py = from.y;
     rocket.x = to.x;
     rocket.y = to.y;
     rocket.left -= run;
-    if (at === null && rocket.left > 1e-9) return true;
+    rocket.life -= dt;
+    if (mine) {
+      this.intercept(rocket, mine, cause, events);
+      return false;
+    }
+    if (at === null && rocket.left > 1e-9 && rocket.life > 1e-9) return true;
     const t = at ?? 1;
     events.push({
       type: "blast",
@@ -256,28 +303,39 @@ export class Arsenal {
     return false;
   }
 
-  /** false — ловушка исчезла: сработала или кончилось время. */
+  /** Мина и ракета гасят друг друга: урона нет никому. */
+  private intercept(rocket: Rocket, mine: Trap, cause: "rocket" | "interceptor", events: WorldEvent[]): void {
+    this.traps = this.traps.filter((t) => t !== mine);
+    const shooter = rocket.owner;
+    events.push({ type: "intercept", x: mine.x, y: mine.y, by: mine.owner, of: shooter.id, cause });
+    this.racers.find((r) => r.id === mine.owner)?.events.push({ type: "intercept", from: shooter.id });
+    shooter.events.push({ type: "intercepted", by: mine.owner });
+  }
+
+  /** false — мина сработала. Масло и нетронутые мины лежат до конца гонки. */
   private watch(trap: Trap, dt: number, events: WorldEvent[]): boolean {
     const { def, owner } = trap;
     trap.age += dt;
-    if (trap.age >= def.life) return false;
-    if (!armed(trap)) return true;
-    const targets = this.racers.filter((r) => r.id !== owner && r.solid);
-    if (def.kind === "oil") {
-      for (const r of targets) {
-        const bit = 1 << this.racers.indexOf(r);
-        if (trap.met & bit || !wheelsInOil(trap, def, r.car, r.def)) continue;
-        trap.met |= bit;
-        const slipped = r.slip(def);
-        if (slipped) this.report(owner, r, { cause: "oil", damage: 0, ...slipped });
-      }
-      return true;
-    }
-    const caught = targets.filter((r) => inBlast(trap, def.radius, r.car));
+    if (def.kind === "oil" || !armed(trap)) return true;
+    const caught = this.racers.filter((r) => r.id !== owner && r.solid && inBlast(trap, def.radius, r.car));
     if (caught.length === 0) return true;
     events.push({ type: "blast", x: trap.x, y: trap.y, by: owner, cause: "mine", hit: true });
     for (const r of caught) this.strike(owner, r, "mine", def.damage);
     return false;
+  }
+
+  /**
+   * Масло действует на каждом новом заезде: пока машина не выехала из всех
+   * чужих пятен, соседние и наложенные считаются одним.
+   */
+  private soak(racer: Racer): void {
+    if (racer.race.finish !== null) return;
+    const patch = this.traps.find((t) => t.def.kind === "oil" && t.owner !== racer.id && wheelsInOil(t, t.def, racer.car, racer.def));
+    const entered = patch !== undefined && !racer.wet;
+    racer.wet = patch !== undefined;
+    if (!entered || !racer.solid) return;
+    const slipped = racer.slip(patch.def as OilDef);
+    if (slipped) this.report(patch.owner, racer, { cause: "oil", damage: 0, ...slipped });
   }
 
   private strike(by: string, victim: Racer, cause: Cause, damage: number): void {
@@ -298,7 +356,7 @@ export class Arsenal {
     for (const racer of this.racers) {
       racer.aim =
         racer.canFight ? pickTarget(this.track, racer, this.racers) : null;
-      racer.mark = racer.solid && racer.fighter.item === "interceptor" ? pickMark(this.track, racer, this.racers) : null;
+      racer.mark = racer.solid && racer.fighter.item === "interceptor" ? pickMark(this.track, racer.car, racer, this.racers) : null;
     }
   }
 }
@@ -374,29 +432,38 @@ export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[
     if (distance > range + shooter.def.length / 2) continue;
     if (best && distance >= best.distance) continue;
     const meet = { x: target.car.x + vx * t, y: target.car.y + vy * t };
-    const heading = atan2(meet.x - car.x, meet.y - car.y);
-    const turn = heading - car.heading;
-    if (Math.abs(atan2(sin(turn), cos(turn))) > assist) continue;
+    // Поправка на старте не больше assist, остальное прощает ширина кузова.
+    const off = bearing(car, meet);
+    if (Math.abs(off) > assist + atan2(target.def.width / 2, Math.max(1, distance))) continue;
+    const heading = car.heading + clamp(off, -assist, assist);
     if (firstWall(track, car, target.car) !== null || firstWall(track, car, meet) !== null) continue;
     best = { target, heading, distance };
   }
   return best;
 }
 
-/** Кого захватит перехватчик: ближайшая машина в конусе и на виду. */
-function pickMark(track: Track, shooter: Racer, racers: readonly Racer[]): Racer | null {
-  const { car } = shooter;
+/** Насколько точка в стороне от направления взгляда, радианы. Плюс — справа. */
+function bearing(from: Vec2 & { heading: number }, to: Vec2): number {
+  const off = atan2(to.x - from.x, to.y - from.y) - from.heading;
+  return atan2(sin(off), cos(off));
+}
+
+/**
+ * Кого захватит перехватчик, который летит отсюда: ближайшая чужая машина в
+ * конусе и на виду. Соседние ветки закрыты бортом, встречный участок отсеивает
+ * направление дороги под целью.
+ */
+function pickMark(track: Track, from: Vec2 & { heading: number }, owner: Racer, racers: readonly Racer[]): Racer | null {
   const { reach, cone } = ITEMS.interceptor;
   let best: Racer | null = null;
   let near: number = reach;
   for (const target of racers) {
-    if (target === shooter || !target.solid) continue;
-    const dx = target.car.x - car.x;
-    const dy = target.car.y - car.y;
-    const gap = hypot(dx, dy);
-    const turn = atan2(dx, dy) - car.heading;
-    if (gap >= near || Math.abs(atan2(sin(turn), cos(turn))) > cone) continue;
-    if (firstWall(track, car, target.car) !== null) continue;
+    if (target === owner || !target.solid) continue;
+    const gap = hypot(target.car.x - from.x, target.car.y - from.y);
+    if (gap >= near || Math.abs(bearing(from, target.car)) > cone) continue;
+    const road = pathOf(track, target.location.path).at(target.location.s);
+    if (road.tx * sin(from.heading) + road.ty * cos(from.heading) <= 0) continue;
+    if (firstWall(track, from, target.car) !== null) continue;
     best = target;
     near = gap;
   }

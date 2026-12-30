@@ -26,6 +26,12 @@ const COLORS = {
 };
 
 const ROCKET_HEIGHT = 1.5;
+/** Ловушки дальше этого от игрока не рисуем: они остаются в симуляции, метры. */
+const TRAPS_SEEN = 170;
+/** Сколько ловушек одного вида помещается в кадр. */
+const TRAP_LIMIT = 64;
+/** За столько секунд до попадания предупреждение начинает мигать. */
+const SOON = 0.8;
 /** Клин предупреждения: метры от середины машины, высота и размер. */
 const WEDGE = { from: 3.4, height: 0.12, size: 1 };
 /** Уголки, которые стоят лицом к камере: ширина, высота и просвет под ними, метры. */
@@ -94,7 +100,7 @@ export class CombatMesh {
     this.oil = new Batch(
       puddle(TRAPS.oil.width * 1.12, TRAPS.oil.length * 1.1),
       new THREE.MeshLambertMaterial({ map: oilTexture(), transparent: true, depthWrite: false, emissive: 0x0b0a12 }),
-      16,
+      TRAP_LIMIT,
     );
     this.oil.mesh.receiveShadow = true;
     this.mines = new Batch(
@@ -108,10 +114,10 @@ export class CombatMesh {
         ]),
       ]),
       lit,
-      16,
+      TRAP_LIMIT,
     );
-    this.lamps = new Batch(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10).translate(0, 0.54, 0), plain, 16);
-    this.rings = new Batch(ring(0.86), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), 32);
+    this.lamps = new Batch(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10).translate(0, 0.54, 0), plain, TRAP_LIMIT);
+    this.rings = new Batch(ring(0.86), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), 2 * TRAP_LIMIT);
     this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), 24);
     this.wedges = new Batch(wedge(), overlay, 6);
     // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
@@ -143,6 +149,10 @@ export class CombatMesh {
       if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
       if (e.type === "use" && e.item === "emp") this.wave(e.x, e.y, ITEMS.emp.radius, ITEM_TINT.emp);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
+      if (e.type === "intercept") {
+        this.blast(e.x, e.y, false, 2.2);
+        this.wave(e.x, e.y, 4, 0xffffff);
+      }
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
   }
@@ -315,9 +325,9 @@ export class CombatMesh {
 
   private drawTraps(sim: Simulation, player: Racer): void {
     for (const t of sim.arsenal.traps) {
-      const left = t.def.life - t.age;
-      // Появляется быстро, перед исчезновением сжимается.
-      const k = Math.min(1, 0.3 + t.age * 5, left * 2);
+      // Ловушек к третьему кругу много: далёкие в кадр не попадают.
+      if (Math.hypot(t.x - player.car.x, t.y - player.car.y) > TRAPS_SEEN) continue;
+      const k = Math.min(1, 0.3 + t.age * 5);
       if (t.def.kind === "oil") {
         const { width, length } = TRAPS.oil;
         this.oil.add(t.x, t.y, 0.066, t.heading, (k * t.def.width) / width, 1, (k * t.def.length) / length, 0xffffff);
@@ -344,7 +354,7 @@ export class CombatMesh {
       const y = r.py + (r.y - r.py) * alpha;
       const s = Math.sin(r.heading);
       const c = Math.cos(r.heading);
-      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, r.homing ? ITEM_TINT.interceptor : 0xffffff);
+      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, r.seeker ? ITEM_TINT.interceptor : 0xffffff);
       // Огонь живёт один-два кадра, поэтому всегда держится у сопла.
       const at = (d: number) => ({ x: x - s * d, y: y - c * d, h: ROCKET_HEIGHT });
       p.spawn({ ...at(1.1), life: 0.05, from: 1.5, to: 1.1, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
@@ -425,7 +435,9 @@ export class CombatMesh {
     const { from, height, size } = this.rear ? REAR_WEDGE : WEDGE;
     for (const t of threatsTo(sim, player)) {
       const heading = Math.atan2(t.x - me.x, t.y - me.y);
-      const beat = 0.5 + 0.5 * Math.sin(this.clock * (t.flying ? 40 : 14));
+      // Ракета ещё далеко — клин горит ровно, вот-вот попадёт — мигает.
+      const soon = t.eta !== null && t.eta < SOON;
+      const beat = t.flying && !soon ? 0.4 : 0.5 + 0.5 * Math.sin(this.clock * (t.flying ? 40 : 14));
       const k = ((t.flying ? 2.6 : 2) + 0.35 * beat) * size;
       this.wedges.add(
         me.x + Math.sin(heading) * from,

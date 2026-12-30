@@ -1,3 +1,5 @@
+import { WIDEST } from "./cars";
+
 // Оружие и правила боя. Метры, секунды, радианы. Стартовые гипотезы для тестов.
 
 /** Передний модуль: летит прямо и не доворачивает. */
@@ -6,7 +8,9 @@ export interface RocketDef {
   cooldown: number;
   damage: number;
   speed: number;
+  /** Ракета исчезает, пролетев столько метров или прожив столько секунд: что раньше. */
   range: number;
+  life: number;
   /** Насколько ракету можно довернуть на цель в момент пуска, в каждую сторону. */
   assist: number;
   /** Половина толщины при проверке попадания. */
@@ -27,14 +31,13 @@ export interface ShotgunDef {
   radius: number;
 }
 
-/** Задний модуль: скользкое пятно вдоль дороги. Действует один раз, на первом же колесе. */
+/** Задний модуль: скользкое пятно вдоль дороги. Лежит до конца гонки и действует при каждом заезде. */
 export interface OilDef {
   kind: "oil";
   cooldown: number;
   /** Поперёк и вдоль дороги. */
   width: number;
   length: number;
-  life: number;
   /** Какую долю продольной скорости машина теряет сразу. */
   loss: number;
   /** Медленнее этого, м/с, скорость сразу не падает. */
@@ -47,7 +50,7 @@ export interface OilDef {
   block: number;
 }
 
-/** Задний модуль: взводится и ждёт. */
+/** Задний модуль: взводится и ждёт до конца гонки. Чужую ракету ловит с первого же такта. */
 export interface MineDef {
   kind: "mine";
   cooldown: number;
@@ -55,9 +58,8 @@ export interface MineDef {
   /** Расстояние от мины до середины машины. */
   radius: number;
   arm: number;
-  life: number;
-  /** Сколько мин одной машины лежит на трассе одновременно. */
-  limit: number;
+  /** Ракета, пролетевшая не дальше этого от мины, взрывается вместе с ней. */
+  catch: number;
 }
 
 export type FrontDef = RocketDef | ShotgunDef;
@@ -76,9 +78,10 @@ export const ROCKET: RocketDef = {
   kind: "rocket",
   cooldown: 2.5,
   damage: 50,
-  speed: 50,
-  range: 55,
-  assist: (7 * Math.PI) / 180,
+  speed: 72,
+  range: 180,
+  life: 3,
+  assist: (5 * Math.PI) / 180,
   radius: 0.25,
 };
 
@@ -98,8 +101,8 @@ export const FRONTS: { readonly rocket: RocketDef; readonly shotgun: ShotgunDef 
 };
 
 export const TRAPS: { readonly oil: OilDef; readonly mine: MineDef } = {
-  oil: { kind: "oil", cooldown: 4, width: 3, length: 5, life: 5, loss: 0.18, slow: 15 / 3.6, slide: 0.9, thrust: 0.45, grip: 0.55, block: 1.5 },
-  mine: { kind: "mine", cooldown: 5, damage: 45, radius: 3, arm: 0.6, life: 10, limit: 2 },
+  oil: { kind: "oil", cooldown: 4, width: 3, length: 5, loss: 0.18, slow: 15 / 3.6, slide: 0.9, thrust: 0.45, grip: 0.55, block: 1.5 },
+  mine: { kind: "mine", cooldown: 5, damage: 45, radius: 3, arm: 0.6, catch: 1.4 },
 };
 
 export const COMBAT = {
@@ -118,14 +121,13 @@ export const COMBAT = {
   breach: { speed: 0.55, seconds: 1.2, thrust: 0.3, immunity: 2 },
   /**
    * Ловушки не перекрывают дорогу: на любом отрезке такой длины остаётся
-   * прямой проезд не уже width. Ширина машины 1,9 м.
+   * прямой проезд не уже самой широкой машины с запасом полметра.
    */
-  passage: { width: 3.2, length: 14 },
+  passage: { width: WIDEST + 0.5, length: 14 },
 } as const;
 
-/** Полуширина, которую ловушка занимает поперёк дороги для кузова машины. */
-export const trapHalfWidth = (def: RearDef, carWidth: number): number =>
-  def.kind === "oil" ? def.width / 2 : def.radius - carWidth / 2;
+/** Полуширина, которую ловушка занимает поперёк дороги для кузова самой широкой машины. */
+export const trapHalfWidth = (def: RearDef): number => (def.kind === "oil" ? def.width / 2 : def.radius - WIDEST / 2);
 
 export const MODULES: Readonly<Record<ModuleId, FrontDef | RearDef>> = { ...FRONTS, ...TRAPS };
 export const FRONT_IDS: readonly FrontId[] = ["rocket", "shotgun"];

@@ -25,6 +25,11 @@ const TOUCH_GAP_SECONDS = 0.5;
 const GHOST_SECONDS = 1.5;
 /** И не становится твёрдой, пока кто-то ближе этого расстояния, метры. */
 const GHOST_CLEARANCE = 5;
+/** Возврат отступает от ловушек не дальше этого назад и вбок, метры. */
+const RETURN_BACK = 60;
+const RETURN_ASIDE = 2.6;
+/** Дальше этого от последней безопасной точки машина уже сошла с трассы, метры. */
+const ASTRAY = 12;
 
 // Группы столкновений Rapier: старшие 16 бит — кто я, младшие — с кем сталкиваюсь.
 const BORDER = 0x0001;
@@ -75,6 +80,10 @@ export class Racer {
   mark: Racer | null = null;
   /** Где машина была в начале такта. */
   readonly from = { x: 0, y: 0 };
+  /** Колёса сейчас в чужом масле. Снова скорость оно снимет, только когда машина выедет и вернётся. */
+  wet = false;
+  /** Можно ли поставить сюда машину после возврата: решает Simulation, она знает про ловушки. */
+  free: (at: Vec2) => boolean = () => true;
 
   private readonly track: Track;
   /** На трассе лежат предметы. */
@@ -151,8 +160,7 @@ export class Racer {
 
   /** Почему предмет сейчас не сработает. null — сработает. */
   itemDenial(): Denial | null {
-    if (!this.canFight) return "locked";
-    return this.fighter.itemDenial() ?? (this.fighter.item === "interceptor" && !this.mark ? "target" : null);
+    return this.canFight ? this.fighter.itemDenial() : "locked";
   }
 
   /** Поставить машину на трассу носом по ходу движения. */
@@ -176,12 +184,34 @@ export class Racer {
 
   /** Вернуть машину на последнюю безопасную точку. Пройденные ворота не меняются. */
   private returnToTrack(): void {
-    this.car = this.place(this.safe.s, this.safe.path);
+    const { path, s, offset } = this.clearPoint();
+    this.car = this.place(s, path, offset);
     this.location = locate(this.track, this.car.x, this.car.y);
     this.rules.returned(this.events);
     // Точка возврата может быть занята, а машина стоит на пути у остальных.
     this.setGhost(true);
     this.ghostTime = GHOST_SECONDS;
+  }
+
+  /** Точка возврата, а если на ней чужая ловушка, то ближайшая свободная рядом или позади. Вперёд не переносит. */
+  private clearPoint(): { path: string; s: number; offset: number } {
+    const { path: id, s: from } = this.safe;
+    const path = pathOf(this.track, id);
+    for (let back = 0; back <= RETURN_BACK; back += 2) {
+      const s = path.closed ? path.wrap(from - back) : from - back;
+      if (s < 0) break;
+      const room = path.at(s).paved - this.def.width;
+      for (const offset of [0, -RETURN_ASIDE, RETURN_ASIDE]) {
+        if (Math.abs(offset) <= room && this.free(path.offsetPoint(s, offset))) return { path: id, s, offset };
+      }
+    }
+    return { path: id, s: from, offset: 0 };
+  }
+
+  /** Куда машину вернут, если она сейчас не там. null — едет как обычно, возврат ей не нужен. */
+  get returnPoint(): Vec2 | null {
+    const at = pathOf(this.track, this.safe.path).offsetPoint(this.safe.s, 0);
+    return this.race.finish === null && (this.ghost || hypot(at.x - this.car.x, at.y - this.car.y) > ASTRAY) ? at : null;
   }
 
   private setGhost(on: boolean): void {
@@ -358,6 +388,7 @@ export class Racer {
     this.rules.sync(io);
     this.fighter.sync(io);
     const ghost = io.flag(this.ghost);
+    this.wet = io.flag(this.wet);
     this.ghostTime = io.num(this.ghostTime);
     this.stuckTime = io.num(this.stuckTime);
     this.stuckAt = { x: io.num(this.stuckAt.x), y: io.num(this.stuckAt.y) };

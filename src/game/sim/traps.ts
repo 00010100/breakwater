@@ -18,10 +18,15 @@ export interface Trap {
   location: TrackLocation;
   /** Сколько поперёк дороги она закрывает для кузова, в каждую сторону от середины. */
   halfWidth: number;
-  /** Секунды с момента сброса. */
+  /** Секунды с момента сброса. Лежит ловушка до конца гонки. */
   age: number;
-  /** Кто уже заезжал в масло, по биту на машину: второй раз то же пятно на неё не действует. */
-  met: number;
+}
+
+/** Собрать ловушку в точке: всё, кроме места, хозяина и возраста, следует из дороги и модуля. */
+export function trapAt(track: Track, { id, def, owner, x, y, age = 0 }: Pick<Trap, "id" | "def" | "owner" | "x" | "y"> & { age?: number }): Trap {
+  const location = locate(track, x, y);
+  const p = pathOf(track, location.path).at(location.s);
+  return { id, def, owner, x, y, heading: atan2(p.tx, p.ty), location, halfWidth: trapHalfWidth(def), age };
 }
 
 /** Не ближе этого от края дороги до середины ловушки. */
@@ -82,61 +87,51 @@ export function narrowest(track: Track, traps: readonly (Vec2 & { halfWidth: num
 }
 
 /**
- * Положить ловушку. Если она не оставляет проезда, она сдвигается вбок,
- * а если и это не помогает, исчезают самые старые ловушки рядом.
- * Возвращает новую ловушку и те, которые она вытеснила.
+ * Положить ловушку. Если она не оставляет проезда, она сдвигается вбок. Старые
+ * ловушки лежат до конца гонки, поэтому на занятом месте новой нет: тогда null.
+ * banned — места, где ловушек не бывает.
  */
 export function layTrap(
   track: Track,
   traps: readonly Trap[],
-  drop: { id: number; def: RearDef; owner: string; carWidth: number } & Vec2,
-): { trap: Trap; removed: Trap[] } {
+  drop: Pick<Trap, "id" | "def" | "owner"> & Vec2,
+  banned: (at: Vec2) => boolean = () => false,
+): Trap | null {
   const spot = locate(track, drop.x, drop.y);
   const path = pathOf(track, spot.path);
   const p = path.at(spot.s);
   const room = p.paved - EDGE[drop.def.kind];
   const wanted = clamp(spot.offset, -room, room);
-  const halfWidth = trapHalfWidth(drop.def, drop.carWidth);
+  const halfWidth = trapHalfWidth(drop.def);
 
   // Мешать могут только ловушки, которые попадают с новой в один отрезок.
   const reach = 2 * COMBAT.passage.length + 2 * p.halfWidth;
-  let others = traps.filter((t) => hypot(t.x - drop.x, t.y - drop.y) <= reach);
-  const find = (): Vec2 | null => {
-    for (let d = 0; d <= NUDGE_LIMIT; d += NUDGE) {
-      // Сначала к ближнему краю, потом к дальнему.
-      for (const side of wanted < 0 ? [-1, 1] : [1, -1]) {
-        const offset = wanted + side * d;
-        if (Math.abs(offset) > room) continue;
-        const at = path.offsetPoint(spot.s, offset);
-        if (narrowest(track, [...others, { ...at, halfWidth }]) >= COMBAT.passage.width) return at;
-      }
+  const others = traps.filter((t) => hypot(t.x - drop.x, t.y - drop.y) <= reach);
+  for (let d = 0; d <= NUDGE_LIMIT; d += NUDGE) {
+    // Сначала к ближнему краю, потом к дальнему.
+    for (const side of wanted < 0 ? [-1, 1] : [1, -1]) {
+      const offset = wanted + side * d;
+      if (Math.abs(offset) > room) continue;
+      const at = path.offsetPoint(spot.s, offset);
+      if (banned(at)) continue;
+      if (narrowest(track, [...others, { ...at, halfWidth }]) >= COMBAT.passage.width) return trapAt(track, { ...drop, ...at });
     }
-    return null;
-  };
-
-  const removed: Trap[] = [];
-  let at = find();
-  while (at === null && others.length > 0) {
-    const oldest = others.reduce((a, b) => (b.age > a.age ? b : a));
-    removed.push(oldest);
-    others = others.filter((t) => t !== oldest);
-    at = find();
   }
+  return null;
+}
 
-  const { x, y } = at ?? path.offsetPoint(spot.s, wanted);
-  const trap: Trap = {
-    id: drop.id,
-    def: drop.def,
-    owner: drop.owner,
-    x,
-    y,
-    heading: atan2(p.tx, p.ty),
-    location: locate(track, x, y),
-    halfWidth,
-    age: 0,
-    met: 0,
-  };
-  return { trap, removed };
+/** Где отрезок from → to входит в круг мины: доля 0–1 или null. Начало уже внутри — 0. */
+export function enterCircle(center: Vec2, radius: number, from: Vec2, to: Vec2): number | null {
+  const [fx, fy] = [from.x - center.x, from.y - center.y];
+  const c = fx * fx + fy * fy - radius * radius;
+  if (c <= 0) return 0;
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const a = dx * dx + dy * dy;
+  const b = fx * dx + fy * dy;
+  const under = b * b - a * c;
+  if (a === 0 || b >= 0 || under < 0) return null;
+  const t = (-b - Math.sqrt(under)) / a;
+  return t <= 1 ? t : null;
 }
 
 export const armed = (trap: Trap): boolean => trap.def.kind === "oil" || trap.age >= trap.def.arm;

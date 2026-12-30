@@ -43,8 +43,10 @@ const HALF_DISTANCE = 16;
 const HEARING = 70;
 /** Границы передач, м/с: по ним меняются обороты мотора. */
 const GEARS = [0, 8, 15, 23, 34];
-/** Пауза между предупреждениями: в машину целятся и ракета уже летит, секунды. */
-const WARN_EVERY = { aimed: 0.42, flying: 0.16 };
+/** Пауза между предупреждениями: в машину целятся, ракета летит, ракета вот-вот попадёт, секунды. */
+const WARN_EVERY = { aimed: 0.42, flying: 0.24, soon: 0.12 };
+/** «Вот-вот» — это меньше стольких секунд до попадания. */
+const SOON = 0.8;
 
 /** Скорость воспроизведения мотора: обороты растут внутри передачи и падают на следующей. */
 export function engineRate(speed: number): number {
@@ -165,6 +167,7 @@ export class GameAudio {
       if (e.type === "shot") this.play("shot", 0.9 * volume);
       if (e.type === "drop") this.play("drop", 0.8 * volume);
       if (e.type === "use") this.play(USED[e.item], 0.7 * volume);
+      if (e.type === "intercept") this.play("blast", volume, 1.4);
       if (e.type === "blast") this.play("blast", volume, e.cause === "mine" ? 0.85 : 1.15);
     }
     for (const e of own) {
@@ -172,6 +175,7 @@ export class GameAudio {
       if (e.type === "hurt" && e.result === "breach") this.play("breach");
       if (e.type === "hurt" && e.result === "blocked") this.play("shieldHit");
       if (e.type === "pickup") this.play("pickup");
+      if (e.type === "intercept") this.play("shieldHit");
       if (e.type === "touch" || e.type === "bump") this.play("clank", 0.3, 0.55);
       if (e.type === "charge") this.play("charge", 0.5);
       if (e.type === "strip") this.play("charge", 1, 1.12);
@@ -203,7 +207,8 @@ export class GameAudio {
     this.sinceWarning += frameSeconds;
     const threats = threatsTo(sim, player);
     if (threats.length === 0) return;
-    const every = threats.some((t) => t.flying) ? WARN_EVERY.flying : WARN_EVERY.aimed;
+    const [first] = threats;
+    const every = !first.flying ? WARN_EVERY.aimed : first.eta! < SOON ? WARN_EVERY.soon : WARN_EVERY.flying;
     if (this.sinceWarning < every) return;
     this.sinceWarning = 0;
     this.play("warning", 0.8);

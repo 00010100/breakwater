@@ -14,7 +14,7 @@ const PLATES = 5;
 const SHAKE_SECONDS = 0.25;
 
 /** Значок в углу кнопки: почему слот сейчас не сработает. */
-const WHY: Partial<Record<Denial, IconName>> = { energy: "cell", cooldown: "clock", jammed: "silent", target: "aim", full: "check", breach: "clock", locked: "lock" };
+const WHY: Partial<Record<Denial, IconName>> = { energy: "cell", cooldown: "clock", jammed: "silent", room: "oil", full: "check", breach: "clock", locked: "lock" };
 
 interface Pad {
   root: HTMLElement;

@@ -1,39 +1,66 @@
-import { cos, sin } from "./math";
+import { cos, hypot, sin } from "./math";
 import type { Racer } from "./racer";
+import type { Rocket } from "./arsenal";
 import type { Simulation } from "./sim";
+import { firstWall, type Track } from "./track";
 
 /** Откуда машине грозит ракета. */
 export interface Threat {
+  /** Номер ракеты. null — в машину пока только целятся. */
+  id: number | null;
   x: number;
   y: number;
   /** Ракета уже летит. */
   flying: boolean;
   /** Это перехватчик, и он доворачивает. */
   homing: boolean;
+  /** Через сколько секунд попадёт, если никто не свернёт. null — ещё не выпущена. */
+  eta: number | null;
 }
 
-/** Кто сзади готов выстрелить в машину и какие ракеты летят к ней. */
-export function threatsTo(sim: Simulation, me: Racer): Threat[] {
+/** О прицеле с дистанции больше этой не предупреждаем: ракета оттуда летит дольше полутора секунд. */
+const AIM_NEAR = 90;
+/** Запас к ширине кузова, при котором ракета ещё считается летящей в машину, метры. */
+const NEAR_MISS = 1;
+
+/** Ракеты, которые попадут в машину, если обе поедут как сейчас. Ближайшая по времени первая. */
+export function incoming(track: Track, rockets: readonly Rocket[], me: Racer): Threat[] {
   const out: Threat[] = [];
   if (!me.solid) return out;
-  for (const r of sim.racers) {
-    if (r.aim?.target !== me || r.fighter.denial("front") !== null) continue;
-    out.push({ x: r.car.x, y: r.car.y, flying: false, homing: false });
-  }
-  for (const rocket of sim.arsenal.rockets) {
+  const { car, def } = me;
+  for (const rocket of rockets) {
     if (rocket.owner === me) continue;
-    // Перехватчик предупреждает цель с самого пуска, а остальным не грозит.
+    const { x, y } = rocket;
+    const [dx, dy] = [car.x - x, car.y - y];
+    const { speed } = rocket.def;
     if (rocket.homing) {
-      if (rocket.homing === me) out.push({ x: rocket.x, y: rocket.y, flying: true, homing: true });
+      if (rocket.homing !== me) continue;
+      const gap = hypot(dx, dy);
+      const away = (car.vx * dx + car.vy * dy) / Math.max(1, gap);
+      out.push({ id: rocket.id, x, y, flying: true, homing: true, eta: Math.max(0, gap - def.length / 2) / Math.max(5, speed - away) });
       continue;
     }
-    const dx = me.car.x - rocket.x;
-    const dy = me.car.y - rocket.y;
-    const along = dx * sin(rocket.heading) + dy * cos(rocket.heading);
-    const aside = Math.abs(dx * cos(rocket.heading) - dy * sin(rocket.heading));
-    if (along > 0 && along < rocket.left + 5 && aside < 5) {
-      out.push({ x: rocket.x, y: rocket.y, flying: true, homing: false });
-    }
+    // Полёт относительно машины: где и когда ракета пройдёт ближе всего.
+    const rx = sin(rocket.heading) * speed - car.vx;
+    const ry = cos(rocket.heading) * speed - car.vy;
+    const run = rx * rx + ry * ry;
+    const t = (dx * rx + dy * ry) / run;
+    if (t <= 0 || t > Math.min(rocket.life, rocket.left / speed)) continue;
+    if (hypot(dx - rx * t, dy - ry * t) > def.width / 2 + rocket.def.radius + NEAR_MISS) continue;
+    const meet = { x: car.x + car.vx * t, y: car.y + car.vy * t };
+    if (firstWall(track, rocket, meet) !== null) continue;
+    out.push({ id: rocket.id, x, y, flying: true, homing: false, eta: Math.max(0, t - def.length / 2 / Math.sqrt(run)) });
+  }
+  return out.sort((a, b) => a.eta! - b.eta!);
+}
+
+/** Кто готов выстрелить в машину и какие ракеты летят к ней. */
+export function threatsTo(sim: Simulation, me: Racer): Threat[] {
+  const out = incoming(sim.track, sim.arsenal.rockets, me);
+  if (!me.solid) return out;
+  for (const r of sim.racers) {
+    if (r.aim?.target !== me || r.aim.distance > AIM_NEAR || r.fighter.denial("front") !== null) continue;
+    out.push({ id: null, x: r.car.x, y: r.car.y, flying: false, homing: false, eta: null });
   }
   return out;
 }

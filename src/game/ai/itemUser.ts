@@ -66,9 +66,11 @@ export class ItemUser {
       case "repair":
         // Меньше полной прибавки — только если слот пора освободить.
         return overdue || fighter.maxArmour - fighter.armour >= ITEMS.repair.armour;
-      case "interceptor":
-        // Сильный не тратит ракету на закрытую цель.
-        return self.mark!.fighter.immune === 0 && (this.plan === "charge" || self.mark!.fighter.shield === 0);
+      case "interceptor": {
+        // Летит и вслепую, но толку больше, когда цель уже видна. Сильный не тратит ракету на закрытую.
+        const { mark } = self;
+        return mark !== null && mark.fighter.immune === 0 && (this.plan === "charge" || mark.fighter.shield === 0);
+      }
       case "emp":
         // Сильный глушит того, кто в него целится, средний — любого рядом.
         return outlook.nearest < JAM_FROM && (this.plan === "charge" || outlook.aimed || overdue);

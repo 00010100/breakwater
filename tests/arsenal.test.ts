@@ -80,6 +80,13 @@ describe("улучшения", () => {
   it("второй уровень модуля ускоряет перезарядку на 8 %, урон не растёт", () => {
     const two = tuneFront("rocket", { level: 2, alt: true });
     expect(two).toEqual({ ...ROCKET, cooldown: ROCKET.cooldown * 0.92 });
-    expect(tuneTrap("mine", { level: 3, alt: true })).toMatchObject({ damage: TRAPS.mine.damage, radius: TRAPS.mine.radius, arm: 0.25, life: 6 });
+  });
+
+  it("ловушки лежат всю гонку, поэтому их сменная настройка платит перезарядкой: +25 %", () => {
+    for (const [id, change] of [["mine", { arm: 0.25 }], ["oil", { width: 4.8 }]] as const) {
+      const def = TRAPS[id];
+      expect(tuneTrap(id, { level: 3, alt: true })).toEqual({ ...def, ...change, cooldown: def.cooldown * 0.92 * 1.25 });
+      expect(tuneTrap(id, { level: 3, alt: false })).toEqual({ ...def, cooldown: def.cooldown * 0.92 });
+    }
   });
 });

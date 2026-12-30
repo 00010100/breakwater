@@ -32,7 +32,7 @@ const HURT: Record<Exclude<Cause, "oil">, string> = {
 const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули", emp: "ЕМІ" };
 
 /** Почему слот не сработал. Про перезарядку и пустой слот хватает самой кнопки. */
-const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", target: "Немає цілі", jammed: "Зброю вимкнено" };
+const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", room: "Немає місця", jammed: "Зброю вимкнено" };
 
 /** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
@@ -234,6 +234,8 @@ export class Hud {
       if (e.type === "hurt" && e.result === "hit") {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
+      if (e.type === "intercept") this.say("Перехоплено!", NOTE_SECONDS, "guard");
+      if (e.type === "intercepted") this.say(`Ракету збила міна · ${this.names.get(e.by)}`, NOTE_SECONDS);
       // Когда цель на экране, о попадании говорит полоса над ней, а дорога остаётся открытой.
       if (e.type === "scored" && landed(e.result) && (e.cause === "oil" || !this.targets.sees(race?.sim.racers.findIndex((r) => r.id === e.target) ?? -1))) {
         const what = e.result === "breach" ? "Пробій" : (SCORED[e.cause] ?? "Влучання");

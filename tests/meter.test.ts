@@ -58,13 +58,13 @@ describe("замеры заезда", () => {
     const back = meter.report("back");
     const front = meter.report("front");
     // 100 брони: второе попадание пробивает ровно на нуле, потом броня полная.
-    expect(back.shots).toEqual({ fired: 2, missed: 0, blocked: 0, hit: 2, breached: 1, damage: 100 });
+    expect(back.shots).toEqual({ fired: 2, missed: 0, blocked: 0, hit: 2, breached: 1, damage: 100, caught: 0 });
     expect(back.dealt).toBe(front.taken);
     expect(front.repaired).toBe(100);
     expect(front.taken - front.repaired).toBe(sim.racers[1].fighter.maxArmour - sim.racers[1].fighter.armour);
   });
 
-  it("каждый выстрел в бою кончился промахом, блоком или попаданием, и броня сошлась", () => {
+  it("каждый выстрел в бою кончился промахом, блоком, чужой миной или попаданием, и броня сошлась", () => {
     const race = new Battle(5, "mine");
     const { sim } = race.match;
     const meter = new Meter(sim);
@@ -76,7 +76,7 @@ describe("замеры заезда", () => {
     sim.racers.forEach((r) => {
       const { shots, taken, repaired } = meter.report(r.id);
       const flying = sim.arsenal.rockets.filter((q) => q.owner === r).length;
-      expect(shots.missed + shots.blocked + shots.hit + flying, r.id).toBe(shots.fired);
+      expect(shots.missed + shots.blocked + shots.hit + shots.caught + flying, r.id).toBe(shots.fired);
       expect(taken - repaired).toBeCloseTo(r.fighter.maxArmour - r.fighter.armour, 6);
       fired += shots.fired;
     });

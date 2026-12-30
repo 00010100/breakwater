@@ -2,6 +2,9 @@ import type { CarDef } from "../content/cars";
 import type { ChargeStripDef } from "../content/types";
 import { atan2, hypot } from "../sim/math";
 import type { PathSample, Vec2 } from "../sim/spline";
+import type { Rocket } from "../sim/arsenal";
+import type { Racer } from "../sim/racer";
+import { incoming, type Threat } from "../sim/threats";
 import { MAIN, type PickupSpot, type Track, type TrackBranch, type TrackLocation } from "../sim/track";
 
 /** Ближе к борту середину машины не вести, метры. */
@@ -53,6 +56,11 @@ export class Route {
   /** Предметы на этом маршруте. */
   get pickups(): readonly { id: string; spot: PickupSpot }[] {
     return this.track.pickups.flatMap(({ id, spots }) => spots.filter((q) => this.along(q.path, q.at) !== null).map((spot) => ({ id, spot })));
+  }
+
+  /** Самая близкая по времени ракета, которая летит в машину. */
+  incoming(rockets: readonly Rocket[], me: Racer): Threat | null {
+    return rockets.length > 0 ? (incoming(this.track, rockets, me)[0] ?? null) : null;
   }
 
   /** Метр главного пути, где маршрут уходит на ветку. */

@@ -2,18 +2,22 @@ import { Bot } from "../src/game/ai/bot";
 import { Driver, type DriverOptions } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
 import { buildRoutes } from "../src/game/ai/route";
-import { SHERSHEN } from "../src/game/content/cars";
+import { type CarDef, SHERSHEN } from "../src/game/content/cars";
+import { ITEMS } from "../src/game/content/items";
 import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
 import { TRACKS } from "../src/game/content/tracks";
-import { ROCKET, type TrapId } from "../src/game/content/weapons";
+import { COMBAT, ROCKET, type TrapId, TRAPS } from "../src/game/content/weapons";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match, STARTER } from "../src/game/match";
 import type { Rocket } from "../src/game/sim/arsenal";
 import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
-import { type Commands, createCommands } from "../src/game/sim/types";
+import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
+import { speedway } from "../tools/speedway";
+
+export { speedway };
 
 export const track = buildTrack(TERMINAL_07);
 
@@ -188,5 +192,55 @@ export function drive(match: Match, seed: number, strong = true, until = () => m
 /** Ракета, которая уже летит: от носа машины вперёд. */
 export const flying = (owner: Racer, homing: Racer | null = null): Rocket => {
   const { x, y, heading } = owner.car;
-  return { id: 900, def: ROCKET, owner, x, y, px: x, py: y, heading, homing, left: 50 };
+  const def = homing ? ITEMS.interceptor : ROCKET;
+  return { id: 900, def, owner, x, y, px: x, py: y, heading, seeker: homing !== null, homing, left: def.range, life: def.life };
 };
+
+const idle = createCommands();
+export const hold: Commands = { ...idle, brake: true };
+
+export interface Spot {
+  at: number;
+  offset?: number;
+  trap?: TrapId;
+  def?: CarDef;
+}
+
+/** Машины стоят в заданных местах трассы, оружие уже разрешено. */
+export class Shooting {
+  readonly sim: Simulation;
+
+  constructor(spots: readonly Spot[], road = speedway) {
+    this.sim = new Simulation(
+      road,
+      spots.map((s, i) => ({
+        id: `car${i}`,
+        def: s.def ?? SHERSHEN,
+        grid: { at: s.at, offset: s.offset ?? 0 },
+        loadout: { front: ROCKET, rear: TRAPS[s.trap ?? "oil"] },
+      })),
+    );
+    while (this.sim.racers[0].race.time < COMBAT.lockSeconds + 0.1) this.step();
+  }
+  get cars() {
+    return this.sim.racers;
+  }
+  get rockets() {
+    return this.sim.arsenal.rockets;
+  }
+  /** Кому команды не дали, тот стоит на тормозе. */
+  step(...commands: (Commands | undefined)[]): void {
+    this.sim.step(this.cars.map((_, i) => commands[i] ?? hold));
+  }
+  /** Ехать, пока не случится done. Возвращает события каждой машины. */
+  until(done: () => boolean, limit = 6, ...commands: (Commands | undefined)[]): SimEvent[][] {
+    const log: SimEvent[][] = this.cars.map(() => []);
+    const end = this.sim.time + limit;
+    while (this.sim.time < end) {
+      this.step(...commands);
+      this.cars.forEach((r, i) => log[i].push(...r.events));
+      if (done()) break;
+    }
+    return log;
+  }
+}

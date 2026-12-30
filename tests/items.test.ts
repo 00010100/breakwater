@@ -13,7 +13,7 @@ import { threatsTo } from "../src/game/sim/threats";
 import { MAIN } from "../src/game/sim/track";
 import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
 import { StateReader, StateWriter } from "../src/online/wire";
-import { track, TRACK_KITS } from "./helpers";
+import { flying, track, TRACK_KITS } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -364,12 +364,11 @@ describe("перехватчик", () => {
     expect(threatsTo(range.sim, range.cars[0])).toEqual([]);
   });
 
-  it("без цели в конусе не пускается и остаётся в слоте", () => {
-    const { range, fired } = chase(-20);
-    expect(fired).toBe(false);
-    expect(range.cars[0].fighter.item).toBe("interceptor");
-    range.step(boost, gas);
-    expect(range.cars[0].events).toContainEqual({ type: "denied", slot: "item", reason: "target" });
+  it("цель позади не нужна для пуска: ракета уходит вперёд, слот свободен", () => {
+    const { range, fired, hurt } = chase(-20);
+    expect(fired).toBe(true);
+    expect(range.cars[0].fighter.item).toBeNull();
+    expect(hurt).toEqual([]);
   });
 
   it("за стеной цели нет, а доворот ограничен: за крутой поворот он не долетает", () => {
@@ -382,21 +381,19 @@ describe("перехватчик", () => {
     range.sim.arsenal.aim();
     expect(shooter.mark).toBeNull();
     // Даже выпущенный заранее, он упрётся в борт.
-    range.sim.arsenal.rockets.push({ id: 77, def: ITEMS.interceptor, owner: shooter, x: shooter.car.x, y: shooter.car.y, px: 0, py: 0, heading: Math.PI / 2, homing: target, left: 75 });
+    range.sim.arsenal.rockets.push({ ...flying(shooter, target), heading: Math.PI / 2 });
     const [, hurt] = range.run(1.6, () => hold);
     expect(hurt.filter((e) => e.type === "hurt")).toEqual([]);
   });
 
-  it("за секунду доворачивает не больше 60 градусов", () => {
-    const range = new Range([{ at: 10, offset: -5 }, { at: 24, offset: 5 }]);
+  it("за секунду доворачивает не больше 42 градусов", () => {
+    const range = new Range([{ at: 10, offset: -4 }, { at: 30, offset: 5 }]);
     range.give(0, "interceptor");
-    range.sim.arsenal.aim();
-    range.cars[0].mark = range.cars[1];
     range.step(boost, hold);
     const [rocket] = range.sim.arsenal.rockets;
     const before = rocket.heading;
     range.step(hold, hold);
-    expect(Math.abs(rocket.heading - before)).toBeCloseTo((60 * Math.PI) / 180 / 60, 5);
+    expect(Math.abs(rocket.heading - before)).toBeCloseTo((42 * Math.PI) / 180 / 60, 5);
   });
 
   it("щит его гасит", () => {
@@ -500,12 +497,12 @@ it("предмет, нитро, щит, взятые группы и перех�
   b.fighter.nitro = 1.25;
   b.fighter.shield = 0.5;
   b.race.pickups.push("fork");
-  range.sim.arsenal.rockets.push({ id: 5, def: ITEMS.interceptor, owner: a, x: 12, y: 0, px: 12, py: 0, heading: 1.5, homing: b, left: 60 });
+  range.sim.arsenal.rockets.push({ ...flying(a, b), x: 12, y: 0, heading: 1.5, left: 60 });
   const io = new StateWriter();
   range.sim.sync(io);
   const copy = new Range([10, 30]);
   copy.sim.sync(new StateReader(io.done()));
-  expect(copy.sim.arsenal.rockets).toEqual([expect.objectContaining({ def: ITEMS.interceptor, owner: copy.cars[0], homing: copy.cars[1], left: 60 })]);
+  expect(copy.sim.arsenal.rockets).toEqual([expect.objectContaining({ def: ITEMS.interceptor, owner: copy.cars[0], homing: copy.cars[1], left: 60, seeker: true, life: 5 })]);
   expect(copy.cars.map((r) => [r.fighter.item, r.fighter.nitro, r.fighter.shield, r.race.pickups])).toEqual([
     ["shield", 0, 0, []],
     [null, 1.25, 0.5, ["fork"]],

@@ -97,7 +97,7 @@ describe("повтор испытания", () => {
   it("физика та же, что в этой версии правил", () => {
     // Если времена изменились, это другая физика: подними SIM_VERSION в
     // src/online/rules.ts и запиши сюда новые числа.
-    expect(SIM_VERSION).toBe(2);
+    expect(SIM_VERSION).toBe(3);
     const ends = TRACK_KITS.map((kit, i) => {
       const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i]);
       const random = seeded(i);
@@ -109,7 +109,7 @@ describe("повтор испытания", () => {
       }
       return trial.player.distance;
     });
-    expect(ends).toEqual([224.25199954055734, 167.41631739590696, 142.4136422294299]);
+    expect(ends).toEqual([193.82280512426587, 148.92083724451197, 147.66269794741652]);
   });
 
   it("версия условий меняется от дороги и деталей, но не от вида", () => {

@@ -41,6 +41,10 @@ export interface BotFight {
   notice: number;
   /** За сколько метров он её замечает. */
   sight?: number;
+  /** А ловушку, которую видел на прошлых кругах, помнит и объезжает заранее: за столько метров. */
+  recall?: number;
+  /** Как часто закрывается миной от летящей ракеты, 0–1. Реакция при этом обычная. */
+  defend?: number;
   /** Какую долю подходящих моментов использует, 0–1. Без неё — все. */
   attack?: number;
   plan?: Plan;
@@ -55,7 +59,7 @@ export interface LevelDef {
   /** На сколько круг медленнее чистого круга опытного игрока, доли: от и до. */
   slower: readonly [number, number];
   skill: Pick<BotSkill, "line" | "reaction" | "mistakes">;
-  fight: Pick<BotFight, "attack" | "notice" | "sight" | "plan">;
+  fight: Pick<BotFight, "attack" | "notice" | "sight" | "recall" | "defend" | "plan">;
 }
 
 export const LEVELS: readonly LevelDef[] = [
@@ -64,21 +68,21 @@ export const LEVELS: readonly LevelDef[] = [
     name: "Легко",
     slower: [0.1, 0.15],
     skill: { line: 0.35, reaction: 0.5, mistakes: 1 },
-    fight: { attack: 0.5, notice: 0.65, sight: 32, plan: "line" },
+    fight: { attack: 0.5, notice: 0.65, sight: 32, recall: 32, defend: 0, plan: "line" },
   },
   {
     id: "normal",
     name: "Середньо",
     slower: [0.04, 0.08],
     skill: { line: 0.6, reaction: 0.3, mistakes: 0.6 },
-    fight: { attack: 0.75, notice: 0.8, sight: 32, plan: "charge" },
+    fight: { attack: 0.75, notice: 0.8, sight: 32, recall: 48, defend: 0.4, plan: "charge" },
   },
   {
     id: "hard",
     name: "Складно",
     slower: [0, 0.03],
     skill: { line: 0.9, reaction: 0.17, mistakes: 0.3 },
-    fight: { attack: 0.9, notice: 0.92, sight: 48, plan: "full" },
+    fight: { attack: 0.9, notice: 0.92, sight: 48, recall: 70, defend: 0.85, plan: "full" },
   },
 ];
 export const DEFAULT_LEVEL: LevelId = "normal";
