@@ -1,3 +1,4 @@
+import type { ItemId } from "./content/items";
 import { landed, type SimEvent, type WorldEvent } from "./sim/types";
 
 /** Выстрелы переднего модуля одной машины. Каждый кончается промахом, блоком, чужой миной или попаданием. */
@@ -36,4 +37,35 @@ export function countShots(shots: Shots, id: string, own: readonly SimEvent[], w
   // Сколько бы зарядов дроби ни долетело, выстрел был один.
   const pellets = results.filter((e) => e.cause === "shotgun");
   if (pellets.length > 0) shots[pellets.some((e) => landed(e.result)) ? "hit" : "blocked"] += 1;
+}
+
+/** Что ещё машина успела за заезд: для раскрываемой детализации итогов. */
+export interface Feats {
+  /** Чужие ракеты, пойманные своей миной. */
+  intercepts: number;
+  /** Сколько раз соперники попались в свои ловушки. */
+  mines: number;
+  oils: number;
+  /** Попадания из третьего слота: перехватчик, импульс, ЭМИ. */
+  items: number;
+  /** Подобранное по порядку. */
+  picked: ItemId[];
+  used: number;
+  dumped: number;
+}
+
+export const noFeats = (): Feats => ({ intercepts: 0, mines: 0, oils: 0, items: 0, picked: [], used: 0, dumped: 0 });
+
+/** Дописать такт в счёт машины id. */
+export function countFeats(feats: Feats, id: string, own: readonly SimEvent[], world: readonly WorldEvent[]): void {
+  for (const e of world) if (e.type === "use" && e.by === id) feats.used += 1;
+  for (const e of own) {
+    if (e.type === "intercept") feats.intercepts += 1;
+    if (e.type === "pickup") feats.picked.push(e.item);
+    if (e.type === "dumped") feats.dumped += 1;
+    if (e.type !== "scored" || !landed(e.result)) continue;
+    if (e.cause === "mine") feats.mines += 1;
+    else if (e.cause === "oil") feats.oils += 1;
+    else if (e.cause !== "rocket" && e.cause !== "shotgun") feats.items += 1;
+  }
 }

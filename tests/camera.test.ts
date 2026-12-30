@@ -116,7 +116,7 @@ describe("камера не укачивает", () => {
     rig.snap(cameraSubject(track, racer));
     const before = rig.camera.position.clone();
     const { car } = racer;
-    const pushed = { x: car.x, y: car.y, vx: car.vx, vy: car.vy };
+    const pushed = { x: car.x, y: car.y, vx: car.vx, vy: car.vy, heading: car.heading };
     // Машину снесло на 3 м вбок за один кадр.
     const side = { x: car.vy, y: -car.vx };
     const k = 3 / Math.hypot(side.x, side.y);

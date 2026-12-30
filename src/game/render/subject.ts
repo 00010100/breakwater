@@ -12,8 +12,8 @@ const TURN_LEAD_SECONDS = 0.5;
  */
 export function cameraSubject(
   track: Track,
-  racer: Pick<Racer, "car" | "location">,
-  pose: Pick<CarState, "x" | "y" | "vx" | "vy"> = racer.car,
+  racer: Pick<Racer, "car" | "location" | "def">,
+  pose: Pick<CarState, "x" | "y" | "vx" | "vy" | "heading"> = racer.car,
 ): CameraSubject {
   const { x, y, vx, vy } = pose;
   const { path: id, s: at } = racer.location;
@@ -30,5 +30,5 @@ export function cameraSubject(
   }
   const p = on.at(ahead);
   const offset = (x - here.x) * here.ty - (y - here.y) * here.tx;
-  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, offset, along };
+  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, offset, along, body: { heading: pose.heading, width: racer.def.width, length: racer.def.length } };
 }

@@ -1870,6 +1870,20 @@ kbd {
   display: none;
 }
 
+/* Перехваты, ловушки и ящики: по нажатию. */
+.more {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.more summary {
+  width: fit-content;
+  padding: 2px 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .results .line {
   display: flex;
   align-items: center;

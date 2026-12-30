@@ -1,4 +1,4 @@
-import { CAMERA_MODES, type CameraMode, DISTANCE_RANGE, DISTANCES } from "../../game/render/camera";
+import { CAMERA_MODES, type CameraMode, DISTANCE_RANGE, DISTANCES, USUAL_DISTANCE } from "../../game/render/camera";
 import type { Settings } from "../settings";
 import { button, Choice, el, setText } from "./dom";
 
@@ -65,7 +65,7 @@ export class CameraSheet {
     this.dynamic = el("b", "", row);
 
     const foot = el("div", "row", card);
-    this.reset = button("second small", foot, "Скинути", () => actions.setDistance(1, false));
+    this.reset = button("second small", foot, "Скинути", () => actions.setDistance(USUAL_DISTANCE, false));
     button("go", foot, "Готово", actions.closeCamera);
   }
 
@@ -80,7 +80,7 @@ export class CameraSheet {
     if (this.slider.value !== String(s.distance)) this.slider.value = String(s.distance);
     setText(this.value, distanceText(s.distance));
     setText(this.tip, behind ? "У заїзді: коліщатко миші або = і −" : "Лише для виду «За машиною»");
-    this.reset.disabled = !behind || s.distance === 1;
+    this.reset.disabled = !behind || s.distance === USUAL_DISTANCE;
     this.isDynamic = s.dynamic;
     setText(this.dynamic, !s.dynamic ? "Вимкнено" : simple ? "Вимкнено простою графікою" : "Увімкнено");
   }

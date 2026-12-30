@@ -1,6 +1,7 @@
 import { type Loadout, TRAPS } from "../../game/content/weapons";
 import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
+import type { Guard } from "../../game/render/camera";
 import { gapSeconds } from "../../game/sim/standings";
 import { threatsTo } from "../../game/sim/threats";
 import { type Cause, type Denial, landed, type SimEvent } from "../../game/sim/types";
@@ -48,6 +49,8 @@ type Tone = keyof typeof RANK;
 const THREAT_SECONDS = 0.15;
 /** Сколько секунд гонки держится подсказка по кнопкам. */
 const KEYS_SECONDS = 9;
+/** А на этой секунде — подсказка про ящики: до первого ряда ещё далеко. */
+const CRATES_AT = 1;
 /** Мини-карта обновляется 15 раз в секунду: чаще глаз не заметит. */
 const MAP_STEP = 1 / 15;
 
@@ -96,6 +99,8 @@ export class Hud {
   private sinceMap = MAP_STEP;
   /** Подсказка по кнопкам на первых заездах. */
   private teach = false;
+  /** Про ящики на этом заезде уже сказали. */
+  private told = false;
 
   constructor(parent: HTMLElement, cars: number, onPause: () => void) {
     const root = el("div", "race-hud", parent);
@@ -162,6 +167,19 @@ export class Hud {
 
   get steerPads(): SteerPads {
     return this.steer;
+  }
+
+  /** Какие нижние углы экрана заняты кнопками: туда машина не заезжает. null — экрана заезда нет. */
+  guard(): Guard | null {
+    const { innerWidth: w, innerHeight: h } = window;
+    const block = (nodes: readonly (Element | undefined)[]) => {
+      const boxes = nodes.flatMap((n) => (n ? [n.getBoundingClientRect()] : [])).filter((b) => b.width > 0);
+      return { from: Math.min(w, ...boxes.map((b) => b.left)), to: Math.max(0, ...boxes.map((b) => b.right)), top: Math.min(h, ...boxes.map((b) => b.top)) };
+    };
+    const right = block(Object.values(this.weapons.pads));
+    const left = block([...this.pads.querySelectorAll(".left, .right, .drag")]);
+    if (right.from === w && left.to === 0) return null;
+    return { left: { edge: left.to / w, top: left.to === 0 ? 2 : left.top / h }, right: { edge: right.from / w, top: right.from === w ? 2 : right.top / h } };
   }
 
   /** Другой заезд: карта и названия команд. solo — испытание без оружия, против призрака rival. */
@@ -250,6 +268,7 @@ export class Hud {
   /** Новый заезд: убрать сообщения прошлого. teach — показать подсказку по кнопкам. */
   reset(teach: boolean, { front, rear }: Loadout): void {
     this.teach = teach;
+    this.told = false;
     this.noteLeft = 0;
     this.note.className = "note";
     this.sinceMap = MAP_STEP;
@@ -286,6 +305,10 @@ export class Hud {
     const slide = player.fighter.slide;
     this.grip.classList.toggle("on", slide > 0);
     if (slide > 0) this.gripFill.style.width = `${Math.round((1 - slide / TRAPS.oil.slide) * 100)}%`;
+    if (this.teach && !this.told && race.time > CRATES_AT) {
+      this.told = true;
+      if (!this.solo) this.say("Ящики «?» спільні: хто перший, той і взяв", 3);
+    }
     const teaching = this.teach && race.time < KEYS_SECONDS;
     this.root.classList.toggle("teach", teaching);
 

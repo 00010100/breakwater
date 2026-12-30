@@ -80,8 +80,11 @@ export function snapDistance(value: unknown): number {
 const ZOOM_SECONDS = 0.07;
 /** Ближе этого камера не подойдёт, даже если дальше её заслоняет стена. */
 const CLOSEST = 0.55;
-/** «Динамічна камера»: на сколько градусов шире кадр на полном ходу и вместе с нитро. */
-const RUSH = { speed: 4, nitro: 7, from: 0.6, seconds: 0.35 } as const;
+/** «Динамічна камера»: на сколько градусов шире кадр на полном ходу и вместе с ускорением. */
+const RUSH = { speed: 4, boost: 7, from: 0.6, seconds: 0.35 } as const;
+
+/** Дистанция нового профиля. «Стандарт» — это по-прежнему 1,00. */
+export const USUAL_DISTANCE = 1.15;
 
 /** Самая большая дистанция не больше выбранной, с которой машину ничто не заслоняет. */
 export function freeDistance(wanted: number, blocked: (distance: number) => boolean): number {
@@ -110,7 +113,26 @@ export interface CameraSubject extends RoadSubject {
   vy: number;
   /** Направление трассы чуть впереди машины, радианы. 0 — вдоль +y, по часовой стрелке. */
   trackHeading: number;
+  /** Кузов: по нему видно, не зашла ли машина под кнопки. */
+  body?: { heading: number; width: number; length: number };
 }
+
+/**
+ * Нижние углы экрана, занятые кнопками, в долях ширины и высоты: где кончается
+ * левый блок, где начинается правый и где верх каждого.
+ */
+export interface Guard {
+  left: { edge: number; top: number };
+  right: { edge: number; top: number };
+}
+/**
+ * Машина ушла бы под кнопки — весь кадр сдвигается вбок, без поворота. Сдвиг
+ * начинается заранее: margin — просвет до кнопок, above — высота над ними, доли
+ * экрана. rate — как быстро кадр доезжает, 1/с.
+ */
+const DODGE = { margin: 0.012, above: 0.07, rate: 9 };
+/** Крыша самой высокой машины, метры. */
+const BODY_HEIGHT = 1.6;
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -137,6 +159,12 @@ export class CameraRig {
   private distance = 1;
   /** На сколько градусов кадр сейчас шире обычного. */
   private wide = 0;
+  /** Где на экране кнопки. null — мешать нечему. */
+  guard: Guard | null = null;
+  /** Доля ширины экрана под панелью меню и сдвиг кадра от кнопок. */
+  private panel = 0;
+  private dodge = 0;
+  private readonly corner = new THREE.Vector3();
 
   constructor(mode: CameraMode = CAMERA_MODES[0]) {
     this.view = mode;
@@ -172,10 +200,52 @@ export class CameraRig {
 
   /** Какую долю ширины экрана справа занимает панель: середина кадра уходит влево от неё. */
   set covered(share: number) {
+    this.panel = share;
+    this.shift();
+  }
+
+  /** Сдвинуть готовый кадр: направление взгляда и перспектива не меняются. */
+  private shift(): void {
+    // Камера с перспективой берёт пропорции кадра из этих чисел: ширина должна быть настоящей.
+    const width = 1000 * this.aspect;
+    const x = width * (this.panel / 2 + this.dodge);
     for (const camera of [this.flat, this.deep]) {
-      if (share > 0) camera.setViewOffset(1000, 1000, 500 * share, 0, 1000, 1000);
-      else camera.clearViewOffset();
+      if (x !== 0) camera.setViewOffset(width, 1000, x, 0, width, 1000);
+      else if (camera.view?.enabled) camera.clearViewOffset();
     }
+  }
+
+  /** На какую долю ширины кадр надо сдвинуть, чтобы кузов не зашёл под кнопки. Плюс — картинка влево. */
+  private wantedDodge({ x, y, body }: CameraSubject): number {
+    const { guard, camera, corner } = this;
+    if (!guard || !body || this.panel > 0) return 0;
+    const [s, c] = [Math.sin(body.heading), Math.cos(body.heading)];
+    let [left, right, bottom] = [Infinity, -Infinity, -Infinity];
+    for (const across of [-body.width / 2, body.width / 2]) {
+      for (const along of [-body.length / 2, body.length / 2]) {
+        for (const h of [0, BODY_HEIGHT]) {
+          corner.set(x + c * across + s * along, h, s * across - y - c * along).project(camera);
+          // Сдвиг, который уже действует, вычитаем: иначе он гонялся бы сам за собой.
+          const u = (corner.x + 1) / 2 + this.dodge;
+          left = Math.min(left, u);
+          right = Math.max(right, u);
+          bottom = Math.max(bottom, (1 - corner.y) / 2);
+        }
+      }
+    }
+    const low = (top: number) => Math.min(1, Math.max(0, (bottom - top + DODGE.above) / DODGE.above));
+    const fromRight = Math.max(0, right - guard.right.edge + DODGE.margin) * low(guard.right.top);
+    const fromLeft = Math.max(0, guard.left.edge + DODGE.margin - left) * low(guard.left.top);
+    // Кузов шире просвета: ставим его посередине.
+    return fromRight > 0 && fromLeft > 0 ? (fromRight - fromLeft) / 2 : fromRight - fromLeft;
+  }
+
+  private avoidPads(car: CameraSubject, share: number): void {
+    const goal = this.wantedDodge(car);
+    const was = this.dodge;
+    this.dodge += (goal - was) * share;
+    if (Math.abs(goal - this.dodge) < 1e-4) this.dodge = goal;
+    if (this.dodge !== was) this.shift();
   }
 
   /** Выбранная дистанция вида сзади. Остальные виды её не замечают. */
@@ -189,12 +259,12 @@ export class CameraRig {
   }
 
   /**
-   * «Динамічна камера»: на полном ходу кадр чуть шире, с нитро ещё шире. Дистанция
+   * «Динамічна камера»: на полном ходу кадр чуть шире, с нитро или «Шаленством» ещё шире. Дистанция
    * при этом не меняется. speed — доля предела скорости, null — эффект выключен.
    */
-  rush(speed: number | null, nitro: boolean, frameSeconds: number): void {
+  rush(speed: number | null, boosted: boolean, frameSeconds: number): void {
     const fast = speed === null ? 0 : Math.min(1, Math.max(0, (speed - RUSH.from) / (1 - RUSH.from)));
-    const goal = speed === null ? 0 : nitro ? RUSH.nitro : RUSH.speed * fast;
+    const goal = speed === null ? 0 : boosted ? RUSH.boost : RUSH.speed * fast;
     this.wide += (goal - this.wide) * (1 - Math.exp(-frameSeconds / RUSH.seconds));
     if (Math.abs(goal - this.wide) < 0.005) this.wide = goal;
     const fov = CHASE.fov + this.wide;
@@ -206,6 +276,7 @@ export class CameraRig {
   setAspect(aspect: number): void {
     this.aspect = aspect;
     this.deep.aspect = aspect;
+    this.shift();
     if (this.view !== "chase") {
       const half = VIEWS[this.view].height / 2;
       this.flat.top = half;
@@ -234,6 +305,7 @@ export class CameraRig {
       this.road.snap(car);
       this.ride(car.track);
     }
+    this.avoidPads(car, 1);
   }
 
   update(car: CameraSubject, frameSeconds: number): void {
@@ -253,6 +325,7 @@ export class CameraRig {
       this.road.update(car, frameSeconds);
       this.ride(car.track);
     }
+    this.avoidPads(car, 1 - Math.exp(-DODGE.rate * frameSeconds));
   }
 
   /** Кадр едет по дороге, а не за машиной: занос и удары его не трогают. */

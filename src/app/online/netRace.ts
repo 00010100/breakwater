@@ -27,7 +27,7 @@ const JUMP_METRES = 7;
 /** Насколько позже настоящего показываем соперников в режиме past, такты. */
 const PAST_TICKS = SNAPSHOT_TICKS + 1;
 /** Свои события, которые показываем сразу. Остальные называет сервер. */
-const OWN: readonly SimEvent["type"][] = ["denied", "touch", "bump", "return"];
+const OWN: readonly SimEvent["type"][] = ["denied", "dumped", "touch", "bump", "return"];
 const OWN_WORLD: readonly WorldEvent["type"][] = ["launch", "shot", "drop", "use"];
 /** Подтверждение своего выстрела ищем среди показанных за столько тактов. */
 const ECHO_TICKS = 40;

@@ -5,7 +5,7 @@ import type { RaceLike } from "../match";
 import { FADE_SECONDS, type Racer } from "../sim/racer";
 import type { CarState, WorldEvent } from "../sim/types";
 import { pathOf, type Track } from "../sim/track";
-import { type CameraMode, CameraRig } from "./camera";
+import { type CameraMode, CameraRig, type Guard } from "./camera";
 import { CarFleet, type CarLook, type CarPose, GHOST_OPACITY } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
 import { CrateMesh } from "./crateMesh";
@@ -141,6 +141,11 @@ export class RaceView {
     this.rig.covered = share;
   }
 
+  /** Где на экране кнопки: машина игрока под них не заходит. */
+  set guard(guard: Guard | null) {
+    this.rig.guard = guard;
+  }
+
   /** Дистанция вида сзади. На ходу кадр переезжает плавно, moving = false ставит его сразу. */
   setReach(distance: number, moving = true): void {
     this.rig.reach = distance;
@@ -269,7 +274,7 @@ export class RaceView {
       this.debug.update(b, x, y, heading);
       // С простой графикой кадр не дышит, что бы ни стояло в настройках.
       const speed = this.dynamic && this.detail !== "simple" ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
-      this.rig.rush(speed, fighter.nitro > 0, frameSeconds);
+      this.rig.rush(speed, fighter.nitro > 0 || fighter.frenzy > 0, frameSeconds);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
     const me = this.drawn[sim.racers.indexOf(player)];

@@ -10,7 +10,7 @@ import { cssColor } from "./format";
 import { fillPurse, fillStart, type Mode, purse, startButton } from "./home";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
-import { ALT, CAR_TEXT, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
+import { ALT, armourText, CAR_TEXT, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
 
 export type GarageTab = "weapons" | "car" | "look";
 const TAB_NAME: Record<GarageTab, string> = { weapons: "Зброя", car: "Авто", look: "Вигляд" };
@@ -179,7 +179,7 @@ export class GarageDeck {
     const { data } = profile;
     fillPurse(this.wallet, profile);
     fillStart(this.go, profile, mode, challenge);
-    setText(this.tag, carOf(viewed).name);
+    setText(this.tag, `${carOf(viewed).name} · броня ${armourText(carOf(viewed), profile.levels(viewed)).total}`);
     this.syncWeapons(profile);
     this.syncCar(profile, viewed);
     for (const [id, root] of this.paints) {
@@ -224,7 +224,8 @@ export class GarageDeck {
     const own = profile.ownsCar(viewed);
     const { chassis } = this;
     setText(chassis.name, def.name);
-    setText(chassis.facts, `${Math.round(def.maxSpeed * 3.6)} км/год · броня ${def.armour}`);
+    const armour = armourText(def, profile.levels(viewed));
+    setText(chassis.facts, `${Math.round(def.maxSpeed * 3.6)} км/год · броня ${armour.total}${armour.parts && ` (${armour.parts})`}`);
     setText(chassis.state, CAR_TEXT[viewed]);
     chassis.price.set(own ? null : PRICES.car, profile.canPay(PRICES.car), `Купити: ${def.name}`);
     const levels = profile.levels(viewed);

@@ -1,4 +1,4 @@
-import { CAMERA_MODES, type CameraMode, snapDistance } from "../game/render/camera";
+import { CAMERA_MODES, type CameraMode, snapDistance, USUAL_DISTANCE } from "../game/render/camera";
 import type { SteeringMode } from "./platform/input";
 import { DEFAULT_KEYS, type KeySettings, repairKeys } from "./platform/keymap";
 
@@ -19,8 +19,10 @@ export interface Settings {
   sound: boolean;
   /** auto упрощает графику сама, если кадров мало. */
   quality: Quality;
-  /** Сколько заездов начато: первые два идут с подсказками по кнопкам. */
+  /** Сколько заездов начато. */
   races: number;
+  /** Сколько из них прошло с подсказками по нынешним правилам. */
+  taught: number;
   /** Режим свободного выбора для тестовых сборок. */
   free: boolean;
   /** Прогресс ведёт сервер. */
@@ -35,9 +37,16 @@ const KEY = "breakwater.settings";
  * тогда он один раз включится и у тех, кто уже выбирал камеру.
  */
 const CAMERA_SET = 2;
+/**
+ * Номер правил, о которых говорят подсказки. Увеличить, когда кнопки или
+ * предметы поменялись: кто уже играл, увидит подсказки ещё на одном заезде.
+ */
+const RULES_SET = 3;
+/** Новичку подсказки показывают столько заездов подряд. */
+export const TEACH_RACES = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
-  distance: 1,
+  distance: USUAL_DISTANCE,
   dynamic: false,
   steering: "buttons",
   dumpButton: false,
@@ -47,6 +56,7 @@ const DEFAULTS: Settings = {
   sound: true,
   quality: "auto",
   races: 0,
+  taught: 0,
   free: false,
   server: false,
 };
@@ -54,7 +64,10 @@ const DEFAULTS: Settings = {
 /** Настройки живут в браузере. Если хранилище недоступно, работают до перезагрузки. */
 export function loadSettings(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings> & { cameraSet?: number };
+    const kept = localStorage.getItem(KEY);
+    // Новый профиль. Кто уже играл, у того дистанция остаётся прежней.
+    if (kept === null) return { ...DEFAULTS };
+    const saved = JSON.parse(kept) as Partial<Settings> & { cameraSet?: number; rulesSet?: number };
     const camera = saved.cameraSet === CAMERA_SET ? saved.camera : undefined;
     const races = Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0;
     return {
@@ -70,6 +83,7 @@ export function loadSettings(): Settings {
       sound: saved.sound !== false,
       quality: saved.quality === "simple" || saved.quality === "full" ? saved.quality : DEFAULTS.quality,
       races,
+      taught: saved.rulesSet === RULES_SET ? Math.max(0, Number(saved.taught) || 0) : races > 0 ? TEACH_RACES - 1 : 0,
       free: saved.free === true,
       server: saved.server === true,
     };
@@ -80,7 +94,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...settings, cameraSet: CAMERA_SET }));
+    localStorage.setItem(KEY, JSON.stringify({ ...settings, cameraSet: CAMERA_SET, rulesSet: RULES_SET }));
   } catch {
     // Приватный режим или запрет хранилища: просто не запоминаем.
   }

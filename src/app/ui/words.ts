@@ -2,7 +2,7 @@ import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../..
 import { ALT_COOLDOWN, type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
-import type { Shots } from "../../game/shots";
+import type { Feats, Shots } from "../../game/shots";
 import type { IconName } from "./icons";
 
 // Названия и пояснения для гаража. Числа берутся из тех же данных, что и в заезде.
@@ -23,6 +23,24 @@ export function shotsText(front: ModuleId, { fired, hit, blocked, caught, breach
   if (fired === 0) return "";
   const held = (blocked > 0 ? ` · у захист ${blocked}` : "") + (caught > 0 ? ` · збито мінами ${caught}` : "");
   return `${front === "rocket" ? "Ракети" : "Дробовик"}: пострілів ${fired} · влучань ${hit}${held} · пробоїв ${breached} · знято ${Math.round(damage)} броні`;
+}
+
+/** Подробности заезда строками: перехваты, ловушки, ящики. */
+export function featsText({ intercepts, mines, oils, items, picked, used, dumped }: Feats): string[] {
+  const count = new Map<ItemId, number>();
+  for (const id of picked) count.set(id, (count.get(id) ?? 0) + 1);
+  const list = [...count].map(([id, n]) => (n > 1 ? `${ITEM_NAME[id].toLowerCase()} ×${n}` : ITEM_NAME[id].toLowerCase())).join(", ");
+  return [
+    `Пастки: на твоїх мінах ${mines} · на мастилі ${oils} · ракет збито міною ${intercepts}`,
+    `Ящики: підібрано ${picked.length} · застосовано ${used} · викинуто ${dumped}${items > 0 ? ` · влучань предметами ${items}` : ""}`,
+    ...(list ? [`Дісталося: ${list}`] : []),
+  ];
+}
+
+/** «116» и из чего она складывается: «100 + 16». Та же формула, что в заезде. */
+export function armourText(def: CarDef, levels: CarLevels): { total: string; parts: string } {
+  const { armour } = tuneCar(def, levels);
+  return { total: String(armour), parts: armour === def.armour ? "" : `${def.armour} + ${armour - def.armour}` };
 }
 
 /** Предметы третьего слота. */

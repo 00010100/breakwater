@@ -1,11 +1,11 @@
 import type { Match } from "../../game/match";
-import type { Shots } from "../../game/shots";
+import type { Feats, Shots } from "../../game/shots";
 import { CUP_WON, type Outcome } from "../raceBook";
 import { button, el, icon, setText } from "./dom";
 import { FINAL_HEAD, finalRows } from "./finals";
 import { cssColor } from "./format";
 import { ICONS } from "./icons";
-import { shotsText } from "./words";
+import { featsText, shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -24,6 +24,8 @@ export class Results {
   private readonly cup: HTMLElement;
   /** Сколько выстрелов сделал и сколько из них попало. */
   private readonly shots: HTMLElement;
+  /** Перехваты, ловушки и ящики: открываются по нажатию. */
+  private readonly more: { root: HTMLDetailsElement; list: HTMLElement };
   private readonly prize: { root: HTMLElement; reward: HTMLElement; total: HTMLElement; words: HTMLElement };
   private readonly hint: HTMLElement;
   private readonly next: HTMLElement;
@@ -41,6 +43,9 @@ export class Results {
     this.table = el("div", "final", tables);
     this.cup = el("div", "final standings", tables);
     this.shots = el("div", "shots", card);
+    const root = el("details", "more", card);
+    el("summary", "", root, "Деталі заїзду");
+    this.more = { root, list: el("div", "list", root) };
     const prize = el("div", "prize", card);
     icon(ICONS.nut, prize);
     this.prize = { root: prize, reward: el("b", "", prize), total: el("span", "", prize), words: el("span", "news", prize) };
@@ -67,10 +72,11 @@ export class Results {
   hide(): void {
     this.shownFor = 0;
     this.drawn = "";
+    this.more.root.open = false;
     this.root.classList.remove("on");
   }
 
-  frame(match: Match, outcome: Outcome | null, shots: Shots, frameSeconds: number, visible: boolean): void {
+  frame(match: Match, outcome: Outcome | null, shots: Shots, feats: Feats, frameSeconds: number, visible: boolean): void {
     const { player, teams } = match;
     const done = visible && outcome !== null && (player.race.finish !== null || outcome.retired);
     this.shownFor = done ? this.shownFor + frameSeconds : 0;
@@ -84,7 +90,8 @@ export class Results {
     setText(this.shots, shotsText(player.fighter.loadout.front.kind, shots));
     // Таблица меняется, только когда финиширует ещё одна машина.
     const rows = finalRows(match, outcome.retired);
-    const key = JSON.stringify([rows, outcome]);
+    const details = featsText(feats);
+    const key = JSON.stringify([rows, outcome, details]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -111,6 +118,9 @@ export class Results {
         line(this.cup, at === 0 ? "line me" : "line", [`${i + 1}`, teams[at].name, String(r.points)], cssColor(teams[at].color));
       });
     }
+
+    this.more.list.textContent = "";
+    for (const text of details) el("div", "", this.more.list, text);
 
     const { prize } = this;
     setText(prize.reward, outcome.reward === null ? outcome.why : `+${outcome.reward}`);

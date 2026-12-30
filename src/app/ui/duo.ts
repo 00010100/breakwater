@@ -1,6 +1,6 @@
 import { levelOf } from "../../game/content/rivals";
 import { trackInfo } from "../../game/content/tracks";
-import type { Shots } from "../../game/shots";
+import type { Feats, Shots } from "../../game/shots";
 import type { DuoRoom } from "../../online/duo";
 import type { Duo } from "../online/duo";
 import { inviteLink } from "../online/invite";
@@ -8,7 +8,7 @@ import type { NetRace } from "../online/netRace";
 import { button, el, setText } from "./dom";
 import { FINAL_HEAD, finalRows } from "./finals";
 import { LinkRow } from "./share";
-import { shotsText } from "./words";
+import { featsText, shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -65,7 +65,7 @@ export class DuoSheet {
   }
 
   /** racing — на экране заезд, а не меню. */
-  frame(duo: Duo, shots: Shots, frameSeconds: number, visible: boolean, racing: boolean): void {
+  frame(duo: Duo, shots: Shots, feats: Feats, frameSeconds: number, visible: boolean, racing: boolean): void {
     const { room, race } = duo;
     const done = racing && race !== null && race.finished;
     const on = visible && room !== null && room.phase !== "loading" && (done || !racing || room.phase === "lobby");
@@ -74,7 +74,7 @@ export class DuoSheet {
     for (const b of this.buttons) b.disabled = this.shownFor < GUARD_SECONDS || (b === this.go && !duo.online);
     if (!on || !room) return;
     const rows = done ? finalRows(race) : [];
-    const shot = done ? shotsText(race.player.fighter.loadout.front.kind, shots) : "";
+    const shot = done ? [shotsText(race.player.fighter.loadout.front.kind, shots), featsText(feats)[0]].filter(Boolean).join(" · ") : "";
     const key = JSON.stringify([room, rows, shot, duo.online]);
     if (key === this.drawn) return;
     this.drawn = key;

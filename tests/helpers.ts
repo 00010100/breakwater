@@ -31,6 +31,9 @@ export class Solo {
   get car() {
     return this.racer.car;
   }
+  get def() {
+    return this.racer.def;
+  }
   get location() {
     return this.racer.location;
   }
@@ -183,7 +186,7 @@ export function drive(match: Match, seed: number, strong = true, until = () => m
   });
   const cmd = createCommands();
   const { sim, player } = match;
-  while (!until() && sim.time < 200) {
+  while (!until() && sim.time < 260) {
     if (sim.countdown === 0) bot.drive(player, sim.racers, cmd, sim.field);
     match.step(cmd);
   }

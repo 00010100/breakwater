@@ -11,7 +11,7 @@ import { type CameraMode, DISTANCE_RANGE, nextCamera, snapDistance } from "../ga
 import type { Detail, RaceView } from "../game/render/raceView";
 import { GameRenderer } from "../game/render/scene";
 import { buildWorld } from "../game/render/worlds";
-import { countShots, noShots } from "../game/shots";
+import { countFeats, countShots, noFeats, noShots } from "../game/shots";
 import { FixedStepLoop } from "../game/sim/loop";
 import { cloneCar } from "../game/sim/sim";
 import type { CarState } from "../game/sim/types";
@@ -37,7 +37,7 @@ import { FrameWatch } from "./quality";
 import { RaceBook } from "./raceBook";
 import type { SteeringMode } from "./platform/input";
 import { type Place, Session } from "./session";
-import { loadSettings, type Quality, saveSettings } from "./settings";
+import { loadSettings, type Quality, saveSettings, TEACH_RACES } from "./settings";
 import { TrackShelf } from "./tracks";
 import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet } from "./ui/account";
@@ -73,8 +73,6 @@ const ZOOM_REST_MS = 500;
 const WHEEL_NOTCH = 100;
 /** Ближе этого к финишу последнего уже не отвлекаем выбором, метры. */
 const NEARLY_HOME = 220;
-/** Столько первых заездов идут с подсказкой по кнопкам. */
-const TEACH_RACES = 2;
 
 /** Мышь значит компьютер: на нём есть клавиатура. */
 const withMouse = typeof window.matchMedia !== "function" || window.matchMedia("(any-pointer: fine)").matches;
@@ -103,6 +101,7 @@ export function startApp(root: HTMLElement): void {
   const watch = new FrameWatch();
   /** Выстрелы игрока в этом заезде. */
   let shots = noShots();
+  let feats = noFeats();
   /** Собранная трасса: сцена и гонка с ботами на ней. */
   let stage: { track: TrackId; match: Match; view: RaceView } | null = null;
   /** Трасса, которую просили последней: её сцена и останется. */
@@ -226,8 +225,9 @@ export function startApp(root: HTMLElement): void {
         run = null;
         stage.view.show(race);
         hud.bind(race);
-        hud.reset(settings.races < TEACH_RACES, race.player.fighter.loadout);
+        hud.reset(settings.taught < TEACH_RACES, race.player.fighter.loadout);
         settings.races += 1;
+    settings.taught += 1;
         present(race, stage.view);
       },
       changed: () => refresh(),
@@ -261,6 +261,7 @@ export function startApp(root: HTMLElement): void {
     view.dress(profile.data.livery);
     view.reset();
     shots = noShots();
+    feats = noFeats();
     prev = carsNow(race);
     input.clear();
     loop.reset();
@@ -281,8 +282,9 @@ export function startApp(root: HTMLElement): void {
     run = ticket && { ticket, tape: new InputTape() };
     view.show(match);
     hud.bind(match);
-    hud.reset(settings.races < TEACH_RACES, profile.setup.loadout);
+    hud.reset(settings.taught < TEACH_RACES, profile.setup.loadout);
     settings.races += 1;
+    settings.taught += 1;
     book.open(profile, mode === "cup" ? "cup" : "single", track, match.level, online() && !ticket);
     present(match, view);
   };
@@ -863,6 +865,7 @@ export function startApp(root: HTMLElement): void {
     // В испытании заряды ни к чему, о них и не говорим.
     const news = trial ? player.events.filter((e) => e.type !== "strip" && e.type !== "charge") : player.events;
     countShots(shots, player.id, player.events, sim.events);
+    countFeats(feats, player.id, player.events, sim.events);
     hud.onEvents(news);
     scene.onEvents(sim.events);
     audio.onEvents(news, sim.events, player.car);
@@ -1015,7 +1018,7 @@ export function startApp(root: HTMLElement): void {
       if (running) audio.frame(race, seconds);
       const calm = !session.paused && !session.tall && !loading;
       if (net) showNet(net);
-      if (net) duoSheet.frame(duo, shots, seconds, calm, true);
+      if (net) duoSheet.frame(duo, shots, feats, seconds, calm, true);
       else if (trial) duelResults.frame(duel, seconds, calm);
       else {
         book.watch(match);
@@ -1023,7 +1026,7 @@ export function startApp(root: HTMLElement): void {
           offered = true;
           actions.pause();
         }
-        results.frame(match, book.outcome, shots, seconds, calm);
+        results.frame(match, book.outcome, shots, feats, seconds, calm);
       }
       const summary = results.open || duelResults.open || duoSheet.open;
       hud.show(!summary && !session.tall);
@@ -1035,12 +1038,15 @@ export function startApp(root: HTMLElement): void {
         hud.say(eased === "lean" ? "Менше ефектів" : "Графіку спрощено");
         refresh();
       }
-      if (fps.tick(seconds) && settings.debug) hud.slow(race, fps, renderer.renderer.info.render.calls);
+      if (fps.tick(seconds)) {
+        stage.view.guard = hud.guard();
+        if (settings.debug) hud.slow(race, fps, renderer.renderer.info.render.calls);
+      }
     } else {
       input.active = false;
       results.hide();
       duelResults.hide();
-      duoSheet.frame(duo, shots, seconds, !loading && !settingsOpen && !accountOpen, false);
+      duoSheet.frame(duo, shots, feats, seconds, !loading && !settingsOpen && !accountOpen, false);
       if (cameraOpen && stage) {
         const { match, view: scene } = stage;
         scene.update(carsNow(match), 1, 0);
