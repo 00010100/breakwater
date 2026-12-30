@@ -1,20 +1,11 @@
-import { CAMERA_MODES, type CameraMode } from "../../game/render/camera";
 import { mapOf, SCHEMES } from "../platform/keymap";
 import type { Place, Session } from "../session";
 import type { Quality, Settings } from "../settings";
+import { CAMERA_NAME, distanceText } from "./cameraSheet";
 import { keyHints } from "./controls";
 import { button, el, icon, setText, sure } from "./dom";
 import { ICONS } from "./icons";
 
-export const CAMERA_NAME: Record<CameraMode, string> = {
-  iso: "Ізометрія",
-  chase: "За машиною",
-  calm: "Спокійна",
-  far: "Здалеку",
-  top: "Зверху",
-  slow: "Плавний поворот",
-  turn: "Швидкий поворот",
-};
 const QUALITY: Record<Quality, string> = { auto: "Авто", simple: "Проста", full: "Повна" };
 
 export interface SheetActions {
@@ -26,7 +17,8 @@ export interface SheetActions {
   toggleSound(): void;
   /** Клавиши и руль на телефоне. */
   controls(): void;
-  nextCamera(): void;
+  /** Вид, дистанция и динамический кадр. */
+  camera(): void;
   nextQuality(): void;
   toggleDebug(): void;
   /** Тестовый режим: всё открыто и ничего не стоит. */
@@ -70,7 +62,7 @@ export class Sheet {
       account: row("Профіль", actions.account),
       sound: row("Звук", actions.toggleSound),
       controls: row("Керування", actions.controls),
-      camera: row("Камера", actions.nextCamera),
+      camera: row("Камера", actions.camera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
       free: row("Вільний вибір", actions.toggleFree),
@@ -97,7 +89,7 @@ export class Sheet {
     setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
     setText(this.rows.controls, SCHEMES.find((q) => q.id === s.keys.scheme)!.name);
-    setText(this.rows.camera, `${CAMERA_NAME[s.camera]} ${CAMERA_MODES.indexOf(s.camera) + 1}/${CAMERA_MODES.length}`);
+    setText(this.rows.camera, `${CAMERA_NAME[s.camera]}${s.camera === "chase" && s.distance !== 1 ? ` ${distanceText(s.distance)}` : ""}`);
     setText(this.rows.quality, QUALITY[s.quality]);
     setText(this.rows.debug, s.debug ? "Так" : "Ні");
   }

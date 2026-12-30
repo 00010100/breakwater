@@ -2,7 +2,7 @@ import { type Vec2 } from "../sim/spline";
 import { MAIN, pathOf, type Track } from "../sim/track";
 
 /** Отрезок дороги от машины, метры: минус — позади, плюс — впереди. */
-type Stretch = readonly [from: number, to: number];
+export type Stretch = readonly [from: number, to: number];
 
 /** Как кадр едет по дороге. */
 export interface Ride {
@@ -107,6 +107,8 @@ export class RoadFollow {
   heading = 0;
   /** Сглаженный сдвиг машины вправо от середины дороги, метры. */
   side = 0;
+  /** Участок, который кадр держит в центре. Вид сзади меняет его вместе с дистанцией. */
+  centre: Stretch;
   private readonly ride: Ride;
   private path = MAIN;
   private s = 0;
@@ -121,6 +123,7 @@ export class RoadFollow {
 
   constructor(ride: Ride) {
     this.ride = ride;
+    this.centre = ride.centre;
     this.turn = new Spring(ride.turnRate);
     this.switchX = new Spring(ride.switchRate);
     this.switchY = new Spring(ride.switchRate);
@@ -133,7 +136,7 @@ export class RoadFollow {
     Object.assign(this, { path: car.path, s: car.s, along: car.along });
     this.heading = headingOf(car.track, car.path, car.s, this.ride.heading);
     this.side = car.offset;
-    Object.assign(this.focus, centreOf(car.track, car.path, car.s, this.ride.centre));
+    Object.assign(this.focus, centreOf(car.track, car.path, car.s, this.centre));
   }
 
   update(car: RoadSubject, seconds: number): void {
@@ -154,7 +157,7 @@ export class RoadFollow {
     if (car.path !== this.path) this.changePath(car, this.s + moved + travel.value, car.s + travel.value);
     Object.assign(this, { path: car.path, s: car.s, along: car.along });
 
-    const centre = centreOf(track, car.path, car.s + travel.value, this.ride.centre);
+    const centre = centreOf(track, car.path, car.s + travel.value, this.centre);
     this.focus.x = centre.x + this.switchX.value;
     this.focus.y = centre.y + this.switchY.value;
 
@@ -169,10 +172,16 @@ export class RoadFollow {
     this.side = car.offset + this.sideways.value;
   }
 
+  /** Где был бы кадр, если держать другой участок. Пружины при этом те же. */
+  point(car: RoadSubject, centre: Stretch): Vec2 {
+    const { x, y } = centreOf(car.track, car.path, car.s + this.travel.value, centre);
+    return { x: x + this.switchX.value, y: y + this.switchY.value };
+  }
+
   /** Развилка: кадр остаётся на месте, сохраняет скорость и плавно переезжает на новую ветку. */
   private changePath(car: RoadSubject, from: number, to: number): void {
     const { track, along } = car;
-    const { centre } = this.ride;
+    const { centre } = this;
     const old = centreOf(track, this.path, from, centre);
     const next = centreOf(track, car.path, to, centre);
     const oldStep = centreOf(track, this.path, from + 1, centre);

@@ -1397,6 +1397,61 @@ kbd {
   font-size: 22px;
 }
 
+/* Камера: панель справа, за ней виден сам заезд, а остальное убрано. */
+.sheet.camera {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+  background: none;
+}
+
+.camera .panel {
+  justify-content: center;
+  width: clamp(270px, 38vw, 400px);
+  padding: calc(12px + var(--top)) calc(16px + var(--right)) calc(12px + var(--bottom)) 16px;
+}
+
+.previewing .screen,
+.previewing .race-hud,
+.previewing .sheet:not(.camera) {
+  display: none;
+}
+
+.choices.many {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.reach {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reach.idle .head,
+.reach.idle .choices,
+.reach.idle .slider {
+  opacity: 0.4;
+}
+
+.reach .head b {
+  color: var(--yellow);
+  font: italic 900 22px/1 var(--font);
+}
+
+.slider {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--yellow);
+}
+
+.camera .row .go {
+  flex: 1 1 0;
+  height: 46px;
+  font-size: 22px;
+}
+
 .hints {
   display: none;
 }
@@ -1817,6 +1872,7 @@ kbd {
 
   .weapon kbd,
   .hints.on,
+  .mouse-only,
   .teach .keys {
     display: none;
   }
@@ -2147,8 +2203,35 @@ kbd {
   }
 
   .controls .row .go,
-  .controls .row .second {
-    height: 40px;
+  .controls .row .second,
+  .camera .row .go,
+  .camera .row .second {
+    height: 38px;
+  }
+
+  .camera .panel {
+    gap: 6px;
+  }
+
+  .camera .headline {
+    font-size: 22px;
+  }
+
+  .camera .choice-item {
+    height: 28px;
+    font-size: 14px;
+  }
+
+  .camera .option {
+    height: 32px;
+  }
+
+  .slider {
+    height: 26px;
+  }
+
+  .reach {
+    gap: 4px;
   }
 
   .results .line {

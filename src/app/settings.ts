@@ -1,9 +1,13 @@
-import { CAMERA_MODES, type CameraMode } from "../game/render/camera";
+import { CAMERA_MODES, type CameraMode, snapDistance } from "../game/render/camera";
 import type { SteeringMode } from "./platform/input";
 import { DEFAULT_KEYS, type KeySettings, repairKeys } from "./platform/keymap";
 
 export interface Settings {
   camera: CameraMode;
+  /** Дистанция вида сзади, доля обычной. */
+  distance: number;
+  /** Кадр расширяется на скорости. Выключено: движение кадра укачивает. */
+  dynamic: boolean;
   steering: SteeringMode;
   /** Раскладка клавиш этого устройства. */
   keys: KeySettings;
@@ -31,6 +35,8 @@ const KEY = "breakwater.settings";
 const CAMERA_SET = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
+  distance: 1,
+  dynamic: false,
   steering: "buttons",
   keys: DEFAULT_KEYS,
   keysNews: false,
@@ -50,6 +56,8 @@ export function loadSettings(): Settings {
     const races = Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0;
     return {
       camera: CAMERA_MODES.find((mode) => mode === camera) ?? DEFAULTS.camera,
+      distance: snapDistance(saved.distance),
+      dynamic: saved.dynamic === true,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
       keys: repairKeys(saved.keys),
       // До версии 0.2 раскладка не хранилась, а пробел стрелял.

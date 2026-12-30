@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CALM_RIDE, type Ride, RoadFollow, type RoadSubject } from "./roadFollow";
-import type { Track } from "../sim/track";
+import { firstWall, type Track } from "../sim/track";
 
 /**
  * Виды по порядку переключения.
@@ -36,8 +36,13 @@ const VIEWS: Record<Exclude<CameraMode, "chase">, View> = {
 const CHASE = {
   /** Угол обзора по высоте, градусы. */
   fov: 52,
-  /** Высота камеры, метры. */
+  /** Высота камеры на обычной дистанции, метры. */
   height: 4.4,
+  /** Точка слежения на машине: дистанция меняется вдоль линии от неё к камере, метры. */
+  focus: 1.2,
+  /** Сколько метров дороги за машиной и насколько длинный её участок держит камеру. */
+  back: 9.5,
+  span: 3,
   /** Наклон вниз, градусы. Не меняется, поэтому горизонт стоит на месте. */
   pitch: 8.5,
   /** Какую долю бокового сдвига машины повторяет камера. */
@@ -49,8 +54,34 @@ const CHASE_SLOPE = Math.tan(THREE.MathUtils.degToRad(CHASE.pitch));
  * на ней не стоят, поэтому камера никогда не окажется внутри них. Вблизи
  * пружины жёстче: после удара машина не должна уйти за край кадра.
  */
-const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-12.5, -6.5], switchRate: 4, travelRate: 10, sideRate: 6 };
+const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-CHASE.back - CHASE.span, -CHASE.back + CHASE.span], switchRate: 4, travelRate: 10, sideRate: 6 };
 const CHASE_LOOK: Ride = { ...CHASE_EYE, centre: [2, 20] };
+
+/** Дистанция вида сзади: доля обычной. Шаг и границы — для ползунка, колеса и клавиш. */
+export const DISTANCE_RANGE = { min: 0.75, max: 1.4, step: 0.05 } as const;
+export const DISTANCES = [
+  { id: "near", name: "Близько", value: 0.75 },
+  { id: "usual", name: "Стандарт", value: 1 },
+  { id: "far", name: "Далеко", value: 1.4 },
+] as const;
+/** Привести к шагу и границам. Не число — обычная дистанция. */
+export function snapDistance(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  const { min, max, step } = DISTANCE_RANGE;
+  return Math.min(max, Math.max(min, Math.round(Math.round(value / step) * step * 100) / 100));
+}
+/** За столько секунд дистанция проходит две трети пути: весь переход занимает около 0,2 с. */
+const ZOOM_SECONDS = 0.07;
+/** Ближе этого камера не подойдёт, даже если дальше её заслоняет стена. */
+const CLOSEST = 0.55;
+/** «Динамічна камера»: на сколько градусов шире кадр на полном ходу и вместе с нитро. */
+const RUSH = { speed: 4, nitro: 7, from: 0.6, seconds: 0.35 } as const;
+
+/** Самая большая дистанция не больше выбранной, с которой машину ничто не заслоняет. */
+export function freeDistance(wanted: number, blocked: (distance: number) => boolean): number {
+  for (let k = wanted; k > CLOSEST; k -= DISTANCE_RANGE.step) if (!blocked(k)) return k;
+  return CLOSEST;
+}
 
 /** Сдвиг камеры вбок: она стоит сзади и правее машины, а не строго за ней. */
 const SIDE_ANGLE = THREE.MathUtils.degToRad(22);
@@ -95,6 +126,11 @@ export class CameraRig {
   private readonly wanted = new THREE.Vector2();
   private readonly target = new THREE.Vector3();
   private readonly step = new THREE.Vector3();
+  /** Дистанция вида сзади: какую выбрал игрок и какая сейчас. */
+  private wantedDistance = 1;
+  private distance = 1;
+  /** На сколько градусов кадр сейчас шире обычного. */
+  private wide = 0;
 
   constructor(mode: CameraMode = CAMERA_MODES[0]) {
     this.view = mode;
@@ -128,6 +164,39 @@ export class CameraRig {
     this.setAspect(this.aspect);
   }
 
+  /** Какую долю ширины экрана справа занимает панель: середина кадра уходит влево от неё. */
+  set covered(share: number) {
+    for (const camera of [this.flat, this.deep]) {
+      if (share > 0) camera.setViewOffset(1000, 1000, 500 * share, 0, 1000, 1000);
+      else camera.clearViewOffset();
+    }
+  }
+
+  /** Выбранная дистанция вида сзади. Остальные виды её не замечают. */
+  set reach(value: number) {
+    this.wantedDistance = value;
+  }
+
+  /** Насколько кадр шире обычного, градусы. */
+  get widening(): number {
+    return this.wide;
+  }
+
+  /**
+   * «Динамічна камера»: на полном ходу кадр чуть шире, с нитро ещё шире. Дистанция
+   * при этом не меняется. speed — доля предела скорости, null — эффект выключен.
+   */
+  rush(speed: number | null, nitro: boolean, frameSeconds: number): void {
+    const fast = speed === null ? 0 : Math.min(1, Math.max(0, (speed - RUSH.from) / (1 - RUSH.from)));
+    const goal = speed === null ? 0 : nitro ? RUSH.nitro : RUSH.speed * fast;
+    this.wide += (goal - this.wide) * (1 - Math.exp(-frameSeconds / RUSH.seconds));
+    if (Math.abs(goal - this.wide) < 0.005) this.wide = goal;
+    const fov = CHASE.fov + this.wide;
+    if (this.view !== "chase" || this.deep.fov === fov) return;
+    this.deep.fov = fov;
+    this.deep.updateProjectionMatrix();
+  }
+
   setAspect(aspect: number): void {
     this.aspect = aspect;
     this.deep.aspect = aspect;
@@ -149,6 +218,9 @@ export class CameraRig {
       this.focus.copy(this.wanted);
       this.place();
     } else if (this.view === "chase") {
+      this.wide = 0;
+      this.distance = this.wantedDistance;
+      this.stretchEye();
       this.eye.snap(car);
       this.look.snap(car);
       this.chase();
@@ -166,6 +238,8 @@ export class CameraRig {
       this.focus.lerp(this.wanted, 1 - Math.exp(-FOLLOW_RATE * frameSeconds));
       this.place();
     } else if (this.view === "chase") {
+      this.distance += (this.freeOf(car) - this.distance) * (1 - Math.exp(-frameSeconds / ZOOM_SECONDS));
+      this.stretchEye();
       this.eye.update(car, frameSeconds);
       this.look.update(car, frameSeconds);
       this.chase();
@@ -188,6 +262,21 @@ export class CameraRig {
     this.place();
   }
 
+  /** Участок дороги под камерой отодвигается вместе с дистанцией. */
+  private stretchEye(): void {
+    const back = CHASE.back * this.distance;
+    this.eye.centre = [-back - CHASE.span, -back + CHASE.span];
+  }
+
+  /** Стена между камерой и машиной: подъехать ближе, пока машину снова не видно целиком. */
+  private freeOf(car: CameraSubject): number {
+    return freeDistance(this.wantedDistance, (k) => {
+      const back = CHASE.back * k;
+      const at = this.eye.point(car, [-back - CHASE.span, -back + CHASE.span]);
+      return firstWall(car.track, car, at) !== null;
+    });
+  }
+
   /** Камера и точка взгляда едут по дороге друг за другом, отсюда и плавный поворот. */
   private chase(): void {
     const from = this.eye.focus;
@@ -199,7 +288,8 @@ export class CameraRig {
     this.focus.set(from.x + ty * side, from.y - tx * side);
     const { deep, focus } = this;
     // Сим x/y → мир x/-z.
-    deep.position.set(focus.x, CHASE.height, -focus.y);
+    const height = CHASE.focus + (CHASE.height - CHASE.focus) * this.distance;
+    deep.position.set(focus.x, height, -focus.y);
     this.target.copy(deep.position).add(this.step.set(tx, -CHASE_SLOPE, -ty));
     deep.lookAt(this.target);
     deep.updateMatrixWorld();

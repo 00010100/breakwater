@@ -66,6 +66,9 @@ export class RaceView {
   private race!: RaceLike;
   /** Призрак. null — его нет. */
   ghost: GhostCar | null = null;
+  /** «Динамічна камера»: кадр расширяется на скорости. */
+  dynamic = false;
+  private simple = false;
   /** Где машины нарисованы в этом кадре. */
   private drawn: CarPose[] = [];
 
@@ -113,6 +116,17 @@ export class RaceView {
     this.showSky();
   }
 
+  /** Справа поверх заезда лежит панель шириной в эту долю экрана. */
+  set covered(share: number) {
+    this.rig.covered = share;
+  }
+
+  /** Дистанция вида сзади. На ходу кадр переезжает плавно, moving = false ставит его сразу. */
+  setReach(distance: number, moving = true): void {
+    this.rig.reach = distance;
+    if (!moving && this.race) this.snapCamera();
+  }
+
   setCameraMode(mode: CameraMode): void {
     this.rig.mode = mode;
     this.showSky();
@@ -136,6 +150,7 @@ export class RaceView {
 
   /** Простая графика: меньше частиц и без пыли за машинами. */
   setSimple(simple: boolean): void {
+    this.simple = simple;
     this.particles.budget = simple ? 110 : 320;
     this.drive.dust = !simple;
   }
@@ -197,6 +212,9 @@ export class RaceView {
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
+      // С простой графикой кадр не дышит, что бы ни стояло в настройках.
+      const speed = this.dynamic && !this.simple ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
+      this.rig.rush(speed, false, frameSeconds);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
     const me = this.drawn[sim.racers.indexOf(player)];

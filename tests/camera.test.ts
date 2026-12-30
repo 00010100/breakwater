@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CAMERA_MODES, type CameraMode, CameraRig, nextCamera } from "../src/game/render/camera";
+import { CAMERA_MODES, type CameraMode, CameraRig, DISTANCES, freeDistance, nextCamera, snapDistance } from "../src/game/render/camera";
 import { cameraSubject } from "../src/game/render/subject";
 import { CARS } from "../src/game/content/cars";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match } from "../src/game/match";
 import { loadPhysics } from "../src/game/sim/sim";
-import { locate, MAIN, pathOf } from "../src/game/sim/track";
+import { firstWall, locate, MAIN, pathOf } from "../src/game/sim/track";
 import { drive, driveLaps, track, TRACK_KITS } from "./helpers";
 
 beforeAll(loadPhysics);
@@ -57,8 +57,9 @@ describe.each(CAMERA_MODES)("камера %s", (mode) => {
 });
 
 /** Как движется картинка за круг: поворот, скорость и её рывки. */
-function motion(mode: CameraMode, route: string, seconds: (frame: number) => number = () => 1 / 60) {
+function motion(mode: CameraMode, route: string, distance = 1) {
   const rig = new CameraRig(mode);
+  rig.reach = distance;
   const view = new THREE.Vector3();
   const at = new THREE.Vector3();
   let prev: { angle: number; x: number; z: number } | null = null;
@@ -67,7 +68,7 @@ function motion(mode: CameraMode, route: string, seconds: (frame: number) => num
   let frame = 0;
   driveLaps(2, { route }, undefined, (sim) => {
     const subject = cameraSubject(track, sim);
-    const dt = seconds(frame);
+    const dt = 1 / 60;
     if (frame++ === 0) rig.snap(subject);
     rig.update(subject, dt);
     rig.camera.getWorldDirection(view);
@@ -105,6 +106,10 @@ describe("камера не укачивает", () => {
     for (const route of [MAIN, "long"]) expect(motion(mode, route).jerk).toBeLessThan(1.5);
   });
 
+  it.each(DISTANCES.map((d) => [d.name, d.value] as const))("вид сзади на дистанции «%s» едет так же ровно", (_, distance) => {
+    for (const route of [MAIN, "long"]) expect(motion("chase", route, distance).jerk).toBeLessThan(1.6);
+  });
+
   it.each(["iso", "chase", "calm"] as const)("%s: удар в борт двигает машину по экрану, а не мир", (mode) => {
     const racer = driveLaps(1);
     const rig = new CameraRig(mode);
@@ -132,13 +137,106 @@ describe("камера не укачивает", () => {
   });
 });
 
+describe("дистанция вида сзади", () => {
+  let subject: ReturnType<typeof cameraSubject>;
+  let car: { x: number; y: number; heading: number };
+  beforeAll(() => {
+    const solo = driveLaps(1);
+    car = solo.car;
+    // Машина стоит: видно только переезд самой камеры.
+    subject = { ...cameraSubject(track, solo), along: 0 };
+  });
+  /** Ширина машины на экране, доля. Самое широкое место — задние колёса: 2,57 м, 1,75 м за серединой. */
+  const width = (rig: CameraRig) => {
+    const [sn, cs] = [Math.sin(car.heading), Math.cos(car.heading)];
+    const x = [-1.285, 1.285].map((side) => new THREE.Vector3(car.x - sn * 1.75 + cs * side, 0.5, -(car.y - cs * 1.75 - sn * side)).project(rig.camera).x);
+    return Math.abs(x[1] - x[0]) / 2;
+  };
+  const at = (reach: number, aspect = 16 / 9) => {
+    const rig = new CameraRig("chase");
+    rig.setAspect(aspect);
+    rig.reach = reach;
+    rig.snap(subject);
+    return rig;
+  };
+
+  it("близко, стандарт и далеко: машина занимает столько экрана, сколько задумано", () => {
+    const [near, usual, far] = DISTANCES.map((d) => width(at(d.value)));
+    expect(near).toBeGreaterThan(0.22);
+    expect(near).toBeLessThan(0.28);
+    expect(usual).toBeGreaterThan(0.16);
+    expect(usual).toBeLessThan(0.2);
+    expect(far).toBeGreaterThan(0.11);
+    expect(far).toBeLessThan(0.15);
+  });
+
+  it("обычная дистанция — прежняя камера: 9,5 м назад и 4,4 м вверх", () => {
+    const { position } = at(1).camera;
+    expect(position.y).toBeCloseTo(4.4, 6);
+    expect(Math.hypot(position.x - car.x, -position.z - car.y)).toBeCloseTo(9.5, 0);
+  });
+
+  it("новая дистанция встаёт за 0,15–0,25 с и без скачка", () => {
+    const rig = at(1);
+    rig.reach = 1.4;
+    const from = rig.camera.position.clone();
+    const goal = at(1.4).camera.position;
+    const steps = Array.from({ length: 24 }, () => {
+      const before = rig.camera.position.clone();
+      rig.update(subject, 1 / 60);
+      return { step: rig.camera.position.distanceTo(before), left: rig.camera.position.distanceTo(goal) / from.distanceTo(goal) };
+    });
+    expect(steps[8].left).toBeGreaterThan(0.1);
+    expect(steps[14].left).toBeLessThan(0.1);
+    expect(Math.max(...steps.map((q) => q.step))).toBeLessThan(1);
+  });
+
+  it("остальные виды дистанцию не замечают", () => {
+    for (const mode of CAMERA_MODES.filter((m) => m !== "chase")) {
+      const [a, b] = [1, 0.75].map((reach) => {
+        const rig = new CameraRig(mode);
+        rig.reach = reach;
+        rig.snap(subject);
+        return rig.camera.matrixWorld.toArray();
+      });
+      expect(a).toEqual(b);
+    }
+  });
+
+  it("за стеной камера подходит ближе, пока машину снова не видно", () => {
+    expect(freeDistance(1.4, () => false)).toBe(1.4);
+    expect(freeDistance(1.4, (k) => k > 1.01)).toBeCloseTo(1, 6);
+    expect(freeDistance(1, () => true)).toBe(0.55);
+  });
+
+  it("запись приводится к шагу 0,05 и границам", () => {
+    expect([1.02, 1.03, 0.2, 9, NaN, "1.2", undefined].map(snapDistance)).toEqual([1, 1.05, 0.75, 1.4, 1, 1, 1]);
+  });
+
+  it("динамический кадр: до +4° на скорости, до +7° с нитро, без настройки не меняется", () => {
+    const rig = at(1);
+    const settle = (speed: number | null, nitro: boolean) => {
+      for (let i = 0; i < 300; i++) rig.rush(speed, nitro, 1 / 60);
+      return rig.widening;
+    };
+    const eye = rig.camera.position.clone();
+    expect(settle(null, true)).toBe(0);
+    expect(settle(0.5, false)).toBe(0);
+    expect(settle(1, false)).toBeCloseTo(4, 2);
+    expect(settle(1.18, true)).toBeCloseTo(7, 2);
+    expect((rig.camera as THREE.PerspectiveCamera).fov).toBeCloseTo(59, 2);
+    expect(rig.camera.position.distanceTo(eye)).toBe(0);
+    expect(settle(null, false)).toBe(0);
+  });
+});
+
 /** Крупные виды в гонке с соперниками на самой быстрой машине. */
 describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные виды: %s", (_, { track, routes }) => {
   it("машина в кадре, поворот видно заранее, камера сзади не выходит за дорогу", () => {
     const fastest = CARS.reduce((a, b) => (b.maxSpeed > a.maxSpeed ? b : a));
     const match = new Match(track, 5, { car: fastest, loadout: loadoutOf("rocket", "mine") }, routes);
     const { sim, player } = match;
-    const rigs = (["iso", "chase"] as const).map((mode) => new CameraRig(mode));
+    const rigs = [new CameraRig("iso"), ...DISTANCES.map((d) => Object.assign(new CameraRig("chase"), { reach: d.value }))];
     const p = new THREE.Vector3();
     const tilt = new Set<string>();
     let started = false;
@@ -166,12 +264,14 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
         p.set(goal.x, 0, -goal.y).project(rig.camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${rig.mode}: дорога, ${where}`).toBeLessThan(1);
       }
-      const { camera } = rigs[1];
-      const under = locate(track, camera.position.x, -camera.position.z);
-      const { halfWidth } = pathOf(track, under.path).at(under.s);
-      expect(halfWidth - Math.abs(under.offset), `камера не над дорогой, ${where}`).toBeGreaterThan(0);
-      camera.getWorldDirection(p);
-      tilt.add(p.y.toFixed(4));
+      for (const { camera } of rigs.slice(1)) {
+        const under = locate(track, camera.position.x, -camera.position.z);
+        const { halfWidth } = pathOf(track, under.path).at(under.s);
+        expect(halfWidth - Math.abs(under.offset), `камера не над дорогой, ${where}`).toBeGreaterThan(0);
+        expect(firstWall(track, car, { x: camera.position.x, y: -camera.position.z }), `стена перед машиной, ${where}`).toBeNull();
+        camera.getWorldDirection(p);
+        tilt.add(p.y.toFixed(4));
+      }
       return player.race.laps.length >= 2;
     });
     expect(player.race.laps.length).toBeGreaterThanOrEqual(2);

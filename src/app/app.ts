@@ -7,7 +7,7 @@ import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import type { PartId } from "../game/content/upgrades";
 import { isFront, type ModuleId } from "../game/content/weapons";
 import { LAPS, Match, type RaceLike } from "../game/match";
-import { nextCamera } from "../game/render/camera";
+import { type CameraMode, DISTANCE_RANGE, nextCamera, snapDistance } from "../game/render/camera";
 import type { RaceView } from "../game/render/raceView";
 import { GameRenderer } from "../game/render/scene";
 import { buildWorld } from "../game/render/worlds";
@@ -39,6 +39,7 @@ import { loadSettings, type Quality, saveSettings } from "./settings";
 import { TrackShelf } from "./tracks";
 import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet } from "./ui/account";
+import { CAMERA_NAME, CameraSheet, distanceText } from "./ui/cameraSheet";
 import { ControlsSheet } from "./ui/controls";
 import { type DuelOutcome, DuelResults } from "./ui/duel";
 import { DuoSheet } from "./ui/duo";
@@ -48,7 +49,7 @@ import { Hud } from "./ui/hud";
 import { Menu, type MenuActions } from "./ui/menu";
 import { Notice } from "./ui/notice";
 import { Results } from "./ui/results";
-import { CAMERA_NAME, Sheet } from "./ui/sheet";
+import { Sheet } from "./ui/sheet";
 import { MODULE_NAME } from "./ui/words";
 
 const QUALITIES: readonly Quality[] = ["auto", "simple", "full"];
@@ -64,6 +65,10 @@ const DUO_CLOSED: Record<DuoRefusal | "track", string> = {
   "bad-request": "Сервер не зрозумів запит",
   busy: "Сервер зайнятий. Спробуй за хвилину",
 };
+/** Дистанцию записываем через столько после последнего щелчка колеса, мс. */
+const ZOOM_REST_MS = 500;
+/** Один щелчок обычного колеса. Тачпад присылает много мелких, они складываются. */
+const WHEEL_NOTCH = 100;
 /** Столько первых заездов идут с подсказкой по кнопкам. */
 const TEACH_RACES = 2;
 
@@ -113,6 +118,7 @@ export function startApp(root: HTMLElement): void {
   let accountOpen = false;
   /** Раскладка открыта поверх настроек или паузы. */
   let controlsOpen = false;
+  let cameraOpen = false;
   let linkCode: string | null = null;
   let linkChoice: (LinkChoice & { code: string }) | null = null;
   /** Автоматика уже упростила графику. */
@@ -145,6 +151,8 @@ export function startApp(root: HTMLElement): void {
       if (wanted !== track) return world.dispose();
       const match = new Match(road, Date.now() % 1e6, profile.setup, routes);
       const view = renderer.loadRace(match, world, settings.camera);
+      view.setReach(settings.distance);
+      view.dynamic = settings.dynamic;
       stage?.match.sim.dispose();
       dropTrial();
       stage = { track, match, view };
@@ -167,6 +175,7 @@ export function startApp(root: HTMLElement): void {
     settingsOpen = false;
     accountOpen = false;
     controlsOpen = false;
+    cameraOpen = false;
     root.dataset.place = place;
     // Кнопка старта больше не должна ловить пробел и Enter.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -633,6 +642,7 @@ export function startApp(root: HTMLElement): void {
     },
     resume(): void {
       controlsOpen = false;
+      cameraOpen = false;
       session.unpause(live());
       input.clear();
       loop.reset();
@@ -662,10 +672,38 @@ export function startApp(root: HTMLElement): void {
       settings.steering = mode;
       refresh();
     },
+    camera(): void {
+      cameraOpen = true;
+      // Из меню показываем машину на старте выбранной трассы.
+      if (session.place !== "race" && stage) {
+        stage.view.show(stage.match);
+        stage.view.dress(profile.data.livery);
+        stage.view.reset();
+      }
+      refresh();
+    },
+    closeCamera(): void {
+      cameraOpen = false;
+      refresh();
+    },
+    chooseCamera(mode: CameraMode): void {
+      settings.camera = mode;
+      stage?.view.setCameraMode(mode);
+      refresh();
+    },
     nextCamera(): void {
-      settings.camera = nextCamera(settings.camera);
-      stage?.view.setCameraMode(settings.camera);
+      actions.chooseCamera(nextCamera(settings.camera));
       hud.say(`Камера: ${CAMERA_NAME[settings.camera]}`, 1.6);
+    },
+    setDistance(value: number, live: boolean): void {
+      settings.distance = snapDistance(value);
+      // На паузе и в меню заезд стоит: показать новую дистанцию сразу.
+      stage?.view.setReach(settings.distance, session.running || duo.race !== null);
+      if (live) cameraSheet.sync(settings, simpleNow());
+      else refresh();
+    },
+    setDynamic(on: boolean): void {
+      settings.dynamic = on;
       refresh();
     },
     nextQuality(): void {
@@ -688,10 +726,26 @@ export function startApp(root: HTMLElement): void {
   const menu = new Menu(root, LAPS, shelf, actions);
   const sheet = new Sheet(root, actions);
   const accountSheet = new AccountSheet(root, account);
+  const cameraSheet = new CameraSheet(root, actions);
   const controls = new ControlsSheet(root, settings.keys, !withMouse, actions);
   const duoSheet = new DuoSheet(root, actions);
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
+
+  const simpleNow = (): boolean => settings.quality === "simple" || (settings.quality === "auto" && slow);
+
+  /** Ближе или дальше в виде сзади. Записываем, когда игрок остановился. */
+  let zoomTimer = 0;
+  const zoom = (steps: number): void => {
+    if (settings.camera !== "chase") return;
+    const before = settings.distance;
+    settings.distance = snapDistance(before + steps * DISTANCE_RANGE.step);
+    hud.say(`Відстань ${distanceText(settings.distance)}`, 1);
+    if (settings.distance === before) return;
+    stage?.view.setReach(settings.distance);
+    window.clearTimeout(zoomTimer);
+    zoomTimer = window.setTimeout(refresh, ZOOM_REST_MS);
+  };
 
   /** Привести экран в соответствие с настройками и местом, где сейчас игрок. */
   function refresh(): void {
@@ -703,6 +757,14 @@ export function startApp(root: HTMLElement): void {
     // О новых клавишах рассказываем один раз и только тому, у кого есть клавиатура.
     const news = settings.keysNews && withMouse && session.place === "home" && !loading && !duo.room;
     controls.show(news || (controlsOpen && (settingsOpen || session.paused)), news && !controlsOpen);
+    cameraSheet.sync(settings, simpleNow());
+    const previewing = cameraOpen && (settingsOpen || session.paused);
+    cameraSheet.show(previewing);
+    root.classList.toggle("previewing", previewing);
+    if (stage) {
+      stage.view.dynamic = settings.dynamic;
+      stage.view.covered = previewing ? cameraSheet.share : 0;
+    }
     input.keymap = mapOf(settings.keys);
     input.mode = settings.steering;
     sheet.show(session, settingsOpen, duo.race !== null);
@@ -728,7 +790,7 @@ export function startApp(root: HTMLElement): void {
       front: tried && isFront(tried) ? tried : front,
       trap: tried && !isFront(tried) ? tried : rear,
     });
-    renderer.setSimple(settings.quality === "simple" || (settings.quality === "auto" && slow));
+    renderer.setSimple(simpleNow());
     const { right, bottom } = menu.insets(session.place);
     renderer.setInsets(right, bottom);
     saveSettings(settings);
@@ -779,10 +841,16 @@ export function startApp(root: HTMLElement): void {
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.repeat || typing(e) || chord(e)) return;
-    if (loading) return;
+    if (typing(e) || chord(e) || loading) return;
     const { place } = session;
+    const drives = place === "race" && input.active;
+    const pressed = drives ? actionOf(mapOf(settings.keys), e.code) : null;
+    // Дистанцию меняют и удерживая клавишу.
+    if (pressed === "closer") zoom(-1);
+    if (pressed === "farther") zoom(1);
+    if (e.repeat) return;
     if (controls.open && e.code === PAUSE_KEY) return actions.closeControls();
+    if (cameraOpen && e.code === PAUSE_KEY) return actions.closeCamera();
     // Клавиша, которую игрок отдал машине, больше ничего не делает.
     const action = place === "race" ? actionOf(mapOf(settings.keys), e.code) : null;
     if (e.code === "KeyM" && !action) actions.toggleSound();
@@ -817,6 +885,21 @@ export function startApp(root: HTMLElement): void {
     // На кнопке Enter уже нажимает саму кнопку.
     if (e.code === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) actions.race();
   });
+
+  // Колесо вверх приближает. Ctrl с колесом — масштаб страницы, его не трогаем.
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || session.place !== "race" || !input.active || e.deltaY === 0) return;
+      e.preventDefault();
+      wheel += Math.max(-1, Math.min(1, e.deltaY / WHEEL_NOTCH));
+      const steps = Math.trunc(wheel);
+      wheel -= steps;
+      if (steps !== 0) zoom(steps);
+    },
+    { passive: false },
+  );
+  let wheel = 0;
 
   // Машину в гараже можно повернуть пальцем или мышью.
   const canvas = renderer.renderer.domElement;
@@ -916,8 +999,14 @@ export function startApp(root: HTMLElement): void {
       results.hide();
       duelResults.hide();
       duoSheet.frame(duo, seconds, !loading && !settingsOpen && !accountOpen, false);
-      garage.update(seconds);
-      renderer.draw(garage);
+      if (cameraOpen && stage) {
+        const { match, view: scene } = stage;
+        scene.update(carsNow(match), 1, 0);
+        renderer.draw(scene);
+      } else {
+        garage.update(seconds);
+        renderer.draw(garage);
+      }
     }
     requestAnimationFrame(frame);
   }
