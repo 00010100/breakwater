@@ -6,7 +6,7 @@ import type { TrackDef } from "../game/content/types";
  * game/sim и те же нажатия дают другое время: за этим следит tests/replay.test.ts.
  * Старые испытания после этого можно смотреть, но не проехать.
  */
-export const SIM_VERSION = 3;
+export const SIM_VERSION = 4;
 
 /** Короткий отпечаток данных: FNV-1a. */
 function print(data: unknown): string {

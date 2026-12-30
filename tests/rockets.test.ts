@@ -199,7 +199,7 @@ describe("мина против ракеты", () => {
     for (let tick = 1; tick <= hit + 90; tick++) {
       const cast = tick === hit - lay;
       range.step(tick === 1 ? fire : hold, cast && !own ? trap : hold);
-      if (cast && own) range.sim.arsenal.traps.push({ ...mineAt(range, 77), owner: "car0" });
+      if (cast && own) range.sim.arsenal.traps.push({ ...mineAt(range, 60), owner: "car0" });
       log.push(...range.cars[1].events);
       world.push(...range.sim.events.map((e) => e.type));
       countShots(shots, "car0", range.cars[0].events, range.sim.events);
@@ -208,7 +208,7 @@ describe("мина против ракеты", () => {
   };
   const mineAt = (range: Shooting, at: number) => {
     const { x, y } = speedway.main.offsetPoint(at, 0);
-    return { id: 500, def: mine, owner: "car1", x, y, heading: Math.PI / 2, location: locate(range.sim.track, x, y), halfWidth: 1.95, age: 0 };
+    return { id: 500, def: mine, owner: "car1", x, y, heading: Math.PI / 2, location: locate(range.sim.track, x, y), halfWidth: mine.radius, age: 0 };
   };
 
   it("мина за такт до попадания и раньше ловит ракету, урона нет никому", () => {
@@ -229,7 +229,7 @@ describe("мина против ракеты", () => {
     expect(range.sim.arsenal.traps).toHaveLength(1);
   });
 
-  it("в тот же такт решает, что ракета встретит раньше: мину в полутора метрах за бампером", () => {
+  it("в тот же такт решает, что ракета встретит раньше: мину за бампером или сам бампер", () => {
     const { log, range } = duel(0);
     // Ракета за этот такт проходит 1,2 м. Из зоны мины она уже вышла или ещё нет — третьего не дано.
     const caught = log.some((e) => e.type === "intercept");

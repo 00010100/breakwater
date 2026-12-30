@@ -1,4 +1,4 @@
-import type { Profile } from "../app/profile";
+import { CUP_ID, type Profile } from "../app/profile";
 import { CARS, type CarId } from "../game/content/cars";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS } from "../game/content/paints";
 import { type LevelId, LEVELS } from "../game/content/rivals";
@@ -24,6 +24,8 @@ export type Op =
   | { type: "chooseTrack"; track: TrackId }
   | { type: "chooseLevel"; level: LevelId }
   | { type: "dropCup" }
+  /** Итоги кубка просмотрены. */
+  | { type: "seeCup"; cup: string }
   | { type: "reset" };
 
 const ids = (list: readonly { id: string }[]): readonly string[] => list.map((x) => x.id);
@@ -41,6 +43,7 @@ const FIELD: Record<Op["type"], readonly [string, readonly string[]] | null> = {
   chooseTrack: ["track", ids(TRACKS)],
   chooseLevel: ["level", ids(LEVELS)],
   dropCup: null,
+  seeCup: null,
   reset: null,
 };
 
@@ -56,6 +59,10 @@ export function parseOp(raw: unknown): Op | null {
     const [name, allowed] = field;
     if (!allowed.includes(from[name] as string)) return null;
     op[name] = from[name];
+  }
+  if (type === "seeCup") {
+    if (typeof from.cup !== "string" || !CUP_ID.test(from.cup)) return null;
+    op.cup = from.cup;
   }
   if (type === "setAlt") {
     if (typeof from.alt !== "boolean") return null;
@@ -95,6 +102,8 @@ export function applyOp(profile: Profile, op: Op): boolean {
     case "dropCup":
       profile.dropCup();
       return true;
+    case "seeCup":
+      return profile.seeCup(op.cup);
     case "reset":
       profile.reset();
       return true;

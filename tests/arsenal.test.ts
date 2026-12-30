@@ -83,7 +83,7 @@ describe("улучшения", () => {
   });
 
   it("ловушки лежат всю гонку, поэтому их сменная настройка платит перезарядкой: +25 %", () => {
-    for (const [id, change] of [["mine", { arm: 0.25 }], ["oil", { width: 4.8 }]] as const) {
+    for (const [id, change] of [["mine", { catch: 2.4 }], ["oil", { width: 4.8 }]] as const) {
       const def = TRAPS[id];
       expect(tuneTrap(id, { level: 3, alt: true })).toEqual({ ...def, ...change, cooldown: def.cooldown * 0.92 * 1.25 });
       expect(tuneTrap(id, { level: 3, alt: false })).toEqual({ ...def, cooldown: def.cooldown * 0.92 });

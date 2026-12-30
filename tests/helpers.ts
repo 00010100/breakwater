@@ -7,10 +7,12 @@ import { ITEMS } from "../src/game/content/items";
 import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
 import { TRACKS } from "../src/game/content/tracks";
-import { COMBAT, ROCKET, type TrapId, TRAPS } from "../src/game/content/weapons";
+import { COMBAT, type RearDef, ROCKET, type TrapId, TRAPS } from "../src/game/content/weapons";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match, STARTER } from "../src/game/match";
 import type { Rocket } from "../src/game/sim/arsenal";
+import type { Hull } from "../src/game/sim/contact";
+import type { Vec2 } from "../src/game/sim/spline";
 import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
@@ -197,6 +199,13 @@ export const flying = (owner: Racer, homing: Racer | null = null): Rocket => {
   const { x, y, heading } = owner.car;
   const def = homing ? ITEMS.interceptor : ROCKET;
   return { id: 900, def, owner, x, y, px: x, py: y, heading, seeker: homing !== null, homing, left: def.range, life: def.life };
+};
+
+/** Стоящая машина, у которой ловушка def ляжет серединой точно в at. */
+export const dropper = (def: RearDef, at: Vec2, heading: number, body: CarDef = SHERSHEN): Pick<Hull, "car" | "def"> => {
+  const back = body.length / 2 + def.behind + (def.kind === "oil" ? def.length / 2 : 0);
+  const [x, y] = [at.x + Math.sin(heading) * back, at.y + Math.cos(heading) * back];
+  return { def: body, car: { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 } };
 };
 
 const idle = createCommands();

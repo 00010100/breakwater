@@ -6,9 +6,10 @@ import { FADE_SECONDS, type Racer } from "../sim/racer";
 import type { CarState, WorldEvent } from "../sim/types";
 import { pathOf, type Track } from "../sim/track";
 import { type CameraMode, CameraRig, type Guard } from "./camera";
-import { CarFleet, type CarLook, type CarPose, GHOST_OPACITY } from "./carFleet";
+import { CALM_POSE, CarFleet, type CarLook, type CarPose, GHOST_OPACITY } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
 import { CrateMesh } from "./crateMesh";
+import { harmOf } from "./damage";
 import { DebugOverlay } from "./debug";
 import { DriveEffects } from "./driveEffects";
 import type { PortMaterials } from "./materials";
@@ -111,7 +112,7 @@ export class RaceView {
   show(race: RaceLike): void {
     this.race = race;
     this.ghost = null;
-    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, immune: 0, breached: false, shield: 0, frenzy: 0 }));
+    this.drawn = race.sim.racers.map(({ car }) => ({ ...car, ghost: false, ...CALM_POSE }));
     this.combat.track = race.sim.track;
     this.crates.clear();
   }
@@ -162,7 +163,7 @@ export class RaceView {
     const { horizon } = this.rig;
     this.scene.background = horizon ? this.sky.texture : null;
     this.scene.fog = horizon ? this.sky.fog : null;
-    this.combat.rear = horizon;
+    this.cars.near = horizon;
   }
 
   resize(aspect: number): void {
@@ -269,6 +270,8 @@ export class RaceView {
         breached: fighter.breach > 0,
         shield: left > 0 ? 0 : fighter.shield,
         frenzy: left > 0 ? 0 : fighter.frenzy,
+        shock: left > 0 ? 0 : fighter.emp,
+        harm: harmOf(fighter.armour / fighter.maxArmour, fighter.breach > 0),
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
@@ -282,7 +285,9 @@ export class RaceView {
     this.cars.update(this.ghost ? [...poses, ghostPose(this.ghost, me)] : poses, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
     this.shells.update(this.drawn, frameSeconds);
-    this.combat.update(sim, player, this.drawn, alpha, frameSeconds, this.rig.camera.position);
+    const eye = this.rig.camera.position;
+    this.combat.lens = this.rig.horizon ? { x: eye.x, y: -eye.z } : null;
+    this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
     this.particles.update(frameSeconds);
     this.crates.update(sim, player, frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
@@ -303,28 +308,37 @@ export class RaceView {
     return { ...car, ghost: true, shown: (car.shown ?? 1) * (car.ghost ? Math.min(1, shown) : shown) };
   }
 
-  /** Точка над крышей машины на экране, доли ширины и высоты. null — машина за кадром. */
-  topOf(car: number): { x: number; y: number } | null {
+  /** Прямоугольник вокруг машины на экране, доли ширины и высоты. null — машина за кадром. */
+  boxOf(car: number): { left: number; right: number; top: number; bottom: number } | null {
     const at = this.drawn[car];
     const { camera } = this.rig;
     const { def } = this.race.sim.racers[car];
     const s = Math.sin(at.heading);
     const c = Math.cos(at.heading);
     camera.updateMatrixWorld();
-    let left = Infinity;
-    let right = -Infinity;
-    let top = -Infinity;
-    for (const across of [-def.width / 2, def.width / 2]) {
-      for (const along of [-def.length / 2, def.length / 2]) {
-        const p = corner.set(at.x + c * across + s * along, ROOF, s * across - at.y - c * along).project(camera);
-        if (p.z > 1) return null;
-        left = Math.min(left, p.x);
-        right = Math.max(right, p.x);
-        top = Math.max(top, p.y);
+    let [left, right, top, bottom] = [Infinity, -Infinity, -Infinity, Infinity];
+    for (const h of [0, ROOF]) {
+      for (const across of [-def.width / 2, def.width / 2]) {
+        for (const along of [-def.length / 2, def.length / 2]) {
+          const p = corner.set(at.x + c * across + s * along, h, s * across - at.y - c * along).project(camera);
+          if (p.z > 1) return null;
+          left = Math.min(left, p.x);
+          right = Math.max(right, p.x);
+          top = Math.max(top, p.y);
+          bottom = Math.min(bottom, p.y);
+        }
       }
     }
     if (right < -1 || left > 1 || top < -1 || top > 1.2) return null;
-    return { x: 0.5 + (left + right) / 4, y: 0.5 - top / 2 };
+    return { left: 0.5 + left / 2, right: 0.5 + right / 2, top: 0.5 - top / 2, bottom: 0.5 - bottom / 2 };
+  }
+
+  /** Точка сцены на экране, доли ширины и высоты. null — позади камеры. */
+  spot(x: number, y: number, h: number): { x: number; y: number } | null {
+    const { camera } = this.rig;
+    camera.updateMatrixWorld();
+    const p = corner.set(x, h, -y).project(camera);
+    return p.z > 1 ? null : { x: 0.5 + p.x / 2, y: 0.5 - p.y / 2 };
   }
 
   snapCamera(): void {
@@ -334,8 +348,8 @@ export class RaceView {
 
 /** Призрак тает рядом с игроком, чтобы не закрывать его машину. */
 function ghostPose({ pose }: GhostCar, me: CarPose): CarPose {
-  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, immune: 0, breached: false, shield: 0, frenzy: 0 };
+  if (!pose) return { x: 0, y: 0, heading: 0, steer: 0, vx: 0, vy: 0, ghost: true, shown: 0, ...CALM_POSE };
   const [near, far] = GHOST_FADE;
   const shown = Math.min(1, Math.max(0, (Math.hypot(pose.x - me.x, pose.y - me.y) - near) / (far - near)));
-  return { ...pose, ghost: true, shown, immune: 0, breached: false, shield: 0, frenzy: 0 };
+  return { ...pose, ghost: true, shown, ...CALM_POSE };
 }

@@ -3,9 +3,12 @@ import RAPIER from "@dimforge/rapier2d-compat";
 import { type CarDef, WALL } from "../content/cars";
 import { ITEMS } from "../content/items";
 import type { GridSlot } from "../content/types";
-import { COMBAT, type Loadout, type OilDef, ROCKET, TRAPS } from "../content/weapons";
+import { COMBAT, type Drag, type Loadout, type OilDef, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
 import { clamp, type Condition, DEAD_END_SPEED, drive, localVelocity } from "./car";
+import { HULL_ROUND } from "./contact";
+import type { Prize } from "./crates";
+import { type Bend, Drift } from "./drift";
 import { Fighter } from "./fighter";
 import { RaceRules } from "./race";
 import type { Vec2 } from "./spline";
@@ -42,6 +45,8 @@ const GHOST_GROUPS = (GHOST << 16) | BORDER;
 const NO_GROUPS = 0;
 /** Столько секунд после финиша полупрозрачная машина ещё катится, потом её нет. */
 export const FADE_SECONDS = 1;
+/** По какому отрезку дороги судим, едет ли машина в повороте: метры позади и впереди. */
+const BEND = { back: 4, front: 12 };
 /** Руки сняты с руля. */
 const COASTING = createCommands();
 
@@ -52,6 +57,40 @@ export interface RacerEntry {
   grid: GridSlot;
   /** Модули. Если не указаны, ракета и масло. */
   loadout?: Loadout;
+}
+
+/** Чем кончилось воздействие и какую долю хода оно сняло сразу. */
+export interface Struck {
+  result: HitResult;
+  slowed: number;
+}
+
+/** Боковая скорость, с которой машина уже скользит, а не просто едет, м/с. */
+const SKIDDING = 0.6;
+/** На прямой масло уводит нос на столько радиан: от и до. */
+const NUDGE = [(3 * Math.PI) / 180, (5 * Math.PI) / 180] as const;
+/** Ближе этого к середине пятна наезд центральный, и сторону решает жребий, метры. */
+const DEAD_CENTRE = 0.15;
+/** Полную силу толчок набирает к этой скорости, м/с. */
+const SKID_FULL = 40 / 3.6;
+
+/**
+ * Куда и насколько масло уводит нос, радианы. В повороте — туда же, куда машину
+ * уже заносит или куда повёрнут руль, на прямой — от середины пятна.
+ */
+function skid({ forward, lateral, steer, aside, chance }: { forward: number; lateral: number; steer: number; aside: number; chance: number }, oil: OilDef): number {
+  const sliding = Math.abs(lateral) > SKIDDING;
+  const bend = clamp(Math.max(Math.abs(steer), sliding ? Math.abs(lateral) / 4 : 0), 0, 1);
+  const straight = !sliding && Math.abs(steer) < 0.12;
+  const [least, most] = NUDGE;
+  const angle = straight ? least + (most - least) * ((chance * 7) % 1) : most + (oil.twist.most - most) * bend;
+  let side: number;
+  // Нос в заносе смотрит внутрь поворота, а машина едет наружу.
+  if (sliding) side = -Math.sign(lateral);
+  else if (!straight) side = Math.sign(steer);
+  else if (Math.abs(aside) > DEAD_CENTRE) side = Math.sign(aside);
+  else side = chance < 0.5 ? -1 : 1;
+  return Math.sign(forward) * side * angle * clamp((Math.abs(forward) - oil.slow) / (SKID_FULL - oil.slow), 0, 1);
 }
 
 /** Одна машина в заезде: кузов в физике, круги, броня и заряды, возврат на трассу. */
@@ -74,8 +113,11 @@ export class Racer {
   /** Номер кузова в физике: по нему находится пара в событиях столкновений. */
   readonly collider: number;
   readonly fighter: Fighter;
+  readonly drift: Drift;
   /** Кто на прицеле у ракеты. */
   aim: Aim | null = null;
+  /** Ящик прямо на линии огня, который достанется машине от выстрела. */
+  prize: Prize | null = null;
   /** Кого захватит перехватчик из третьего слота. */
   mark: Racer | null = null;
   /** Где машина была в начале такта, и какой путь уже прошла. */
@@ -102,12 +144,15 @@ export class Racer {
   private stuckAt = { x: 0, y: 0 };
   private wrongWayTime = 0;
   private safe: { path: string; s: number };
+  /** Последний удар, который тормозил: ход до него, доля, которая осталась, и сколько секунд новые удары считаются с ним вместе. */
+  private blow = { left: 0, speed: 0, keep: 1 };
 
-  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number) {
+  constructor(world: RAPIER.World, track: Track, entry: RacerEntry, laps: number, drift = false) {
     this.track = track;
     this.id = entry.id;
     this.def = entry.def;
     this.fighter = new Fighter(entry.loadout ?? { front: ROCKET, rear: TRAPS.oil }, entry.def.armour);
+    this.drift = new Drift(drift);
 
     const { mass, length, width } = this.def;
     this.inertia = (mass * (length * length + width * width)) / 12;
@@ -117,7 +162,7 @@ export class Racer {
         .setCcdEnabled(true)
         .setCanSleep(false),
     );
-    const round = 0.3;
+    const round = HULL_ROUND;
     this.shape = world.createCollider(
       RAPIER.ColliderDesc.roundCuboid(width / 2 - round, length / 2 - round, round)
         .setDensity(0)
@@ -173,11 +218,13 @@ export class Racer {
     this.body.setLinvel({ x: 0, y: 0 }, true);
     this.body.setAngvel(0, true);
     this.touching.clear();
+    this.drift?.spoil();
     this.stuckTime = 0;
     this.stuckAt = { x, y };
     this.wrongWayTime = 0;
     this.wrongWay = false;
     this.dirt = 0;
+    this.blow.left = 0;
     return { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 };
   }
 
@@ -234,22 +281,49 @@ export class Racer {
   }
 
   /**
-   * Толчок от точки from со скоростью speed, м/с. Приложен к середине кузова,
-   * поэтому не разворачивает. Вперёд не подгоняет: переднюю машину сдвигает вбок.
+   * Сбросить ход до доли keep. Удары подряд не перемножаются: считается
+   * сильнейший, от скорости до первого. Разогнать машину это не может, даже
+   * если она уже затормозила сама. along — только вдоль машины: боковая
+   * скорость остаётся. Возвращает, какую долю хода сняло.
    */
-  push(from: Vec2, speed: number): HitResult {
-    const guard = this.fighter.guard();
-    if (guard) return guard;
-    const { car, def } = this;
-    const [fx, fy] = [sin(car.heading), cos(car.heading)];
-    const [dx, dy] = [car.x - from.x, car.y - from.y];
-    const along = Math.min(0, dx * fx + dy * fy);
-    // Ровно впереди: сторону всё равно надо выбрать.
-    const aside = dx * fy - dy * fx || 0.01;
-    const j = (def.mass * speed) / hypot(along, aside);
-    this.body.applyImpulse({ x: (fx * along + fy * aside) * j, y: (fy * along - fx * aside) * j }, true);
+  private slow(keep: number, along = false): number {
+    const { car, blow } = this;
+    const speed = hypot(car.vx, car.vy);
+    if (blow.left <= 0) this.blow = { left: COMBAT.blowSeconds, speed, keep };
+    else blow.keep = Math.min(blow.keep, keep);
+    const share = speed > 0 ? Math.min(1, (this.blow.speed * this.blow.keep) / speed) : 1;
+    if (share === 1) return 0;
+    const j = this.def.mass * (share - 1);
+    const { forward } = localVelocity(car);
+    this.body.applyImpulse(along ? { x: sin(car.heading) * forward * j, y: cos(car.heading) * forward * j } : { x: car.vx * j, y: car.vy * j }, true);
     this.readBody();
-    return "hit";
+    return 1 - share;
+  }
+
+  /**
+   * Ударная волна из точки from силой share от полной: снимает часть хода и
+   * сносит вбок от источника. Вперёд не подгоняет и не разворачивает.
+   */
+  gust(from: Vec2, share: number): Struck {
+    const guard = this.fighter.guard();
+    if (guard) return { result: guard, slowed: 0 };
+    this.drift.spoil();
+    const { loss, push } = ITEMS.impulse;
+    const { car } = this;
+    const [fx, fy] = [sin(car.heading), cos(car.heading)];
+    const slowed = this.slow(1 - loss * share);
+    // Источник ровно на оси машины: сторону всё равно надо выбрать.
+    const side = (car.x - from.x) * fy - (car.y - from.y) * fx < 0 ? -1 : 1;
+    const j = this.def.mass * push * share * side;
+    this.body.applyImpulse({ x: fy * j, y: -fx * j }, true);
+    this.readBody();
+    return { result: "hit", slowed };
+  }
+
+  /** Разряд ЭМИ прошёл: часть хода пропала сразу, дальше мотор слабее и оружие молчит. */
+  shock(): number {
+    this.fighter.short();
+    return this.slow(ITEMS.emp.keep);
   }
 
   /** Включить «Шаленство» с хода: короткий рывок, но не дальше нового предела. */
@@ -289,29 +363,25 @@ export class Racer {
     this.body.setAngvel(this.steady.spin, true);
   }
 
-  /** Попадание: броня, потеря скорости, пробой. */
-  takeHit(damage: number): HitResult {
-    const { vx, vy } = this.car;
-    const { result, keep } = this.fighter.hit(damage);
-    if (keep < 1) {
-      const j = this.def.mass * (keep - 1);
-      this.body.applyImpulse({ x: vx * j, y: vy * j }, true);
-      this.readBody();
-    }
-    return result;
+  /** Попадание: броня, потеря скорости, пробой. drag — как тормозит мина. */
+  takeHit(damage: number, drag?: Drag): Struck {
+    const { result, keep } = this.fighter.hit(damage, drag);
+    return { result, slowed: keep < 1 ? this.slow(keep) : 0 };
   }
 
-  /** Колёса попали в масло. slowed — какую долю хода машина потеряла. null — масло не подействовало. */
-  slip(oil: OilDef): { result: HitResult; slowed: number } | null {
+  /**
+   * Машина заехала в масло. aside — насколько она правее середины пятна, chance —
+   * жребий, 0–1. null — масло не подействовало.
+   */
+  slip(oil: OilDef, aside: number, chance: number): Struck | null {
     const result = this.fighter.slip(oil);
     if (result !== "hit") return result && { result, slowed: 0 };
-    const { forward } = localVelocity(this.car);
+    const { forward, lateral } = localVelocity(this.car);
     if (Math.abs(forward) < oil.slow) return { result, slowed: 0 };
     // Боковая скорость остаётся: в повороте машину уносит наружу, но не разворачивает.
-    const j = -this.def.mass * forward * oil.loss;
-    this.body.applyImpulse({ x: sin(this.car.heading) * j, y: cos(this.car.heading) * j }, true);
-    this.readBody();
-    return { result, slowed: oil.loss };
+    const slowed = this.slow(oil.drag.keep, true);
+    this.fighter.turn(skid({ forward, lateral, steer: this.car.steer, aside, chance }, oil), oil.twist.seconds);
+    return { result, slowed };
   }
 
   /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
@@ -326,6 +396,9 @@ export class Racer {
     this.from.y = this.car.y;
     this.before = this.distance;
 
+    const { fighter, car } = this;
+    // Сорвалась в занос: мотор тянет сразу, без паузы после тормоза.
+    if (this.drift.step(car, cmd, this.bend, !this.solid || car.touchingWall || fighter.slide > 0 || fighter.drag > 0 || fighter.breach > 0, dt)) car.throttle = 1;
     const forces = drive(this.def, this.car, cmd, dt, this.condition);
     const { mass } = this.def;
     this.body.applyImpulse({ x: forces.dvx * mass, y: forces.dvy * mass }, true);
@@ -334,18 +407,36 @@ export class Racer {
     this.car.throttle = forces.throttle;
   }
 
+  /** Как гнётся дорога под машиной и чуть впереди. */
+  private get bend(): Bend {
+    const { path: id, s } = this.location;
+    const path = pathOf(this.track, id);
+    const heading = (at: number) => {
+      const { tx, ty } = path.at(path.closed ? path.wrap(at) : clamp(at, 0, path.length));
+      return { tx, ty };
+    };
+    const [a, b] = [heading(s - BEND.back), heading(s + BEND.front)];
+    const turn = atan2(a.ty * b.tx - a.tx * b.ty, a.tx * b.tx + a.ty * b.ty);
+    const { tx, ty } = heading(s);
+    return { curvature: turn / (BEND.back + BEND.front), onward: this.car.vx * tx + this.car.vy * ty > 0 };
+  }
+
   /** Бой, грунт под колёсами и борт вместе. */
   private get condition(): Condition {
     const { fighter, car } = this;
     const { dirt } = this.def;
     // Сколько бы стен машина ни касалась, трение одно. Оторвалась — тяга сразу полная.
     const scrapes = car.touchingWall && car.scrape > WALL.freeSeconds && hypot(car.vx, car.vy) > DEAD_END_SPEED;
+    const { thrust, top } = fighter.push(this.drift.push);
     return {
       grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
       speed: 1 - (1 - dirt.speed) * this.dirt,
-      air: fighter.air,
-      thrust: fighter.thrust * (scrapes ? WALL.thrust : 1),
+      // Воздух подобран так, чтобы при этой тяге предел скорости вышел ровно в top раз от обычного.
+      air: thrust / (top * top),
+      thrust: thrust * (scrapes ? WALL.thrust : 1),
       scrape: scrapes ? WALL.friction : 0,
+      swerve: fighter.swerve,
+      loose: this.drift.loose(car, this.def.grip),
     };
   }
 
@@ -361,12 +452,14 @@ export class Racer {
 
   /** Столкновение с другой машиной. */
   onCar(): void {
+    this.drift.spoil();
     this.bumpStarted = true;
   }
 
   /** Конец такта: ворота и правила, потом заряды и таймеры боя. */
   finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
     if (this.race.finish !== null) return this.rules.wait(dt);
+    this.blow.left -= dt;
     this.updateContacts(dt);
     this.findRoad();
     this.rules.update(this.from, this.car, this.location, dt, this.events);
@@ -410,6 +503,7 @@ export class Racer {
     car.scrape = io.num(car.scrape);
     this.rules.sync(io);
     this.fighter.sync(io);
+    this.drift.sync(io);
     const ghost = io.flag(this.ghost);
     this.wet = io.flag(this.wet);
     this.ghostTime = io.num(this.ghostTime);
@@ -418,6 +512,7 @@ export class Racer {
     this.wrongWayTime = io.num(this.wrongWayTime);
     this.sinceTouch = io.num(this.sinceTouch);
     this.sinceBump = io.num(this.sinceBump);
+    this.blow = { left: io.num(this.blow.left), speed: io.num(this.blow.speed), keep: io.num(this.blow.keep) };
     const paths = [track.main, ...track.branches.map((b) => b.path)];
     const ids = [MAIN, ...track.branches.map((b) => b.id)];
     const path = io.int(ids.indexOf(this.safe.path));

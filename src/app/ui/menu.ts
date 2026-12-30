@@ -20,6 +20,9 @@ export interface MenuActions {
   stepTrack(by: number): void;
   chooseLevel(level: LevelId): void;
   dropCup(): void;
+  cupHistory(): void;
+  /** Таблица начатого кубка. */
+  cupTable(): void;
   /** Закрыть вызов друга и ездить дальше самому. */
   closeDuel(): void;
   tab(tab: GarageTab): void;

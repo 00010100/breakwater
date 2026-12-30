@@ -3,14 +3,16 @@ import { list, maybe, type StateIO } from "./state";
 import { crossGate, type Track, type TrackLocation } from "./track";
 import type { LapRecord, RaceState, SimEvent } from "./types";
 
-const newRace = (): RaceState => ({
+const newRace = (rows: number): RaceState => ({
   lap: 0,
   nextGate: 0,
   lapTime: 0,
   touches: 0,
   strips: [],
-  pickups: [],
+  taken: Array(rows).fill(0),
   frenzied: false,
+  dry: 0,
+  eased: false,
   returns: 0,
   laps: [],
   best: null,
@@ -24,7 +26,7 @@ const newRace = (): RaceState => ({
  * Не знает про физику: получает только движение машины за такт.
  */
 export class RaceRules {
-  readonly state: RaceState = newRace();
+  readonly state: RaceState;
   private readonly track: Track;
   /** Сколько кругов в гонке. */
   private readonly total: number;
@@ -32,6 +34,7 @@ export class RaceRules {
   constructor(track: Track, total = Infinity) {
     this.track = track;
     this.total = total;
+    this.state = newRace(track.rows.length);
   }
 
   update(from: Vec2, to: Vec2, location: TrackLocation, dt: number, events: SimEvent[]): void {
@@ -70,8 +73,10 @@ export class RaceRules {
     s.lapTime = io.num(s.lapTime);
     s.touches = io.int(s.touches);
     s.strips = track.strips.map((strip) => strip.id).filter((id) => io.flag(s.strips.includes(id)));
-    s.pickups = track.rows.map((row) => row.id).filter((id) => io.flag(s.pickups.includes(id)));
+    s.taken = s.taken.map((pass) => io.int(pass));
     s.frenzied = io.flag(s.frenzied);
+    s.dry = io.int(s.dry);
+    s.eased = io.flag(s.eased);
     s.returns = io.int(s.returns);
     s.laps = list(io, s.laps, (l) => ({
       time: io.num(l?.time ?? 0),
@@ -136,7 +141,8 @@ export class RaceRules {
         returns: state.returns,
       };
       state.laps.push(record);
-      state.best = state.best === null ? record.time : Math.min(state.best, record.time);
+      // Круг, который машина доехала одна и с ускорением за это, рекордом не бывает.
+      if (!state.eased) state.best = state.best === null ? record.time : Math.min(state.best, record.time);
       events.push({ type: "lap", record });
       if (state.laps.length === this.total) {
         state.finish = state.time - after;
@@ -147,7 +153,6 @@ export class RaceRules {
     state.lapTime = after;
     state.touches = 0;
     state.strips = [];
-    state.pickups = [];
     state.returns = 0;
   }
 }

@@ -1,17 +1,17 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { Driver } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
-import { SHERSHEN } from "../src/game/content/cars";
+import { CARS, SHERSHEN, WIDEST } from "../src/game/content/cars";
 import { COMBAT, type RearDef, ROCKET, TRAPS } from "../src/game/content/weapons";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
-import { locate, MAIN, pathOf } from "../src/game/sim/track";
-import { layTrap, narrowest, type Trap, trapAt } from "../src/game/sim/traps";
-import { createCommands } from "../src/game/sim/types";
+import { firstWall, locate, MAIN, pathOf } from "../src/game/sim/track";
+import { behind, layTrap, narrowest, type Trap, trapAt } from "../src/game/sim/traps";
+import { type Commands, createCommands } from "../src/game/sim/types";
 import { tuneTrap } from "../src/game/content/upgrades";
 import { launchAt } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
 import { StateReader, StateWriter } from "../src/online/wire";
-import { hold, Shooting, track } from "./helpers";
+import { dropper, flying, hold, Shooting, type Spot, track, TRACK_KITS } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -21,37 +21,48 @@ let nextId = 1;
 
 /** Бросить ловушку в точку пути. Возвращает всё, что теперь лежит на дороге: на занятом месте новой нет. */
 function lay(traps: Trap[], def: RearDef, path: string, s: number, offset: number): Trap[] {
-  const at = pathOf(track, path).offsetPoint(s, offset);
-  const trap = layTrap(track, traps, { id: nextId++, def, owner: "x", ...at });
-  return trap ? [...traps, trap] : traps;
+  const road = pathOf(track, path).at(s);
+  const trap = layTrap(track, traps, dropper(def, pathOf(track, path).offsetPoint(s, offset), Math.atan2(road.tx, road.ty)), { id: nextId++, def, owner: "x" });
+  return trap === "room" ? traps : [...traps, trap];
 }
 
-describe("проезд между ловушками", () => {
-  it("одиночная мина на узкой ветке сдвигается к краю и оставляет проезд", () => {
-    // Самое узкое место трассы: короткая ветка, 9 м.
-    const [trap] = lay([], mine, MAIN, 430, 0);
-    expect(track.main.at(430).halfWidth).toBeCloseTo(4.5, 1);
-    const { offset } = locate(track, trap.x, trap.y);
-    expect(Math.abs(offset)).toBeGreaterThan(0.02);
-    expect(narrowest(track, [trap])).toBeGreaterThanOrEqual(width);
-  });
+/** Углы пятна масла. */
+const corners = ({ x, y, heading, def }: Trap) => {
+  if (def.kind !== "oil") return [{ x, y }];
+  const [fx, fy, w, l] = [Math.sin(heading), Math.cos(heading), def.width / 2, def.length / 2];
+  return [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ x: x + fy * w * i + fx * l * j, y: y - fx * w * i + fy * l * j })));
+};
 
-  it("на широкой дороге ловушка остаётся там, где её бросили", () => {
-    for (const [def, offset] of [
-      [mine, 2],
-      [oil, -4],
+describe("проезд между ловушками", () => {
+  it("ловушка остаётся ровно там, где её бросили, и с узкой ветки тоже", () => {
+    for (const [def, s, offset] of [
+      [mine, 60, 2],
+      [oil, 60, -4],
+      [mine, 430, 1.2],
+      [oil, 430, -2],
     ] as const) {
-      const [trap] = lay([], def, MAIN, 60, offset);
+      const [trap] = lay([], def, MAIN, s, offset);
       expect(locate(track, trap.x, trap.y).offset).toBeCloseTo(offset, 1);
+      expect(narrowest(track, [trap])).toBeGreaterThanOrEqual(width);
     }
   });
 
-  it("ловушка не падает за борт", () => {
+  it("закрыла бы проезд — отказ, а не другое место", () => {
+    // Самое узкое место трассы, 9 м: пятно в 4,8 м посередине не оставляет проезда ни с одной стороны.
+    const wide = tuneTrap("oil", { level: 3, alt: true });
+    expect(track.main.at(430).halfWidth).toBeCloseTo(4.5, 1);
+    expect(lay([], wide, MAIN, 430, 0)).toEqual([]);
+    expect(lay([], wide, MAIN, 430, 1.9)).toHaveLength(1);
+  });
+
+  it("у борта пятно отодвигается ровно настолько, чтобы не уйти в стену", () => {
     for (const side of [-1, 1]) {
-      const [trap] = lay([], oil, MAIN, 60, side * 12);
+      const { halfWidth } = track.main.at(60);
+      const [trap] = lay([], oil, MAIN, 60, side * (halfWidth - 1));
       const { offset } = locate(track, trap.x, trap.y);
       expect(Math.sign(offset)).toBe(side);
-      expect(Math.abs(offset) + oil.width / 2).toBeLessThan(track.main.at(60).halfWidth);
+      expect(halfWidth - Math.abs(offset)).toBeCloseTo(oil.width / 2, 1);
+      expect(corners(trap).every((c) => firstWall(track, trap, c) === null)).toBe(true);
     }
   });
 
@@ -90,13 +101,12 @@ describe("проезд между ловушками", () => {
     let traps: Trap[] = [];
     for (const [s, offset] of [
       [412, 0.4],
-      [425, -1],
-      [434, 1.5],
+      [420, 1.2],
+      [436, 1.5],
     ]) {
       traps = lay(traps, mine, MAIN, s, offset);
     }
     expect(traps.length).toBeGreaterThanOrEqual(2);
-    for (const t of traps) t.age = 1;
     sim.arsenal.traps = traps;
     const side = -Math.sign(locate(track, traps[0].x, traps[0].y).offset);
     const line = (_: string, s: number) => (s > 385 && s < 450 ? side * 3 : 0);
@@ -268,5 +278,168 @@ describe("куда ловушку не поставить", () => {
     own.sim.arsenal.traps.push(trapAt(own.sim.track, { id: 1, def: oil, owner: "car0", x, y }));
     own.step({ ...hold, reset: true });
     expect(own.cars[0].car.x).toBeCloseTo(x, 1);
+  });
+});
+
+describe("ловушка у самого бампера", () => {
+  const gas = createCommands();
+  const drop: Commands = { ...gas, trap: true };
+  const LENGTH = SHERSHEN.length;
+
+  /** Двое на прямой: второй в gap метрах за бампером первого и на aside метров сбоку. Скорости в км/ч. */
+  const tail = ({ gap, kmh, chase = kmh, aside = 0, trap, bodies = [SHERSHEN, SHERSHEN] }: { gap: number; kmh: number; chase?: number; aside?: number; trap: "mine" | "oil"; bodies?: readonly [Spot["def"], Spot["def"]] }) => {
+    const [front, rear] = bodies.map((d) => d ?? SHERSHEN);
+    const at = 200;
+    const range = new Shooting([{ at, trap, def: front }, { at: at - front.length / 2 - gap - rear.length / 2, offset: aside, def: rear }]);
+    launchAt(range.cars[0], kmh / 3.6);
+    launchAt(range.cars[1], chase / 3.6);
+    range.step(drop, gas);
+    return range;
+  };
+  const hits = (range: Shooting) => range.cars[1].events.filter((e) => e.type === "hurt");
+
+  it.each(["mine", "oil"] as const)("%s ложится точно за задней гранью кузова, у всех машин с одним зазором", (id) => {
+    for (const def of CARS) {
+      const { car } = new Shooting([{ at: 200, def }]).cars[0];
+      const spot = behind({ car, def }, TRAPS[id]);
+      const gap = Math.hypot(spot.x - car.x, spot.y - car.y) - def.length / 2;
+      expect(gap, def.id).toBeCloseTo(id === "mine" ? 0.35 : 2.55, 6);
+    }
+  });
+
+  it.each([
+    ["mine", 40], ["mine", 90], ["mine", 124],
+    ["oil", 40], ["oil", 90], ["oil", 124],
+  ] as const)("%s, %i км/ч: преследователь в 0–2 м за бампером попадает сразу или по ходу, со всеми машинами", (trap, kmh) => {
+    for (const front of CARS) for (const rear of CARS) for (const gap of [0, 0.25, 0.5, 1, 2]) for (const extra of [-8, 0, 8]) {
+      const range = tail({ gap, kmh, chase: kmh + extra, trap, bodies: [front, rear] });
+      const name = `${front.id} ← ${rear.id}, ${gap} м, ${extra} км/ч`;
+      // Ловушка стоит, а машины едут: дальний бампер доезжает до неё за считаные такты.
+      let ticks = 0;
+      while (hits(range).length === 0 && ticks < 6) {
+        range.step(gas, gas);
+        ticks += 1;
+      }
+      expect(hits(range), name).toHaveLength(1);
+      if (gap <= 1) expect(ticks, name).toBe(0);
+      expect(range.cars[0].events.filter((e) => e.type === "hurt"), name).toEqual([]);
+    }
+  });
+
+  it.each(["mine", "oil"] as const)("%s: соседнюю полосу не задевает, а край кузова задевает", (trap) => {
+    const caught = (aside: number) => {
+      const range = tail({ gap: 0.5, kmh: 90, aside, trap });
+      for (let i = 0; i < 40; i++) {
+        if (hits(range).length > 0) return true;
+        range.step(gas, gas);
+      }
+      return false;
+    };
+    for (const side of [-1, 1]) {
+      expect(caught(side * (WIDEST + 0.5))).toBe(false);
+      expect(caught(side * 1.6)).toBe(true);
+    }
+  });
+
+  it("задним ходом: на чужую мину сзади наезжают и так", () => {
+    const range = new Shooting([{ at: 200, trap: "mine" }, { at: 190 }]);
+    range.sim.arsenal.traps.push(trapAt(range.sim.track, { id: 9, def: mine, owner: "car0", ...range.sim.track.main.offsetPoint(190 - LENGTH / 2 - 3, 0) }));
+    launchAt(range.cars[1], -8);
+    const log = range.until(() => hits(range).length > 0, 2, hold, gas);
+    expect(log[1]).toContainEqual(expect.objectContaining({ type: "hurt", cause: "mine" }));
+  });
+
+  it("машина, на которую мину положили, задета в тот же такт, даже если стоит", () => {
+    const range = tail({ gap: 0, kmh: 0, trap: "mine" });
+    expect(hits(range)).toEqual([expect.objectContaining({ cause: "mine", damage: 45 })]);
+    expect(range.sim.arsenal.traps).toEqual([]);
+  });
+
+  it("на очень большой скорости мину между двумя тактами не проскочить", () => {
+    const range = new Shooting([{ at: 200, trap: "mine" }, { at: 100 }]);
+    const [, racer] = range.cars;
+    range.sim.arsenal.traps.push(trapAt(range.sim.track, { id: 9, def: mine, owner: "car0", ...range.sim.track.main.offsetPoint(101, 0) }));
+    // Восемь метров за такт: середина и до, и после далеко от мины.
+    const { x, y } = racer.car;
+    const [fx, fy] = [Math.sin(racer.car.heading), Math.cos(racer.car.heading)];
+    Object.assign(racer.from, { x: x - fx * 4, y: y - fy * 4 });
+    Object.assign(racer.car, { x: x + fx * 6, y: y + fy * 6 });
+    range.sim.arsenal.update(1 / 60, []);
+    expect(racer.events.some((e) => e.type === "hurt")).toBe(true);
+  });
+
+  it("ракета и машина у мины в один миг: мина гасит ракету, взрыв один, урона нет", () => {
+    const range = new Shooting([{ at: 200, trap: "mine" }, { at: 195 }, { at: 150 }]);
+    const [, close, shooter] = range.cars;
+    const { x, y } = close.car;
+    range.sim.arsenal.traps.push(trapAt(range.sim.track, { id: 9, def: mine, owner: "car0", x: x + 1, y }));
+    range.sim.arsenal.rockets.push({ ...flying(shooter), x: x + 1.5, y: y + 0.5 });
+    range.step();
+    expect(range.sim.events.map((e) => e.type)).toEqual(["intercept"]);
+    expect(close.events.filter((e) => e.type === "hurt")).toEqual([]);
+    expect([range.sim.arsenal.traps, range.sim.arsenal.rockets]).toEqual([[], []]);
+  });
+
+  it("две машины на мине в один миг: взрыв один, урон получают обе", () => {
+    const range = new Shooting([{ at: 200, trap: "mine" }, { at: 160, offset: -1.1 }, { at: 160, offset: 1.1 }]);
+    range.sim.arsenal.traps.push(trapAt(range.sim.track, { id: 9, def: mine, owner: "car0", ...range.sim.track.main.offsetPoint(160, 0) }));
+    range.step();
+    expect(range.sim.events.filter((e) => e.type === "blast")).toHaveLength(1);
+    expect(range.cars.map((r) => r.fighter.armour)).toEqual([100, 55, 55]);
+  });
+
+  /** Машина держит поворот: руль и скорость постоянны, потом сбрасывает масло. Рядом — где была её корма на самом деле. */
+  const curving = (steer: number) => {
+    const range = new Shooting([{ at: 200 }]);
+    const [racer] = range.cars;
+    launchAt(racer, 60 / 3.6);
+    const trail: { x: number; y: number }[] = [];
+    const half = LENGTH / 2;
+    for (let i = 0; i < 30; i++) {
+      const { x, y, heading } = racer.car;
+      trail.push({ x: x - Math.sin(heading) * half, y: y - Math.cos(heading) * half });
+      range.step(i === 29 ? { ...drop, steer } : { ...gas, steer });
+    }
+    return { trail, patch: range.sim.arsenal.traps[0], racer };
+  };
+
+  it("на дуге пятно тянется по следу кормы, а не по прямой за ней", () => {
+    for (const steer of [-0.5, 0.5]) {
+      const { trail, patch } = curving(steer);
+      // Самая близкая к середине пятна точка настоящего следа.
+      const miss = Math.min(...trail.slice(1).map((p, i) => {
+        const q = trail[i];
+        const [dx, dy] = [p.x - q.x, p.y - q.y];
+        const t = Math.max(0, Math.min(1, ((patch.x - q.x) * dx + (patch.y - q.y) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(q.x + dx * t - patch.x, q.y + dy * t - patch.y);
+      }));
+      expect(miss).toBeLessThan(0.12);
+    }
+  });
+
+  it("в повороте у борта пятно не проникает сквозь стену ни на одной трассе", () => {
+    let laid = 0;
+    let refused = 0;
+    for (const { track: road } of TRACK_KITS) {
+      for (const path of [road.main, ...road.branches.map((b) => b.path)]) {
+        for (let s = 3; s < path.length - 3; s += 7) {
+          const p = path.at(s);
+          for (const side of [-1, 0, 1]) for (const turn of [-0.5, 0, 0.5]) {
+            const { x, y } = path.offsetPoint(s, side * (p.halfWidth - 1.1));
+            const heading = Math.atan2(p.tx, p.ty) + turn * 0.4;
+            const car = { x, y, heading, vx: Math.sin(heading) * 18, vy: Math.cos(heading) * 18, yawRate: turn * 2, steer: turn, throttle: 1, touchingWall: false, scrape: 0 };
+            const trap = layTrap(road, [], { car, def: SHERSHEN }, { id: 1, def: oil, owner: "a" });
+            if (trap === "room") {
+              refused += 1;
+              continue;
+            }
+            laid += 1;
+            for (const c of corners(trap)) expect(firstWall(road, trap, c), `${s} ${side} ${turn}`).toBeNull();
+            expect(Math.hypot(trap.x - x, trap.y - y)).toBeLessThan(LENGTH / 2 + 2.55 + 1.7);
+          }
+        }
+      }
+    }
+    expect(refused / (laid + refused)).toBeLessThan(0.02);
   });
 });

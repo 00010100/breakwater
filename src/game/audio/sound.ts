@@ -45,8 +45,8 @@ const HALF_DISTANCE = 16;
 const HEARING = 70;
 /** Границы передач, м/с: по ним меняются обороты мотора. */
 const GEARS = [0, 8, 15, 23, 34];
-/** Пауза между предупреждениями: в машину целятся, ракета летит, ракета вот-вот попадёт, секунды. */
-const WARN_EVERY = { aimed: 0.42, flying: 0.24, soon: 0.12 };
+/** Пауза между предупреждениями, секунды: в машину целятся, ракета вот-вот попадёт. Пока она далеко, хватает значка у машины. */
+const WARN_EVERY = { aimed: 0.8, soon: 0.18 };
 /** «Вот-вот» — это меньше стольких секунд до попадания. */
 const SOON = 0.8;
 
@@ -171,7 +171,10 @@ export class GameAudio {
       if (e.type === "shot") this.play("shot", 0.9 * volume);
       if (e.type === "crate") this.play("clank", 0.45 * volume, 1.5);
       if (e.type === "drop") this.play("drop", 0.8 * volume);
+      // Разряд ЭМИ слышно на всей трассе: он всех и достаёт.
       if (e.type === "use") this.play(USED[e.item], 0.7 * volume);
+      if (e.type === "discharge") this.play("emp", 0.75, 0.8);
+      if (e.type === "swat") this.play("blast", 0.7 * volume, 1.6);
       if (e.type === "intercept") this.play("blast", volume, 1.4);
       if (e.type === "blast") this.play("blast", volume, e.cause === "mine" ? 0.85 : 1.15);
     }
@@ -218,11 +221,10 @@ export class GameAudio {
 
     this.sinceWarning += frameSeconds;
     const threats = threatsTo(sim, player);
-    if (threats.length === 0) return;
-    const [first] = threats;
-    const every = !first.flying ? WARN_EVERY.aimed : first.eta! < SOON ? WARN_EVERY.soon : WARN_EVERY.flying;
-    if (this.sinceWarning < every) return;
+    const soon = threats.some((t) => t.flying && t.eta! < SOON);
+    if (!soon && (threats.length === 0 || threats[0].flying)) return;
+    if (this.sinceWarning < (soon ? WARN_EVERY.soon : WARN_EVERY.aimed)) return;
     this.sinceWarning = 0;
-    this.play("warning", 0.8);
+    this.play("warning", soon ? 0.8 : 0.35);
   }
 }

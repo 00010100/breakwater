@@ -16,6 +16,7 @@ import type {
   NewChallenge,
   NewRun,
   RaceReward,
+  RaceTape,
   RaceTicket,
   Refusal,
   ServerProfile,
@@ -148,23 +149,23 @@ export function buildApp(services: Services): FastifyInstance {
 
     // Гонки с ботами. track null — следующая гонка кубка. sim — версия физики у игры:
     // страница, открытая до обновления сервера, её не присылает и билета не получит.
-    own.post<{ Body: { track: string | null; sim?: number } }>(
+    own.post<{ Body: { track: string | null; sim?: number; drift?: boolean } }>(
       "/api/races",
       {
         schema: {
-          body: object({ track: { type: ["string", "null"], enum: [...TRACKS.map((t) => t.id), null] }, sim: { type: "integer" } }, ["track"]),
+          body: object({ track: { type: ["string", "null"], enum: [...TRACKS.map((t) => t.id), null] }, sim: { type: "integer" }, drift: { type: "boolean" } }, ["track"]),
         },
       },
       ({ account, body }): Promise<RaceTicket> => {
         if (body.sim !== SIM_VERSION) throw new Refused("old-rules");
-        return startRace(db, account.id, body.track);
+        return startRace(db, account.id, body.track, body.drift);
       },
     );
 
-    own.post<{ Params: { id: string }; Body: { inputs: string } }>(
+    own.post<{ Params: { id: string }; Body: RaceTape }>(
       "/api/races/:id/finish",
-      { preHandler: costly, schema: { params: object({ id: uuid }), body: object({ inputs: INPUTS }) } },
-      ({ account, params, body }): Promise<RaceReward> => finishRace(db, judge, account.id, params.id, fromBase64(body.inputs)),
+      { preHandler: costly, schema: { params: object({ id: uuid }), body: object({ inputs: INPUTS, retired: { type: "boolean" } }, ["inputs"]) } },
+      ({ account, params, body }): Promise<RaceReward> => finishRace(db, judge, account.id, params.id, fromBase64(body.inputs), body.retired),
     );
 
     // Вызовы друзьям.

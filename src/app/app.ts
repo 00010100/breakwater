@@ -6,6 +6,7 @@ import { type LevelId, RIVALS } from "../game/content/rivals";
 import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import type { PartId } from "../game/content/upgrades";
 import { isFront, type ModuleId } from "../game/content/weapons";
+import { Journal } from "../game/journal";
 import { LAPS, Match, type RaceLike } from "../game/match";
 import { type CameraMode, DISTANCE_RANGE, nextCamera, snapDistance } from "../game/render/camera";
 import type { Detail, RaceView } from "../game/render/raceView";
@@ -34,7 +35,7 @@ import { browserStore } from "./platform/storage";
 import { telegramLaunch } from "./platform/telegram";
 import { Profile } from "./profile";
 import { FrameWatch } from "./quality";
-import { RaceBook } from "./raceBook";
+import { localCup, RaceBook } from "./raceBook";
 import type { SteeringMode } from "./platform/input";
 import { type Place, Session } from "./session";
 import { loadSettings, type Quality, saveSettings, TEACH_RACES } from "./settings";
@@ -43,6 +44,7 @@ import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet } from "./ui/account";
 import { CAMERA_NAME, CameraSheet, distanceText } from "./ui/cameraSheet";
 import { ControlsSheet } from "./ui/controls";
+import { CupSheet } from "./ui/cup";
 import { type DuelOutcome, DuelResults } from "./ui/duel";
 import { DuoSheet } from "./ui/duo";
 import { carBeside, type GarageTab } from "./ui/garage";
@@ -51,6 +53,7 @@ import { Hud } from "./ui/hud";
 import { Menu, type MenuActions } from "./ui/menu";
 import { Notice } from "./ui/notice";
 import { Results } from "./ui/results";
+import type { ScreenView } from "./ui/screen";
 import { Sheet } from "./ui/sheet";
 import { MODULE_NAME } from "./ui/words";
 
@@ -71,6 +74,10 @@ const DUO_CLOSED: Record<DuoRefusal | "track", string> = {
 const ZOOM_REST_MS = 500;
 /** Один щелчок обычного колеса. Тачпад присылает много мелких, они складываются. */
 const WHEEL_NOTCH = 100;
+/** Столько после финиша этапа кубка соперники едут на экране, секунды. Потом их гонку досчитываем без картинки. */
+const CUP_LIVE_SECONDS = 1;
+/** Сколько миллисекунд кадра занимает досчёт. */
+const CONCLUDE_MS = 8;
 /** Ближе этого к финишу последнего уже не отвлекаем выбором, метры. */
 const NEARLY_HOME = 220;
 
@@ -99,6 +106,11 @@ export function startApp(root: HTMLElement): void {
   const audio = new GameAudio(!settings.sound);
   const commands = createCommands();
   const watch = new FrameWatch();
+  /** Журнал боя: пишется только в отладке, строки видны в консоли браузера. */
+  const journal = new Journal((note) => console.info("[breakwater]", note));
+  const jot = (details: Record<string, unknown>): void => {
+    if (settings.debug) journal.mark("cup", details);
+  };
   /** Выстрелы игрока в этом заезде. */
   let shots = noShots();
   let feats = noFeats();
@@ -116,6 +128,8 @@ export function startApp(root: HTMLElement): void {
   let loading = false;
   /** Последнему уже предложили закончить заезд. */
   let offered = false;
+  /** Сколько секунд прошло с финиша игрока на этапе кубка. */
+  let sinceFinish = 0;
   /** Начатый кубок зовёт продолжить. */
   let mode: Mode = profile.cupRace > 0 ? "cup" : "single";
   /** Машина на подиуме. Может быть ещё не куплена. */
@@ -180,8 +194,17 @@ export function startApp(root: HTMLElement): void {
     return mounting;
   };
 
+  /** Этап кубка окончен, а места ещё не все: досчитать сейчас же, пока результат не потерялся. */
+  const settleStage = (): void => {
+    if (!stage || !book.counting(stage.match)) return;
+    stage.match.conclude();
+    book.watch(stage.match);
+  };
+
   const go = (place: Place): void => {
     guard.hold();
+    settleStage();
+    cups.hide();
     session.go(place);
     settingsOpen = false;
     accountOpen = false;
@@ -277,15 +300,25 @@ export function startApp(root: HTMLElement): void {
     match.choosePaint(profile.data.paint);
     match.equip(profile.setup);
     match.level = ticket?.level ?? profile.levelFor(mode === "cup");
+    match.drift = ticket?.drift ?? settings.drift;
     match.restart(ticket?.seed);
+    journal.notes.length = 0;
     offered = false;
+    sinceFinish = 0;
     run = ticket && { ticket, tape: new InputTape() };
     view.show(match);
     hud.bind(match);
     hud.reset(settings.taught < TEACH_RACES, profile.setup.loadout);
     settings.races += 1;
     settings.taught += 1;
-    book.open(profile, mode === "cup" ? "cup" : "single", track, match.level, online() && !ticket);
+    book.open(profile, {
+      mode: mode === "cup" ? "cup" : "single",
+      track,
+      level: match.level,
+      car: profile.data.car,
+      cup: ticket?.cup ?? profile.data.cup?.id ?? localCup(),
+      unpaid: online() && !ticket,
+    });
     present(match, view);
   };
 
@@ -372,7 +405,7 @@ export function startApp(root: HTMLElement): void {
     loading = true;
     let ticket: RaceTicket | null = null;
     try {
-      ticket = await sync.ticket(mode === "cup" ? null : track);
+      ticket = await sync.ticket(mode === "cup" ? null : track, settings.drift);
       if (ticket.track !== track) await sync.refresh();
     } catch (error) {
       notice.say(`${refusalText(error)}: ${mode === "cup" ? "кубок почекає" : "заїзд без нагороди"}`, "bad");
@@ -400,7 +433,8 @@ export function startApp(root: HTMLElement): void {
       notice.say("Умови цього виклику вже змінилися. Закрий його і кинь новий.", "bad");
       return;
     }
-    // Итог кубка закрывается до того, как спросим следующую трассу.
+    // Итог этапа записан до того, как спросим следующую трассу.
+    settleStage();
     book.leave();
     try {
       await ready(nextTrack());
@@ -444,7 +478,6 @@ export function startApp(root: HTMLElement): void {
   const onServer = (error: ApiError | null): void => {
     if (error) notice.say(refusalText(error), "bad");
     if (session.place === "race") return;
-    sync?.profile.settleCup();
     refresh();
   };
 
@@ -528,17 +561,12 @@ export function startApp(root: HTMLElement): void {
 
   const actions = {
     race: () => void startRace(),
-    onward: () => {
-      const cup = mode === "cup";
-      book.leave();
-      if (cup && profile.cupRace === 0) go("home");
-      else void startRace();
-    },
+    onward: () => void startRace(),
     restart: () => {
       // Гонку кубка после финиша не переигрывают.
       if (!stage || loading || duo.race) return;
       if (trial) beginTrial();
-      else if (!book.final) void race();
+      else if (!book.final && !book.counting(stage.match)) void race();
     },
     home: () => go("home"),
     garage: () => {
@@ -580,6 +608,14 @@ export function startApp(root: HTMLElement): void {
     dropCup(): void {
       act({ type: "dropCup" });
       refresh();
+    },
+    cupHistory: () => {
+      jot({ opened: "history", kept: profile.data.cups.length });
+      cups.history();
+    },
+    cupTable: () => {
+      jot({ opened: "table", stages: profile.cupRace });
+      cups.table();
     },
     tab(tab: GarageTab): void {
       garage.show(shotOf(tab));
@@ -669,8 +705,8 @@ export function startApp(root: HTMLElement): void {
     /** Соперники доехали, и последний решил не доезжать. */
     retire(): void {
       if (!stage || !left()) return;
-      book.retire(stage.match);
-      // Билет сгорает: брошенная гонка на сервер не идёт.
+      // В кубке брошенный этап идёт в зачёт, и серверу нужна его запись. Остальное сгорает вместе с билетом.
+      if (book.retire(stage.match) && run) void sync?.finish(run.ticket, run.tape.encode(), true);
       run = null;
       session.unpause(false);
       input.clear();
@@ -740,6 +776,16 @@ export function startApp(root: HTMLElement): void {
       settings.dynamic = on;
       refresh();
     },
+    setStreaks(on: boolean): void {
+      settings.streaks = on;
+      refresh();
+    },
+    toggleDrift(): void {
+      settings.drift = !settings.drift;
+      refresh();
+      const from = session.place === "race" ? " з наступного заїзду" : "";
+      notice.say(settings.drift ? `Дрифт${from}: у повороті коротко натисни гальмо і кермуй далі` : `Дрифт вимкнено${from}`);
+    },
     nextQuality(): void {
       settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + 1) % QUALITIES.length];
       eased = "full";
@@ -758,6 +804,17 @@ export function startApp(root: HTMLElement): void {
   const results = new Results(root, actions);
   const duelResults = new DuelResults(root, actions);
   const menu = new Menu(root, LAPS, shelf, actions);
+  /** Итоги и история кубков. */
+  const cups = new CupSheet(root, () => profile, online, {
+    seen: (id) => {
+      if (!profile.cupOf(id)?.seen) act({ type: "seeCup", cup: id });
+    },
+    closed: () => (session.place === "home" ? refresh() : go("home")),
+    newCup(): void {
+      mode = "cup";
+      void startRace();
+    },
+  });
   const sheet = new Sheet(root, actions);
   const accountSheet = new AccountSheet(root, account);
   const cameraSheet = new CameraSheet(root, actions);
@@ -785,12 +842,19 @@ export function startApp(root: HTMLElement): void {
   /** Привести экран в соответствие с настройками и местом, где сейчас игрок. */
   function refresh(): void {
     menu.sync(profile, viewed, mode, duels.challenge);
-    hud.sync(settings);
+    hud.sync(settings, simpleNow());
     const { front: ahead, rear: behind } = (riding()?.player.fighter ?? profile.setup).loadout;
     sheet.sync(settings, online() ? (desk.account?.name ?? "") : "Гість", [MODULE_NAME[ahead.kind].toLowerCase(), MODULE_NAME[behind.kind].toLowerCase()]);
     controls.sync(settings);
+    // Итоги, которые игрок не досмотрел, встречают его в меню.
+    const missed = session.place === "home" && !loading && !settingsOpen && !accountOpen && !duo.room ? profile.unseenCup : null;
+    if (missed && !cups.open) {
+      jot({ opened: "missed", id: missed.id });
+      cups.final(missed);
+    }
+    else cups.sync();
     // О новых клавишах рассказываем один раз и только тому, у кого есть клавиатура.
-    const news = settings.keysNews && withMouse && session.place === "home" && !loading && !duo.room;
+    const news = settings.keysNews && !cups.open && withMouse && session.place === "home" && !loading && !duo.room;
     controls.show(news || (controlsOpen && (settingsOpen || session.paused)), news && !controlsOpen);
     cameraSheet.sync(settings, simpleNow());
     const previewing = cameraOpen && (settingsOpen || session.paused);
@@ -862,11 +926,14 @@ export function startApp(root: HTMLElement): void {
       scene.snapCamera();
     }
     scene.debug.record(player.car);
+    scene.debug.drawField(sim);
+    if (settings.debug && !trial) journal.step(sim);
     // В испытании заряды ни к чему, о них и не говорим.
     const news = trial ? player.events.filter((e) => e.type !== "strip" && e.type !== "charge") : player.events;
     countShots(shots, player.id, player.events, sim.events);
     countFeats(feats, player.id, player.events, sim.events);
     hud.onEvents(news);
+    for (const e of sim.events) if (e.type === "crate" && e.how === "rocket" && e.by === player.id) hud.fly(scene.spot(e.x, e.y, 1));
     scene.onEvents(sim.events);
     audio.onEvents(news, sim.events, player.car);
   });
@@ -895,6 +962,11 @@ export function startApp(root: HTMLElement): void {
     const action = place === "race" ? actionOf(mapOf(settings.keys), e.code) : null;
     if (e.code === "KeyM" && !action) actions.toggleSound();
     if (place === "race") {
+      // Итоги кубка закрывает только сам игрок: Enter и тормоз новую серию не начинают.
+      if (cups.open) {
+        if (e.code === "Escape") cups.close();
+        return;
+      }
       if (e.code === PAUSE_KEY) {
         if (session.paused) actions.resume();
         else actions.pause();
@@ -914,6 +986,10 @@ export function startApp(root: HTMLElement): void {
       if (accountOpen) account.closeAccount();
       else if (settingsOpen) actions.close();
       else if (place === "garage") actions.home();
+    }
+    if (cups.open) {
+      if (e.code === "Escape") cups.close();
+      return;
     }
     if (settingsOpen || accountOpen || controls.open) return;
     if (duo.room) {
@@ -972,10 +1048,13 @@ export function startApp(root: HTMLElement): void {
     loop.reset();
     last = performance.now();
     if (document.hidden) {
+      settleStage();
       if (session.place === "race") actions.pause();
       audio.pause();
     } else audio.unlock();
   });
+
+  window.addEventListener("pagehide", settleStage);
 
   measure();
   go("home");
@@ -998,7 +1077,10 @@ export function startApp(root: HTMLElement): void {
     else if (race.substituted && race.player.race.finish === null) hud.say("Машину веде автопілот", 0.3);
   }
 
-  const topOf = (car: number) => stage?.view.topOf(car) ?? null;
+  const screen: ScreenView = {
+    boxOf: (car) => stage?.view.boxOf(car) ?? null,
+    spot: (x, y, h) => stage?.view.spot(x, y, h) ?? null,
+  };
 
   function frame(now: number): void {
     const seconds = Math.min(0.25, Math.max(0, now - last) / 1000);
@@ -1009,28 +1091,43 @@ export function startApp(root: HTMLElement): void {
       session.tick(seconds);
       const net = duo.race;
       // Сетевую гонку пауза и поворот телефона не останавливают.
-      const running = (session.running && !(net === null && trial === null && book.outcome?.retired)) || net !== null;
+      const bots = net === null && trial === null;
+      // Этап кубка: доехали не все, а игроку уже нужен итог. Кадр замирает, гонка досчитывается без картинки.
+      const counting = bots && !session.paused && book.counting(match);
+      if (counting) sinceFinish += seconds;
+      const rushing = counting && sinceFinish > CUP_LIVE_SECONDS;
+      if (rushing) match.conclude(CONCLUDE_MS);
+      const still = bots && (rushing || book.outcome?.retired === true || book.final);
+      const running = (session.running && !still) || net !== null;
       const alpha = running ? loop.advance(seconds * (net?.rate ?? 1)) : 1;
       net?.ease(seconds, alpha);
       const ghostAt = trial?.ghostAt(alpha) ?? null;
       if (scene.ghost) scene.ghost.pose = ghostAt;
-      scene.update(running ? prev : carsNow(race), alpha, running ? seconds : 0, net?.nudges);
+      const frozen = rushing || (still && !book.outcome?.retired);
+      scene.update(running || frozen ? prev : carsNow(race), frozen ? 0 : alpha, running ? seconds : 0, net?.nudges);
       renderer.draw(scene);
-      hud.frame(race, running ? seconds : 0, session.resume, topOf, ghostAt);
+      hud.frame(race, running ? seconds : 0, session.resume, screen, ghostAt);
       if (running) audio.frame(race, seconds);
       const calm = !session.paused && !session.tall && !loading;
       if (net) showNet(net);
       if (net) duoSheet.frame(duo, shots, feats, seconds, calm, true);
       else if (trial) duelResults.frame(duel, seconds, calm);
       else {
+        if (rushing) hud.say("Визначаємо місця…", 0.4);
         book.watch(match);
+        const { outcome } = book;
+        const record = outcome?.cup?.record;
+        if (record && !cups.open) {
+          jot({ saved: record.id, opened: "final" });
+          cups.final(record, outcome);
+        }
         if (!offered && session.running && left() && match.toFinish > NEARLY_HOME) {
           offered = true;
           actions.pause();
         }
-        results.frame(match, book.outcome, shots, feats, seconds, calm);
+        results.frame(match, outcome, shots, feats, seconds, calm && !record);
       }
-      const summary = results.open || duelResults.open || duoSheet.open;
+      const summary = cups.open || results.open || duelResults.open || duoSheet.open;
       hud.show(!summary && !session.tall);
       input.active = calm && !summary;
       if (session.running && settings.quality === "auto" && !simpleNow() && watch.tick(seconds)) {

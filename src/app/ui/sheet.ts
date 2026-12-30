@@ -17,6 +17,7 @@ export interface SheetActions {
   /** Закрыть настройки, открытые из меню. */
   close(): void;
   toggleSound(): void;
+  toggleDrift(): void;
   /** Клавиши и руль на телефоне. */
   controls(): void;
   /** Вид, дистанция и динамический кадр. */
@@ -42,7 +43,7 @@ export class Sheet {
   private readonly quit: HTMLButtonElement;
   private readonly done: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly rows: Record<"account" | "sound" | "controls" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
+  private readonly rows: Record<"account" | "sound" | "controls" | "drift" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
   /** Клавиши под рукой, пока стоим на паузе. */
   private readonly hints: HTMLElement;
@@ -69,12 +70,14 @@ export class Sheet {
       account: row("Профіль", actions.account),
       sound: row("Звук", actions.toggleSound),
       controls: row("Керування", actions.controls),
+      drift: row("Дрифт", actions.toggleDrift),
       camera: row("Камера", actions.camera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
       free: row("Вільний вибір", actions.toggleFree),
       wipe: row("Почати з нуля", sure(() => this.rows.wipe, "Скинути", "Точно? Ще раз", actions.resetProgress)),
     };
+    this.rows.drift.parentElement!.title = "У повороті коротко натисни гальмо і кермуй далі. За занос машина розганяється на виході.";
     this.rows.free.parentElement!.title = "Усе відкрито і безкоштовно. Звичайний прогрес зберігається окремо.";
     setText(this.rows.wipe, "Скинути");
     this.hints = el("div", "text hints", card);
@@ -96,6 +99,7 @@ export class Sheet {
     setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
     setText(this.rows.controls, SCHEMES.find((q) => q.id === s.keys.scheme)!.name);
+    setText(this.rows.drift, s.drift ? "Увімкнено" : "Вимкнено");
     setText(this.rows.camera, `${CAMERA_NAME[s.camera]}${s.camera === "chase" && s.distance !== 1 ? ` ${distanceText(s.distance)}` : ""}`);
     setText(this.rows.quality, QUALITY[s.quality]);
     setText(this.rows.debug, s.debug ? "Так" : "Ні");

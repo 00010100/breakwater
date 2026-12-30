@@ -4,6 +4,7 @@ import { Profile } from "../../src/app/profile";
 import { Bot } from "../../src/game/ai/bot";
 import { seeded } from "../../src/game/ai/random";
 import { REWARDS } from "../../src/game/content/economy";
+import { DRIFT_SPOTS } from "../../src/game/content/driftSpots";
 import { AUTOPILOT } from "../../src/game/content/rivals";
 import { type SetupSpec, setupOf } from "../../src/game/content/upgrades";
 import { Match } from "../../src/game/match";
@@ -11,6 +12,7 @@ import { loadPhysics } from "../../src/game/sim/sim";
 import { createCommands } from "../../src/game/sim/types";
 import { InputTape, toBase64 } from "../../src/online/inputs";
 import type { RaceTicket } from "../../src/online/protocol";
+import { SIM_VERSION } from "../../src/online/rules";
 import { memoryStore, TRACK_KITS } from "../../tests/helpers";
 import { buildApp } from "../app";
 import type { Db } from "../db";
@@ -22,12 +24,13 @@ import { type Device, device, Wire } from "./client";
 const TOKEN = "123456:TEST-throwaway-token";
 
 /** Проехать гонку по билету, как это делает игра. pace слабого водителя даёт последние места. */
-function ride({ seed, track, level }: RaceTicket, spec: SetupSpec, pace = AUTOPILOT.pace) {
+function ride({ seed, track, level, drift }: RaceTicket, spec: SetupSpec, pace = AUTOPILOT.pace) {
   const kit = TRACK_KITS.find((k) => k.id === track)!;
   const match = new Match(kit.track, 1, setupOf(spec), kit.routes);
   match.level = level;
+  match.drift = drift;
   match.restart(seed);
-  const bot = new Bot(kit.routes, { ...AUTOPILOT, pace }, seeded(9));
+  const bot = new Bot(kit.routes, { ...AUTOPILOT, pace, drift: DRIFT_SPOTS[track] }, seeded(9));
   const cmd = createCommands();
   const tape = new InputTape();
   while (match.player.race.finish === null) {
@@ -124,6 +127,20 @@ withDb("профиль на сервере", () => {
     expect(data).toMatchObject({ credits: REWARDS[place - 1], races: 1, best: { "terminal-07": best } });
     expect(version).toBe(2);
     expect(await earned(d)).toEqual({ n: 1, sum: REWARDS[place - 1] });
+  });
+
+  it("дрифт: сервер помнит, что игрок ехал с ним, и повторяет гонку так же", async () => {
+    const d = await device();
+    expect((await d.sync.ticket("quarry")).drift).toBe(false);
+    const ticket = await d.sync.ticket("terminal-07", true);
+    expect(ticket.drift).toBe(true);
+    const { place, best, tape } = ride(ticket, d.sync.profile.spec, 0.8);
+    await waitOut(ticket.id);
+    const reply = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: toBase64(tape) });
+    expect(reply.json()).toMatchObject({ place, reward: REWARDS[place - 1] });
+    expect(reply.json().profile.data.best["terminal-07"]).toBe(best);
+    // Чужое слово вместо да или нет сервер не принимает.
+    expect((await call(d, "POST", "/api/races", { track: "quarry", sim: SIM_VERSION, drift: "yes" })).statusCode).toBe(400);
   });
 
   it("сложность: сервер кладёт её в билет и повторяет гонку на ней, кубок держит одну до конца", async () => {
@@ -274,20 +291,28 @@ withDb("профиль на сервере", () => {
       await waitOut(ticket.id);
       await waitOut(spare.id);
       await d.sync.finish(ticket, tape);
-      await expect.poll(() => d.sync.profile.data.cup?.results.length).toBe(round + 1);
-      points.push(d.sync.profile.data.cup!.results[round]);
+      await expect.poll(() => d.sync.profile.data.cup?.stages.length ?? 3).toBe(round + 1);
+      const { cup, cups } = d.sync.profile.data;
+      points.push((cup ?? cups[0]).stages[round].order);
       expect(points[round].indexOf("player") + 1).toBe(place);
       // Переиграть законченную гонку кубка по запасному билету нельзя.
       const twice = ride(spare, d.sync.profile.spec, 0.9);
       expect((await call(d, "POST", `/api/races/${spare.id}/finish`, { inputs: toBase64(twice.tape) })).json().error).toBe("refused");
     }
-    const won = d.sync.profile.cupRows[0].id === "player";
-    // Следующий билет закрывает кубок и начинает новый.
-    expect((await d.sync.ticket(null)).track).toBe(TRACK_KITS[0].id);
+    // Итог подведён сразу и лежит в истории на сервере.
+    const { cups } = d.sync.profile.data;
+    expect(cups).toHaveLength(1);
+    const won = cups[0].order[0] === "player";
+    expect(cups[0]).toMatchObject({ prize: won ? "granted" : null, seen: false, restored: false });
+    expect(cups[0].stages.map((s) => s.order)).toEqual(points);
+    d.sync.act({ type: "seeCup", cup: cups[0].id });
+    const fresh = await d.sync.ticket(null);
+    expect(fresh.track).toBe(TRACK_KITS[0].id);
+    expect(fresh.cup).not.toBe(cups[0].id);
     d.sync.act({ type: "choosePaint", paint: "red" });
     await d.sync.refresh();
     expect(d.sync.profile.data.cup).toBeNull();
-    expect(d.sync.profile.data.cupsWon).toBe(won ? 1 : 0);
+    expect(d.sync.profile.data).toMatchObject({ cupsDone: 1, cupsWon: won ? 1 : 0, cups: [{ id: cups[0].id, seen: true }] });
     expect(d.sync.profile.data.liveries.includes("port")).toBe(won);
   });
 

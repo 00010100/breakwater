@@ -10,11 +10,18 @@ const SLIDE = { from: 1.6, full: 5 };
 const OILY = 0.9;
 /** Сдвиг выхлопных труб от середины, метры. */
 const PIPE = 0.55;
-/** Пламя из двух труб: клубов в секунду и цвета. Нитро зелёное, «Шаленство» янтарно-малиновое и длиннее. */
+/** Пламя из двух труб: клубов в секунду и цвета. Нитро зелёное, «Шаленство» янтарно-малиновое и длиннее, за дрифт голубое и короткое. */
 const FLAMES = {
   nitro: { rate: 60, size: 1, core: 0xd9ffb8, edge: 0x35d42a, trail: 0xb6ff8a, end: 0x1f8f2a, glow: 0x46e03a },
   frenzy: { rate: 110, size: 1.35, core: 0xffe7a8, edge: 0xff2a4d, trail: 0xffa62b, end: 0xc21240, glow: 0xff5a2a },
+  drift: { rate: 45, size: 0.8, core: 0xe8fbff, edge: 0x2fa8ff, trail: 0x9fdcff, end: 0x1d5fb8, glow: 0x4db8ff },
 } as const;
+/** Искры у задних колёс в заносе: цвет говорит, какой уровень уже набран. */
+const DRIFT_SPARKS = [
+  { rate: 14, color: 0xfff3cf, fade: 0xd9a75a },
+  { rate: 34, color: 0x9fe4ff, fade: 0x2f8dff },
+  { rate: 52, color: 0xffd08a, fade: 0xff6a1f },
+] as const;
 /** Замедление, с которого колёса чертят прямо, м/с². */
 const LOCK = 11;
 
@@ -28,6 +35,7 @@ export class DriveEffects {
   private readonly speed: number[] = [];
   private readonly smoke: number[] = [];
   private readonly burn: number[] = [];
+  private readonly spray: number[] = [];
 
   constructor(particles: Particles, skids: SkidMarks, sparks: DriveEffects["sparks"]) {
     this.particles = particles;
@@ -39,6 +47,7 @@ export class DriveEffects {
     this.speed.length = 0;
     this.smoke.length = 0;
     this.burn.length = 0;
+    this.spray.length = 0;
   }
 
   /** События машины за такт. */
@@ -81,7 +90,7 @@ export class DriveEffects {
     skids.tick(dt);
     if (dt <= 0) return;
     poses.forEach((c, i) => {
-      const { car, location, dirt, def, fighter, race } = sim.racers[i];
+      const { car, location, dirt, def, fighter, race, drift: skid } = sim.racers[i];
       const { wheel: tyre } = shapeOf(def.id);
       const s = Math.sin(c.heading);
       const k = Math.cos(c.heading);
@@ -114,8 +123,17 @@ export class DriveEffects {
       }
       this.smoke[i] = due;
 
-      const boosted = race.finish === null && (fighter.frenzy > 0 || fighter.nitro > 0);
-      this.flame(i, boosted ? dt : 0, fighter.frenzy > 0 ? FLAMES.frenzy : FLAMES.nitro, c, -def.length / 2, wheel);
+      const { rate: hot, color, fade } = DRIFT_SPARKS[skid.level];
+      let flying = skid.sliding ? (this.spray[i] ?? 0) + hot * dt : 0;
+      while (flying >= 1) {
+        flying -= 1;
+        const at = wheel(p.random() < 0.5 ? -tyre.x : tyre.x, -tyre.z - 0.2);
+        p.spawn({ ...at, h: 0.15, vx: c.vx * 0.55 + (p.random() - 0.5) * 5, vy: c.vy * 0.55 + (p.random() - 0.5) * 5, vh: 2 + p.random() * 3, life: 0.26 + p.random() * 0.22, from: 0.55, to: 0.14, sprite: SPRITE.dot, color, fade, alpha: 1, glow: 1, drag: 0.8, rise: 0 });
+      }
+      this.spray[i] = flying;
+
+      const flame = fighter.frenzy > 0 ? FLAMES.frenzy : fighter.nitro > 0 ? FLAMES.nitro : skid.running > 0 ? FLAMES.drift : null;
+      this.flame(i, flame && race.finish === null ? dt : 0, flame ?? FLAMES.nitro, c, -def.length / 2, wheel);
 
       // Борт с той стороны, куда машина сдвинута от середины дороги.
       if (car.touchingWall && forward > 5 && p.random() < dt * 40) {

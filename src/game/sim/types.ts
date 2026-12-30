@@ -1,6 +1,7 @@
 // Симуляция работает в плоскости x/y (метры, секунды, радианы).
 // Рендер отображает x/y симуляции в x/z мира Three.js.
 // Здесь нет зависимостей от DOM или Three.js.
+import type { DropRow, Swap } from "../content/drops";
 import type { ItemId } from "../content/items";
 import type { TrapId } from "../content/weapons";
 
@@ -75,10 +76,14 @@ export interface RaceState {
   lapTime: number;
   touches: number;
   strips: string[];
-  /** Ряды ящиков, из которых машина на этом круге уже взяла. */
-  pickups: string[];
+  /** Для каждого ряда ящиков: на каком проезде машина брала из него в последний раз. 0 — ещё ни разу. */
+  taken: number[];
   /** «Шаленство» уже выпадало: за гонку оно одно, даже если его выбросили. */
   frenzied: boolean;
+  /** Подборов подряд без ускорения, пока машина далеко позади всех. */
+  dry: number;
+  /** Осталась на трассе одна и получила ускорение за это: такой круг не рекорд. */
+  eased: boolean;
   returns: number;
   laps: LapRecord[];
   best: number | null;
@@ -96,8 +101,26 @@ export interface Impact {
   result: HitResult;
   /** Сколько брони снято на самом деле. Перед пробоем это остаток, а не весь урон. */
   damage: number;
-  /** Какую долю хода сняло масло. */
+  /** Какую долю хода сняло сразу. */
   slowed: number;
+}
+
+/** Как взяли ящик: кузовом или выстрелом. */
+export type Grab = "body" | "rocket";
+
+/** Предмет из ящика: что выпало, почему и при каких условиях. */
+export interface Pickup {
+  item: ItemId;
+  /** Что выпало по таблице, и почему вместо него достался другой предмет. */
+  rolled: ItemId;
+  why: Swap | null;
+  /** Ряд на трассе и строка таблицы шансов. */
+  row: string;
+  chances: DropRow;
+  /** Место в момент касания и отставание от соперника впереди, секунды. */
+  place: number;
+  gap: number | null;
+  how: Grab;
 }
 
 /** Событие одной машины. */
@@ -111,12 +134,12 @@ export type SimEvent =
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
-  /** Предмет из ящика лёг в третий слот. place — место в момент касания, ранний ряд у всех один. */
-  | { type: "pickup"; item: ItemId; row: string; place: number }
+  /** Предмет из ящика лёг в третий слот. */
+  | ({ type: "pickup" } & Pickup)
   /** Предмет выброшен, слот свободен. */
   | { type: "dumped"; item: ItemId }
-  /** Предмет в слоте сменился сам: лидеру «Шаленство» не положено. */
-  | { type: "swapped"; from: ItemId; item: ItemId }
+  /** Предмет в слоте сменился сам: лидеру «Шаленство» не положено, а в одиночку воевать не с кем. */
+  | { type: "swapped"; from: ItemId; item: ItemId; why: "leader" | "alone" }
   /** «Шаленство» кончилось. */
   | { type: "calmed" }
   /** В эту машину попали. by — чья атака. */
@@ -127,6 +150,10 @@ export type SimEvent =
   | { type: "intercept"; from: string }
   /** Свою ракету поймала мина машины by. */
   | { type: "intercepted"; by: string }
+  /** Своя волна сбила ракету машины from. */
+  | { type: "swatted"; from: string }
+  /** Свой разряд ЭМИ прошёл: на скольких соперников из скольких он подействовал. */
+  | { type: "discharged"; hits: number; of: number }
   /** Линия круга или ремкомплект вернули часть брони. */
   | { type: "patched"; armour: number }
   /** Пробой закончился, броня снова полная. */
@@ -139,9 +166,13 @@ export type WorldEvent =
   | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
   | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
   /** Машина открыла ящик. */
-  | { type: "crate"; x: number; y: number; by: string }
+  | { type: "crate"; x: number; y: number; by: string; how: Grab }
   /** Машина применила предмет. */
   | { type: "use"; x: number; y: number; by: string; item: ItemId }
+  /** Разряд ЭМИ: до этого было только предупреждение. */
+  | { type: "discharge"; x: number; y: number; by: string }
+  /** Волна машины by сбила ракету машины of. */
+  | { type: "swat"; x: number; y: number; by: string; of: string }
   /** Мина машины by взорвалась вместе с ракетой машины of. */
   | { type: "intercept"; x: number; y: number; by: string; of: string; cause: "rocket" | "interceptor" }
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */

@@ -1,7 +1,7 @@
 import { toBase64 } from "../../online/inputs";
 import { applyOp, type Op } from "../../online/ops";
 import { SIM_VERSION } from "../../online/rules";
-import type { Me, RaceReward, RaceTicket, ServerProfile } from "../../online/protocol";
+import type { Me, RaceReward, RaceTape, RaceTicket, ServerProfile } from "../../online/protocol";
 import { Profile, repairProfile } from "../profile";
 import type { Store } from "../store";
 import { type Api, ApiError } from "./api";
@@ -10,9 +10,8 @@ import { type Api, ApiError } from "./api";
 const KEY = "breakwater.unsent";
 const UNSENT_LIMIT = 10;
 
-interface Unsent {
+interface Unsent extends RaceTape {
   race: string;
-  inputs: string;
 }
 
 /**
@@ -52,21 +51,21 @@ export class ServerSync {
   }
 
   /** Билет на гонку: без него награды не будет. null — следующая гонка кубка. */
-  ticket(track: string | null): Promise<RaceTicket> {
-    return this.send(() => this.api.post<RaceTicket>("races", { track, sim: SIM_VERSION }));
+  ticket(track: string | null, drift = false): Promise<RaceTicket> {
+    return this.send(() => this.api.post<RaceTicket>("races", { track, sim: SIM_VERSION, drift }));
   }
 
-  /** Гонка закончена. Награда уже видна на экране, здесь её подтверждает сервер. */
-  async finish(ticket: RaceTicket, inputs: Uint8Array): Promise<void> {
-    this.remember({ race: ticket.id, inputs: toBase64(inputs) });
+  /** Гонка закончена или брошена последним. Итог уже виден на экране, здесь его подтверждает сервер. */
+  async finish(ticket: RaceTicket, inputs: Uint8Array, retired = false): Promise<void> {
+    this.remember({ race: ticket.id, inputs: toBase64(inputs), ...(retired && { retired }) });
     await this.deliver();
   }
 
   /** Отправить всё, что не ушло раньше. Повтор безопасен: одна гонка платит один раз. */
   async deliver(): Promise<void> {
-    for (const { race, inputs } of this.unsent()) {
+    for (const { race, ...tape } of this.unsent()) {
       try {
-        const { profile } = await this.send(() => this.api.post<RaceReward>(`races/${race}/finish`, { inputs }));
+        const { profile } = await this.send(() => this.api.post<RaceReward>(`races/${race}/finish`, tape));
         this.forget(race);
         this.settle(profile);
       } catch (error) {

@@ -6,6 +6,8 @@ import { launchAt } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { threatsTo } from "../src/game/sim/threats";
+import { firstWall } from "../src/game/sim/track";
+import { trapAt } from "../src/game/sim/traps";
 import { type Commands, createCommands, type SimEvent } from "../src/game/sim/types";
 import { StateReader, StateWriter } from "../src/online/wire";
 import { flying, track } from "./helpers";
@@ -83,7 +85,7 @@ describe("третий слот", () => {
 });
 
 describe("нитро", () => {
-  it("+18 % к пределу и +40 % к тяге на две секунды, потом всё как было", () => {
+  it("+18 % к пределу и +40 % к тяге на 2,6 секунды, потом всё как было", () => {
     const top = (nitro: boolean) => {
       const range = new Range([0]);
       launchAt(range.cars[0], SHERSHEN.maxSpeed);
@@ -95,8 +97,6 @@ describe("нитро", () => {
       }
       return best;
     };
-    // Прямая коротка, чтобы упереться в предел, поэтому он проверяется по тяге: на нём она равна воздуху.
-    expect(Math.sqrt(ITEMS.nitro.thrust)).toBeCloseTo(1.18, 2);
     expect(top(true)).toBeGreaterThan(SHERSHEN.maxSpeed * 1.1);
     expect(top(false)).toBeLessThanOrEqual(SHERSHEN.maxSpeed * 1.001);
 
@@ -104,9 +104,10 @@ describe("нитро", () => {
     range.give(0, "nitro");
     range.step(boost);
     range.run(ITEMS.nitro.seconds - 0.1, () => gas);
-    expect(range.cars[0].fighter.thrust).toBe(1.4);
+    expect(range.cars[0].fighter.push()).toEqual({ thrust: 1.4, top: 1.18 });
     range.run(0.1, () => gas);
-    expect(range.cars[0].fighter.thrust).toBe(1);
+    expect(range.cars[0].fighter.push()).toEqual({ thrust: 1, top: 1 });
+    expect(ITEMS.nitro.seconds).toBe(2.6);
   });
 
   it("тормоз и руль не усиливает: опоздал с торможением — проехал дальше", () => {
@@ -137,7 +138,7 @@ describe("щит", () => {
     expect(hurt).toContainEqual({ type: "hurt", by: "car0", cause: "rocket", result: "blocked", damage: 0, slowed: 0 });
     expect(own).toContainEqual({ type: "scored", target: "car1", cause: "rocket", result: "blocked", damage: 0, slowed: 0 });
     expect(target.fighter).toMatchObject({ armour: 100, shield: 0 });
-    expect(target.takeHit(ROCKET.damage)).toBe("hit");
+    expect(target.takeHit(ROCKET.damage).result).toBe("hit");
     expect(target.fighter.armour).toBe(50);
   });
 
@@ -145,7 +146,7 @@ describe("щит", () => {
     const range = shielded();
     const [, target] = range.cars;
     launchAt(target, 25);
-    expect(target.slip(TRAPS.oil)).toEqual({ result: "blocked", slowed: 0 });
+    expect(target.slip(TRAPS.oil, 0, 0.5)).toEqual({ result: "blocked", slowed: 0 });
     expect(range.speed(1)).toBeCloseTo(25, 5);
     expect(target.fighter).toMatchObject({ slide: 0, shield: 0 });
   });
@@ -163,9 +164,9 @@ describe("щит", () => {
     const range = shielded();
     const [, target] = range.cars;
     target.fighter.shield = 0;
-    expect(target.takeHit(500)).toBe("breach");
+    expect(target.takeHit(500).result).toBe("breach");
     target.fighter.shield = 3;
-    expect(target.takeHit(50)).toBe("immune");
+    expect(target.takeHit(50).result).toBe("immune");
     expect(target.fighter.shield).toBe(3);
   });
 });
@@ -219,7 +220,7 @@ describe("перехватчик", () => {
   it("догоняет цель, которая сменила линию, и снимает 40", () => {
     for (const dodge of [false, true]) {
       const { range, hurt } = chase(20, dodge);
-      expect(hurt).toEqual([{ type: "hurt", by: "car0", cause: "interceptor", result: "hit", damage: 40, slowed: 0 }]);
+      expect(hurt).toEqual([{ type: "hurt", by: "car0", cause: "interceptor", result: "hit", damage: 40, slowed: expect.any(Number) }]);
       expect(range.cars[1].fighter.armour).toBe(60);
     }
   });
@@ -275,84 +276,194 @@ describe("перехватчик", () => {
 });
 
 describe("ЭМИ", () => {
-  const pulse = (shield = false) => {
-    const range = new Range([{ at: 40, offset: 0 }, { at: 48, offset: 0 }, { at: 55, offset: 0 }]);
-    if (shield) range.cars[1].fighter.shield = 3;
+  const WARN = Math.round(ITEMS.emp.warn / SIM_DT);
+  /** Автор на метре 40 и трое соперников: рядом, впереди и далеко за поворотом. Разряд уже прошёл. */
+  const pulse = (prepare: (range: Range) => void = () => undefined, speed = 25) => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 48, offset: 4 }, { at: 80, offset: 0 }, { at: 400, offset: 0 }]);
+    for (const r of range.cars) launchAt(r, speed);
     range.give(0, "emp");
-    range.give(1, "nitro");
-    range.step(boost, hold, hold);
-    return range;
+    prepare(range);
+    range.step(boost, gas, gas, gas);
+    const log = range.run((WARN - 1) * SIM_DT, () => gas);
+    return { range, log };
   };
 
-  it("на 1,5 с отключает оба модуля в 9 м, дальних и своё оружие не трогает", () => {
-    const range = pulse();
-    expect(range.cars.map((r) => r.fighter.denial("front"))).toEqual([null, "jammed", null]);
-    expect(range.cars[1].fighter.denial("rear")).toBe("jammed");
-    const { energy } = range.cars[1].fighter;
-    range.step(hold, { ...hold, fire: true });
-    expect(range.cars[1].events).toContainEqual({ type: "denied", slot: "front", reason: "jammed" });
-    expect(range.cars[1].fighter.energy).toBe(energy);
-    range.run(ITEMS.emp.seconds, () => hold);
-    expect(range.cars[1].fighter.denial("front")).toBeNull();
+  it("0,45 с только предупреждает, потом бьёт всех соперников на трассе, а автора не трогает", () => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 80, offset: 0 }, { at: 400, offset: 0 }]);
+    range.give(0, "emp");
+    range.step(boost);
+    range.run((WARN - 2) * SIM_DT, () => hold);
+    expect(range.cars.map((r) => r.fighter.emp)).toEqual([0, 0, 0]);
+    expect(range.sim.arsenal.charges).toHaveLength(1);
+    range.step();
+    expect(range.cars.map((r) => r.fighter.emp > 0)).toEqual([false, true, true]);
+    expect(range.cars[0].events).toContainEqual({ type: "discharged", hits: 2, of: 2 });
+    expect(range.sim.arsenal.charges).toEqual([]);
   });
 
-  it("третий слот у цели работает", () => {
-    const range = pulse();
+  it("минус 15 % хода сразу, предел и тяга 80 % на 1,6 с, оружие молчит секунду, а третий слот работает", () => {
+    const { range, log } = pulse((r) => r.give(1, "nitro"));
+    const victim = range.cars[1];
+    expect(log[1]).toContainEqual({ type: "hurt", by: "car0", cause: "emp", result: "hit", damage: 0, slowed: expect.closeTo(0.15, 3) });
+    expect(range.speed(1)).toBeLessThan(range.speed(0) * 0.88);
+    const push = victim.fighter.push();
+    expect(push.thrust).toBeCloseTo(0.8, 6);
+    expect(push.top).toBeCloseTo(0.8, 6);
+    expect([victim.fighter.denial("front"), victim.fighter.denial("rear")]).toEqual(["jammed", "jammed"]);
+    expect(range.cars[0].fighter.denial("front")).toBeNull();
+    range.step(hold, { ...gas, boost: true });
+    expect(victim.fighter.nitro).toBeGreaterThan(0);
+    range.run(ITEMS.emp.lock, () => gas);
+    expect(victim.fighter.denial("front")).toBeNull();
+    expect(victim.fighter.emp).toBeGreaterThan(0.5);
+    range.run(ITEMS.emp.seconds - ITEMS.emp.lock, () => gas);
+    expect(victim.fighter.emp).toBe(0);
+  });
+
+  it("щит гасит разряд целиком, «Шаленство» его не чувствует, финишировавшие не в счёт", () => {
+    const { range } = pulse(({ cars }) => {
+      cars[1].fighter.shield = 3;
+      cars[2].fighter.frenzy = 3;
+      cars[3].race.finish = 1;
+    });
+    const [author, shielded, raging, done] = range.cars;
+    expect(shielded.fighter).toMatchObject({ emp: 0, jam: 0, shield: 0 });
+    expect(shielded.fighter.grounded).toBeCloseTo(4, 1);
+    expect(raging.fighter).toMatchObject({ emp: 0, jam: 0 });
+    expect(done.fighter.emp).toBe(0);
+    expect(author.events).toContainEqual({ type: "discharged", hits: 0, of: 2 });
+  });
+
+  it("щит, включённый по предупреждению, успевает", () => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 80, offset: 0 }]);
+    range.give(0, "emp");
+    range.give(1, "shield");
+    range.step(boost);
+    range.run(0.3, () => hold);
     range.step(hold, { ...hold, boost: true });
-    expect(range.cars[1].fighter.nitro).toBeGreaterThan(0);
+    range.run(0.2, () => hold);
+    expect(range.cars[1].fighter).toMatchObject({ emp: 0, shield: 0 });
   });
 
-  it("щит его гасит", () => {
-    const { cars } = pulse(true);
-    expect(cars[1].fighter).toMatchObject({ jam: 0, shield: 0 });
-    expect(cars[0].events).toContainEqual({ type: "scored", target: "car1", cause: "emp", result: "blocked", damage: 0, slowed: 0 });
+  it("четыре секунды новый разряд не действует и прежний не продлевает", () => {
+    const { range } = pulse();
+    const { fighter } = range.cars[1];
+    const again = (wait: number) => {
+      range.run(wait, () => gas);
+      const left = fighter.emp;
+      range.give(0, "emp");
+      range.step(boost, gas, gas, gas);
+      const log = range.run((WARN - 1) * SIM_DT, () => gas);
+      return { left, now: fighter.emp, result: log[1].flatMap((e) => (e.type === "hurt" ? [e.result] : [])) };
+    };
+    const soon = again(0.3);
+    expect(soon.result).toEqual(["immune"]);
+    expect(soon.now).toBeLessThan(soon.left);
+    expect(again(4).result).toEqual(["hit"]);
+  });
+
+  it("два разряда в один такт: каждый закрыт от своего, чужой действует один раз", () => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 80, offset: 0 }, { at: 120, offset: 0 }]);
+    for (const r of range.cars) launchAt(r, 25);
+    range.give(0, "emp");
+    range.give(1, "emp");
+    range.step(boost, boost, gas);
+    range.run((WARN - 2) * SIM_DT, () => gas);
+    const before = range.speed(2);
+    range.step(gas, gas, gas);
+    expect(range.cars.map((r) => r.fighter.emp > 0)).toEqual([true, true, true]);
+    expect(range.speed(2) / before).toBeCloseTo(0.85, 2);
+    for (const r of range.cars.slice(0, 2)) expect(r.events).toContainEqual({ type: "discharged", hits: 2, of: 2 });
+  });
+
+  it("автор финишировал раньше разряда: разряда нет", () => {
+    const { range } = pulse(({ cars }) => void (cars[0].race.finish = null));
+    expect(range.cars[1].fighter.emp).toBeGreaterThan(0);
+    const other = new Range([{ at: 40, offset: 0 }, { at: 80, offset: 0 }]);
+    other.give(0, "emp");
+    other.step(boost);
+    other.cars[0].race.finish = 1;
+    other.run(1, () => hold);
+    expect(other.cars[1].fighter.emp).toBe(0);
   });
 });
 
-describe("импульс", () => {
-  /** Четыре машины: стрелок, сосед справа, преследователь и далёкий. */
-  const wave = (shield = false) => {
-    const range = new Range([{ at: 40, offset: 0 }, { at: 40, offset: 4 }, { at: 34.5, offset: 0 }, { at: 60, offset: 0 }]);
+describe("волна", () => {
+  /** Автор на метре 40, остальные — где сказано. Все едут 20 м/с. */
+  const wave = (spots: readonly { at: number; offset: number }[], prepare: (range: Range) => void = () => undefined) => {
+    const range = new Range([{ at: 40, offset: 0 }, ...spots]);
     for (const r of range.cars) launchAt(r, 20);
-    if (shield) range.cars[1].fighter.shield = 3;
-    const armour = range.cars.map((r) => r.fighter.armour);
+    prepare(range);
     const start = range.cars.map((r) => ({ ...r.car }));
     range.give(0, "impulse");
-    range.step(boost, gas, gas, gas);
-    const events = range.cars.map((r) => [...r.events]);
-    return { range, start, armour, events };
+    // Без газа, чтобы видеть только саму волну.
+    range.step(boost, ...spots.map(() => gas));
+    return { range, start, events: range.cars.map((r) => [...r.events]), local: range.cars.map((r) => localVelocity(r.car)) };
   };
 
-  it("толкает всех в 7 м, дальних не трогает, урона и разворота нет", () => {
-    const { range, start, armour, events } = wave();
-    const side = range.cars.map((r) => localVelocity(r.car).lateral);
-    expect(side[1]).toBeGreaterThan(4);
-    // Преследователя толчок тормозит, а не подгоняет.
-    expect(range.speed(2)).toBeLessThan(17);
-    expect(range.speed(3)).toBeCloseTo(20, 0);
-    expect(range.cars.map((r) => r.fighter.armour)).toEqual(armour);
-    for (const r of range.cars) expect(Math.abs(r.car.yawRate)).toBeLessThan(0.01);
-    expect(events[0].filter((e) => e.type === "scored").map((e) => e.type === "scored" && e.target)).toEqual(["car1", "car2"]);
+  it("ближе 4 м — минус 22 % хода и 4,5 м/с вбок, дальше слабеет, за 10 м её нет", () => {
+    const at = (offset: number) => {
+      const { local, events } = wave([{ at: 40, offset }]);
+      return { ...local[1], hit: events[1].some((e) => e.type === "hurt") };
+    };
+    const near = at(3.5);
+    expect(near.forward).toBeCloseTo(20 * 0.78, 0);
+    expect(near.lateral).toBeGreaterThan(4);
+    expect(near.lateral).toBeLessThan(4.6);
+    const { local } = wave([{ at: 47, offset: 0 }]);
+    expect(local[1].forward).toBeCloseTo(20 * (1 - 0.22 / 2), 0);
+    expect(Math.abs(local[1].lateral)).toBeGreaterThan(1.9);
+    expect(Math.abs(local[1].lateral)).toBeLessThan(2.4);
+    expect(wave([{ at: 51, offset: 0 }]).events[1].some((e) => e.type === "hurt")).toBe(false);
+  });
+
+  it("машину впереди сносит вбок и не ускоряет, преследователя тормозит, урона и разворота нет", () => {
+    const { range, start, local } = wave([{ at: 45.5, offset: 0.3 }, { at: 34.5, offset: -0.3 }]);
+    expect(local[1].forward).toBeLessThan(18);
+    expect(local[1].lateral).toBeGreaterThan(3);
+    expect(local[2].forward).toBeLessThan(18);
+    expect(local[2].lateral).toBeLessThan(-3);
+    expect(range.cars.map((r) => r.fighter.armour)).toEqual([100, 100, 100]);
     range.run(0.6, () => gas);
-    // Сдвиг заметный: больше метра вбок.
-    expect(Math.abs(range.cars[1].car.y - start[1].y)).toBeGreaterThan(1.2);
     for (const r of range.cars) expect(Math.abs(r.car.heading - start[0].heading)).toBeLessThan(0.05);
   });
 
-  it("машину впереди сдвигает вбок и не ускоряет", () => {
-    const range = new Range([{ at: 40, offset: 0 }, { at: 45.5, offset: 0 }]);
-    for (const r of range.cars) launchAt(r, 20);
+  it("сквозь стену не проходит", () => {
+    const range = new Range([{ at: 424, offset: 0 }, { at: 472, offset: 0 }]);
+    const [a, b] = range.cars;
+    // Две ветки разделяет один борт: соперник ближе 10 м, но за ним.
+    const wall = firstWall(track, a.car, b.car)!;
+    const [from, to] = [{ ...a.car }, { ...b.car }];
+    const point = (t: number) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t });
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    Object.assign(a.car, point(wall - 2 / length));
+    Object.assign(b.car, point(wall + 6 / length));
+    expect(Math.hypot(b.car.x - a.car.x, b.car.y - a.car.y)).toBeLessThan(10);
     range.give(0, "impulse");
-    range.step(boost, gas);
-    expect(localVelocity(range.cars[1].car).forward).toBeLessThan(20.3);
-    expect(Math.abs(localVelocity(range.cars[1].car).lateral)).toBeGreaterThan(3);
+    range.step(boost);
+    expect(b.events.filter((e) => e.type === "hurt")).toEqual([]);
   });
 
-  it("щит его гасит", () => {
-    const { range, events } = wave(true);
+  it("щит её гасит", () => {
+    const { range, events, local } = wave([{ at: 40, offset: 4 }], ({ cars }) => void (cars[1].fighter.shield = 3));
     expect(events[1]).toContainEqual(expect.objectContaining({ type: "hurt", cause: "impulse", result: "blocked" }));
-    expect(Math.abs(localVelocity(range.cars[1].car).lateral)).toBeLessThan(0.1);
+    expect(Math.abs(local[1].lateral)).toBeLessThan(0.1);
     expect(range.cars[1].fighter.shield).toBe(0);
+  });
+
+  it("сбивает чужие ракеты в радиусе, а свои, мины и масло оставляет", () => {
+    const range = new Range([{ at: 40, offset: 0 }, { at: 20, offset: 0 }]);
+    const [author, shooter] = range.cars;
+    const { x, y } = author.car;
+    const rocket = (owner: typeof author, id: number, dx: number) => ({ ...flying(owner), id, x: x + dx, y });
+    range.sim.arsenal.rockets.push(rocket(shooter, 1, -8), rocket(shooter, 2, -14), rocket(author, 3, 3));
+    range.sim.arsenal.traps.push(trapAt(track, { id: 9, def: TRAPS.mine, owner: "car1", x: x + 6, y }), trapAt(track, { id: 10, def: TRAPS.oil, owner: "car1", x: x + 7, y: y + 2 }));
+    range.give(0, "impulse");
+    range.step({ ...hold, boost: true });
+    expect(range.sim.arsenal.rockets.map((r) => r.id)).toEqual([2, 3]);
+    expect(range.sim.arsenal.traps).toHaveLength(2);
+    expect(author.events).toContainEqual({ type: "swatted", from: "car1" });
+    expect(range.sim.events).toContainEqual(expect.objectContaining({ type: "swat", by: "car0", of: "car1" }));
   });
 });
 
@@ -362,15 +473,19 @@ it("предмет, нитро, щит, взятые группы и перех�
   a.fighter.item = "shield";
   b.fighter.nitro = 1.25;
   b.fighter.shield = 0.5;
-  b.race.pickups.push("fork");
+  b.race.taken = [0, 2, 1];
+  b.fighter.emp = 0.75;
+  b.fighter.grounded = 3;
+  range.sim.arsenal.charges.push({ owner: a, left: 11 });
   range.sim.arsenal.rockets.push({ ...flying(a, b), x: 12, y: 0, heading: 1.5, left: 60 });
   const io = new StateWriter();
   range.sim.sync(io);
   const copy = new Range([10, 30]);
   copy.sim.sync(new StateReader(io.done()));
   expect(copy.sim.arsenal.rockets).toEqual([expect.objectContaining({ def: ITEMS.interceptor, owner: copy.cars[0], homing: copy.cars[1], left: 60, seeker: true, life: 5 })]);
-  expect(copy.cars.map((r) => [r.fighter.item, r.fighter.nitro, r.fighter.shield, r.race.pickups])).toEqual([
-    ["shield", 0, 0, []],
-    [null, 1.25, 0.5, ["fork"]],
+  expect(copy.cars.map((r) => [r.fighter.item, r.fighter.nitro, r.fighter.shield, r.race.taken, r.fighter.emp, r.fighter.grounded])).toEqual([
+    ["shield", 0, 0, [0, 0, 0], 0, 0],
+    [null, 1.25, 0.5, [0, 2, 1], 0.75, 3],
   ]);
+  expect(copy.sim.arsenal.charges).toEqual([{ owner: copy.cars[0], left: 11 }]);
 });

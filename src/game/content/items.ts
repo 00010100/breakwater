@@ -1,16 +1,23 @@
+import balance from "./balance.json";
 import { WIDEST } from "./cars";
-import drops from "./drops.json";
 
 // Предметы третьего слота: выпадают из ящиков на трассе, действуют один раз и
-// заряда не просят. Метры, секунды. Стартовые гипотезы для тестов.
+// заряда не просят. Метры, секунды. Стартовые гипотезы для тестов. Числа нитро,
+// ЭМИ, волны и «Шаленства» лежат в balance.json.
+
+const { nitro, emp, pulse, frenzy } = balance;
 
 export const ITEMS = {
-  /** Тяга ×1,4. Воздух держит как обычно, поэтому предел скорости сам растёт на 18 %. */
-  nitro: { thrust: 1.4, seconds: 2 },
+  /** top и thrust — множители предела скорости и тяги. */
+  nitro: { top: nitro.topSpeedMultiplier, thrust: nitro.accelerationMultiplier, seconds: nitro.seconds },
   /** Гасит одно чужое попадание, пятно или толчок. */
   shield: { seconds: 3 },
-  /** Толкает всех вокруг: у края радиуса вдвое слабее, чем вплотную. Скорость толчка — м/с. */
-  impulse: { radius: 7, push: 8 },
+  /**
+   * Ударная волна: тормозит и сносит вбок всех, кого видно. До full метров — в
+   * полную силу, дальше слабеет и у radius сходит на нет. loss — доля хода,
+   * push — толчок вбок, м/с. Чужие ракеты в полёте сбивает.
+   */
+  impulse: { radius: pulse.radiusMeters, full: pulse.fullStrengthMeters, loss: pulse.maxSpeedLossFraction, push: pulse.maxImpulseMetersPerSecond },
   /** Возвращает броню, но не выше полной. С полной бронёй и во время пробоя не срабатывает. */
   repair: { armour: 25 },
   /**
@@ -30,8 +37,21 @@ export const ITEMS = {
     turn: (42 * Math.PI) / 180,
     radius: 0.25,
   },
-  /** Отключает передний и задний модули всем вокруг. Третий слот у них работает. */
-  emp: { radius: 9, seconds: 1.5 },
+  /**
+   * Разряд через warn секунд после нажатия бьёт по всем соперникам на трассе:
+   * keep — доля хода, которая остаётся сразу, потом seconds секунд ниже предел и
+   * тяга, lock секунд молчат передний и задний модули. Третий слот работает.
+   * Ещё immune секунд новый разряд на машину не действует.
+   */
+  emp: {
+    warn: emp.warningSeconds,
+    keep: emp.speedMultiplier,
+    top: emp.topSpeedMultiplier,
+    thrust: emp.accelerationMultiplier,
+    seconds: emp.slowSeconds,
+    lock: emp.weaponLockSeconds,
+    immune: emp.immunitySeconds,
+  },
   /**
    * «Шаленство»: машина быстрее и неуязвима, но стены и чужие кузова для неё
    * обычные. Предел скорости и тяга — множители, kick — прибавка при включении
@@ -39,10 +59,10 @@ export const ITEMS = {
    * конца предел возвращается плавно, warn — за сколько до конца звучит сигнал.
    */
   frenzy: {
-    seconds: drops.frenzy.durationSeconds,
-    top: drops.frenzy.topSpeedMultiplier,
-    thrust: drops.frenzy.accelerationMultiplier,
-    kick: drops.frenzy.initialBoostKmh / 3.6,
+    seconds: frenzy.seconds,
+    top: frenzy.topSpeedMultiplier,
+    thrust: frenzy.accelerationMultiplier,
+    kick: 12 / 3.6,
     fade: 0.5,
     warn: 0.5,
   },

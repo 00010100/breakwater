@@ -1,14 +1,18 @@
 import * as THREE from "three";
-import type { CarId } from "../content/cars";
+import { type CarId, carOf } from "../content/cars";
 import type { FrontId, TrapId } from "../content/weapons";
-import { buildCar, type CarModels, repaint } from "./carModel";
+import { buildCar, type CarModels, paintedOf, repaint } from "./carModel";
 import { shapeOf, type WheelShape } from "./carShapes";
+import { type Harm, Wounds } from "./damage";
+import { ITEM_TINT } from "./itemArt";
 import { buildLivery, type Livery, type LiveryStyle, vertexPaint } from "./livery";
 import type { Model } from "./shapes";
 
 /** Видимый угол передних колёс при полном руле. */
 const WHEEL_ANGLE = 0.45;
 export const GHOST_OPACITY = 0.42;
+/** Ширина каймы вокруг машины, метры: сверху и издалека шире, а в виде сзади широкая закрыла бы дорогу красным щитом. */
+const RIM = { far: 0.24, near: 0.08 };
 /** Мигание контура под защитой, раз в секунду. */
 const BLINK_RATE = 7;
 /** Крен и клевок кузова: радиан на м/с² и предел. */
@@ -34,7 +38,14 @@ export interface CarPose {
   shield: number;
   /** Сколько секунд ещё длится «Шаленство». */
   frenzy: number;
+  /** Сколько секунд ещё держит ЭМИ: вокруг машины мерцает контур. */
+  shock: number;
+  /** Насколько она побита. */
+  harm: Harm;
 }
+
+/** Машина, с которой ничего не происходит. */
+export const CALM_POSE = { immune: 0, breached: false, shield: 0, frenzy: 0, shock: 0, harm: 0 } as const;
 
 /** Из чего собрана машина в этом заезде. */
 export interface CarLook extends LiveryStyle {
@@ -58,6 +69,7 @@ interface Body {
   outline: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   look: CarLook | null;
   kind: Kind | null;
+  wounds: Wounds;
   spin: number;
   vx: number;
   vy: number;
@@ -75,6 +87,8 @@ const sameLook = (a: CarLook | null, b: CarLook): boolean =>
  */
 export class CarFleet {
   readonly group = new THREE.Group();
+  /** Камера стоит низко за машиной. */
+  near = false;
   private readonly kinds = new Map<CarId, Kind>();
   private readonly liveries = new Map<CarId, Livery>();
   private readonly bodies: Body[];
@@ -97,12 +111,11 @@ export class CarFleet {
       // Силуэт больше кузова рисуется до машин и не пишет глубину: от него
       // остаётся только кайма вокруг кузова.
       const outline = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ depthWrite: false }));
-      outline.scale.set(1.3, 1.08, 1.14);
       outline.visible = false;
       outline.renderOrder = 1;
       mesh.renderOrder = 2;
       this.group.add(mesh, outline);
-      return { mesh, outline, look: null, kind: null, spin: 0, vx: 0, vy: 0, roll: 0, pitch: 0 };
+      return { mesh, outline, look: null, kind: null, wounds: new Wounds(), spin: 0, vx: 0, vy: 0, roll: 0, pitch: 0 };
     });
   }
 
@@ -153,7 +166,11 @@ export class CarFleet {
       const { models } = kind;
       const { mesh, outline } = body;
       mesh.geometry.dispose();
-      mesh.geometry = joined([models.body, models.fronts[look.front], models.traps[look.trap]], repaint(models.body, vertexPaint(look)));
+      const parts = [models.body, models.fronts[look.front], models.traps[look.trap]];
+      mesh.geometry = joined(parts, repaint(models.body, vertexPaint(look)));
+      const array = (name: string) => mesh.geometry.attributes[name].array as Float32Array;
+      const rear = (parts[0].pos.length + parts[1].pos.length) / 3;
+      body.wounds.wear({ position: array("position"), normal: array("normal"), color: array("color"), painted: paintedOf(models.body), loose: [rear, rear + parts[2].pos.length / 3] });
       const shared = this.livery(look.car).texture;
       const { material } = mesh;
       if (material.map !== shared) material.map?.dispose();
@@ -192,10 +209,20 @@ export class CarFleet {
       mesh.position.set(p.x, 0, -p.y);
       mesh.rotation.set(b.pitch, -p.heading, b.roll, "YXZ");
 
-      outline.visible = p.immune > 0 && (p.immune * BLINK_RATE) % 1 < 0.6;
-      outline.position.copy(mesh.position).setY(-0.06);
+      b.wounds.show(p.harm, i + 1, mesh.geometry);
+
+      // ЭМИ мерцает рвано, защита после пробоя мигает ровно.
+      const shocked = p.shock > 0 && Math.sin(p.shock * 61) + Math.sin(p.shock * 37) > -0.5;
+      // Кайма повторяет целую машину. При пробое модуль на корме отлетел, и вблизи
+      // вместо каймы за машиной стояло бы сплошное красное пятно.
+      const blinks = p.immune > 0 && (p.immune * BLINK_RATE) % 1 < 0.6 && !(this.near && p.breached);
+      outline.visible = shocked || blinks;
+      const { width, length } = carOf(kind.id);
+      const rim = this.near ? RIM.near : RIM.far;
+      outline.scale.set(1 + (2 * rim) / width, 1 + rim / 2, 1 + (2 * rim) / length);
+      outline.position.copy(mesh.position).setY(-rim / 4);
       outline.rotation.copy(mesh.rotation);
-      outline.material.color.setHex(p.breached ? 0xff3b24 : 0xffffff);
+      outline.material.color.setHex(p.breached ? 0xff3b24 : shocked ? ITEM_TINT.emp : 0xffffff);
 
       b.spin = (b.spin - (forward * frameSeconds) / wheel.radius) % (Math.PI * 2);
       this.at.set(p.x, 0, -p.y);

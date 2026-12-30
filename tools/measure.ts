@@ -1,8 +1,11 @@
 import { Bot } from "../src/game/ai/bot";
 import { Driver } from "../src/game/ai/driver";
+import { buildRoutes } from "../src/game/ai/route";
 import { seeded } from "../src/game/ai/random";
 import { type CarDef, CARS, carOf, SHERSHEN, SKAT } from "../src/game/content/cars";
-import { ITEM_IDS } from "../src/game/content/items";
+import { CHANCES, DROP_ROWS } from "../src/game/content/drops";
+import { DRIFT_SPOTS, type DriftSpot } from "../src/game/content/driftSpots";
+import { ITEM_IDS, ITEMS } from "../src/game/content/items";
 import { AUTOPILOT, type BotFight, type BotSkill, LEVELS, RIVALS } from "../src/game/content/rivals";
 import { STOCK, tuneCar, tuneFront } from "../src/game/content/upgrades";
 import { COMBAT, ROCKET, type RocketDef, SHOTGUN, TRAPS } from "../src/game/content/weapons";
@@ -10,12 +13,14 @@ import { Match, STARTER } from "../src/game/match";
 import { launchAt, Meter, wallSeconds } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
 import { Fighter } from "../src/game/sim/fighter";
+import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
-import { layTrap } from "../src/game/sim/traps";
+import { trapAt } from "../src/game/sim/traps";
 import { createCommands, landed } from "../src/game/sim/types";
 import { type Kit, KITS as ALL_KITS, median, num, referenceLap, soloLaps, table } from "./bench";
 import { afterStop, countItems, PILOT, PILOT_FIGHT, season } from "./journal";
 import { speedway } from "./speedway";
+import { stadium } from "./stadium";
 import { steer } from "./steering";
 
 // Замеры боевой гонки: npm run measure -- раздел раздел
@@ -236,13 +241,13 @@ function oil(): void {
     const [racer] = sim.racers;
     const { car } = racer;
     const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
-    if (oiled) sim.arsenal.traps.push(layTrap(track, [], { id: 1, def: patch, owner: "far", x: x + fx * 10, y: y + fy * 10 })!);
+    if (oiled) sim.arsenal.traps.push(trapAt(track, { id: 1, def: patch, owner: "far", x: x + fx * 10, y: y + fy * 10 }));
     launchAt(racer, kmh / 3.6);
     const gas = createCommands();
     const hold = { ...gas, brake: true };
     const along = () => (car.x - x) * fx + (car.y - y) * fy;
-    // Передние колёса касаются пятна раньше середины машины.
-    const edge = 10 - patch.length / 2 - SHERSHEN.length * 0.31;
+    // Передний бампер касается пятна раньше середины машины.
+    const edge = 10 - patch.length / 2 - SHERSHEN.length / 2;
     const at = [0, 0];
     let drop = "–";
     while (at[1] === 0) {
@@ -320,6 +325,129 @@ function rockets(): void {
   );
 }
 
+/** Ловушка в преследователя, который сел на бампер: через сколько тактов после сброса он в ней. */
+function traps(): void {
+  console.log("### Ловушка у бампера: на каком такте после сброса преследователь задет\n");
+  const all = CARS.flatMap((a) => CARS.map((b) => [a, b] as const));
+  const run = (kind: "oil" | "mine", gap: number, kmh: number, closing: number, aside: number): number[] =>
+    all.map(([front, rear]) => {
+      const sim = new Simulation(speedway, [
+        { id: "front", def: front, grid: { at: 300, offset: 0 }, loadout: { front: ROCKET, rear: TRAPS[kind] } },
+        { id: "rear", def: rear, grid: { at: 300 - (front.length + rear.length) / 2 - gap, offset: aside } },
+      ]);
+      const hold = { ...createCommands(), brake: true };
+      while (sim.time < COMBAT.lockSeconds + 0.1) sim.step([hold, hold]);
+      launchAt(sim.racers[0], kmh / 3.6);
+      launchAt(sim.racers[1], (kmh + closing) / 3.6);
+      const gas = createCommands();
+      let at = 0;
+      for (let i = 1; i <= 30 && at === 0; i++) {
+        sim.step([{ ...gas, trap: i === 1 }, gas]);
+        if (sim.racers[1].events.some((e) => e.type === "hurt")) at = i;
+      }
+      sim.dispose();
+      return at;
+    });
+  const span = (ticks: readonly number[]) => (ticks.every((t) => t === 0) ? "не задет" : ticks.some((t) => t === 0) ? `${ticks.filter((t) => t > 0).length} из ${ticks.length}` : Math.min(...ticks) === Math.max(...ticks) ? String(ticks[0]) : `${Math.min(...ticks)}–${Math.max(...ticks)}`);
+  table(
+    ["Ловушка", "Просвет, м", "40 км/ч", "90 км/ч", "124 км/ч", "90, догоняет на 8", "90, отстаёт на 8", "Соседняя полоса, 90"],
+    (["mine", "oil"] as const).flatMap((kind) => [0, 0.25, 0.5, 1, 2].map((gap) => [kind === "mine" ? "Мина" : "Масло", num(gap), span(run(kind, gap, 40, 0, 0)), span(run(kind, gap, 90, 0, 0)), span(run(kind, gap, 124, 0, 0)), span(run(kind, gap, 90, 8, 0)), span(run(kind, gap, 90, -8, 0)), span(run(kind, gap, 90, 0, 4.4))])),
+  );
+}
+
+/** Сила эффектов: скорость сразу после удара, через секунду и путь за четыре секунды, на прямой при 100 км/ч. */
+function effects(): void {
+  console.log("### Что делает каждый эффект при 100 км/ч на прямой, «Шершень»\n");
+  const after = (hit: (me: Racer, other: Racer) => void) => {
+    const sim = new Simulation(speedway, [{ id: "a", def: SHERSHEN, grid: { at: 300, offset: 0 } }, { id: "b", def: SHERSHEN, grid: { at: 60, offset: 0 } }]);
+    const gas = createCommands();
+    const hold = { ...gas, brake: true };
+    while (sim.time < COMBAT.lockSeconds + 0.1) sim.step([hold, hold]);
+    const [me, other] = sim.racers;
+    launchAt(me, 100 / 3.6);
+    const from = me.location.s;
+    hit(me, other);
+    const speeds = [0, 60, 120, 240].map((ticks, i, list) => {
+      for (let t = i === 0 ? 0 : list[i - 1]; t < ticks; t++) sim.step([gas, hold]);
+      return localVelocity(me.car).forward * 3.6;
+    });
+    const way = me.location.s - from;
+    sim.dispose();
+    return { speeds, way };
+  };
+  const { mine, oil } = TRAPS;
+  const plain = after(() => undefined);
+  table(
+    ["Эффект", "Сразу, км/ч", "Через 1 с", "Через 2 с", "Через 4 с", "Путь за 4 с, м"],
+    ([
+      ["Ничего", () => undefined],
+      ["Масло", (me) => void me.slip(oil, 0.5, 0.5)],
+      ["Мина", (me) => void me.takeHit(mine.damage, mine.drag)],
+      ["Мина с пробоем", (me) => { me.fighter.armour = 20; me.takeHit(mine.damage, mine.drag); }],
+      ["ЭМИ", (me) => void me.shock()],
+      ["Волна в центре", (me) => void me.gust({ x: me.car.x - Math.sin(me.car.heading) * 2, y: me.car.y - Math.cos(me.car.heading) * 2 }, 1)],
+      ["Нитро", (me) => { me.fighter.nitro = ITEMS.nitro.seconds; }],
+      ["«Шаленство»", (me) => { me.spur(); me.fighter.frenzy = ITEMS.frenzy.seconds; }],
+    ] as [string, (me: Racer, other: Racer) => void][]).map(([name, hit]) => {
+      const { speeds, way } = after(hit);
+      return [name, ...speeds.map((v) => num(v, 0)), `${num(way, 0)} (${way >= plain.way ? "+" : "−"}${num(Math.abs(way - plain.way), 0)})`];
+    }),
+  );
+}
+
+/** Дрифт на одной дуге и шпильке: лучший вход бота против чистого круга, и круги с дрифтом на трассах. */
+function drift(): void {
+  const lap = (kit: Kit, def: CarDef, skill: BotSkill, spots: readonly DriftSpot[]) => {
+    const sim = new Simulation(kit.track, [{ id: "solo", def, grid: { at: -14, offset: 0 } }], { laps: 2, drift: spots.length > 0 });
+    const [me] = sim.racers;
+    const bot = new Bot(kit.routes, { ...skill, drift: spots }, seeded(3));
+    const cmd = createCommands();
+    let touches = 0;
+    let boosts = 0;
+    let was = 0;
+    while (me.race.finish === null && sim.time < 150) {
+      bot.drive(me, sim.racers, cmd);
+      sim.step([cmd]);
+      touches += me.events.filter((e) => e.type === "touch").length;
+      if (me.drift.boost > was) boosts += 1;
+      was = me.drift.boost;
+    }
+    const time = me.race.laps[1]?.time ?? Infinity;
+    sim.dispose();
+    return { time, touches, boosts };
+  };
+  console.log("### Дрифт на стадионе: два одинаковых поворота за круг, «Шершень»\n");
+  const clean: BotSkill = { pace: 0.95, line: 0.95, reaction: 0.1, mistakes: 0, longWay: 0 };
+  const usual: BotSkill = { ...clean, pace: 0.8, line: 0.7 };
+  table(
+    ["Радиус, м", "Почти идеальный круг, с", "С дрифтом", "Обычный круг, с", "С дрифтом"],
+    [14, 22, 30, 45, 60].map((r) => {
+      const road = stadium(r);
+      const kit = { ...ALL_KITS[0], track: road, routes: buildRoutes(road) };
+      const arc = Math.PI * r;
+      const best = (skill: BotSkill) => {
+        const without = lap(kit, SHERSHEN, skill, []).time;
+        let found = Infinity;
+        for (const rush of [1, 1.1]) for (const early of [0.05, 0.15, 0.25, 0.4]) for (const late of [0.7, 0.85]) {
+          const spots = [160, 320 + arc].map((s): DriftSpot => ({ at: s + early * arc, to: s + late * arc, way: -1, rush, plain: true }));
+          const run = lap(kit, SHERSHEN, skill, spots);
+          if (run.touches === 0 && run.boosts > 1) found = Math.min(found, run.time);
+        }
+        return [num(without), found === Infinity ? "не выходит" : `${found < without ? "−" : "+"}${num(Math.abs(found - without))}`];
+      };
+      return [r, ...best(clean), ...best(usual)];
+    }),
+  );
+  console.log("### Дрифт на трассах: круг бота без него и с ним в выбранных местах, с\n");
+  table(
+    ["Трасса", ...CARS.map((c) => `«${c.name}»`)],
+    KITS.map((kit) => [kit.name, ...CARS.map((def) => {
+      const [off, on] = [[], DRIFT_SPOTS[kit.id]].map((spots) => lap(kit, def, usual, spots).time);
+      return `${num(off)} → ${num(on)}`;
+    })]),
+  );
+}
+
 /** Ящики: журнал 20 гонок на уровень и трассу, одни и те же зёрна. */
 function crates(): void {
   const RACES = 20;
@@ -362,6 +490,29 @@ function crates(): void {
       const own = passes.filter((p) => p.place === place);
       const count = countItems(own.map((p) => p.got));
       return [String(place), String(own.length), ...ITEM_IDS.map((id) => share(count[id], own.length))];
+    }),
+  );
+
+  console.log("### Догнал за 10 с после подбора: был дальше 2 с, стал ближе\n");
+  const chases = seasons.flatMap(({ s }) => s.chases);
+  table(
+    ["Место", "Подборов", "Догнал", "С ускорением", "Из них догнал"],
+    [2, 3, 4].map((place) => {
+      const own = chases.filter((c) => c.place === place);
+      const fast = own.filter((c) => c.item === "nitro" || c.item === "frenzy");
+      return [place, own.length, share(own.filter((c) => c.caught).length, own.length), fast.length, share(fast.filter((c) => c.caught).length, fast.length)];
+    }),
+  );
+
+  console.log("### Таблица шансов и настоящая выдача, %: по файлу / выпало / досталось после замен\n");
+  const drops = seasons.flatMap(({ s }) => s.drops);
+  table(
+    ["Строка", "Подборов", "Ракетой", ...ITEM_IDS],
+    DROP_ROWS.map((row) => {
+      const own = drops.filter((d) => d.chances === row);
+      const of = (n: number) => num((100 * n) / Math.max(1, own.length), 0);
+      const cells = ITEM_IDS.map((id) => `${CHANCES[row][id] ?? 0} / ${of(own.filter((d) => d.rolled === id).length)} / ${of(own.filter((d) => d.item === id).length)}`);
+      return [row, own.length, share(own.filter((d) => d.how === "rocket").length, own.length), ...cells];
     }),
   );
 
@@ -429,6 +580,6 @@ function wins(): void {
   table(["Трасса", "Уровень", ...players.map(([name]) => name)], rows);
 }
 
-const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, rockets, crates, mistake, wins };
+const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, traps, effects, drift, rockets, crates, mistake, wins };
 const asked = args.filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

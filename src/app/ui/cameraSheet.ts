@@ -17,11 +17,15 @@ export interface CameraActions {
   /** live — палец ещё на ползунке: настройку пока не записывать. */
   setDistance(value: number, live: boolean): void;
   setDynamic(on: boolean): void;
+  setStreaks(on: boolean): void;
   closeCamera(): void;
 }
 
 /** «1,05×» */
 export const distanceText = (value: number): string => `${value.toFixed(2).replace(".", ",")}×`;
+
+/** simple — простая графика этого всё равно не показывает. */
+const onOff = (on: boolean, simple: boolean): string => (!on ? "Вимкнено" : simple ? "Вимкнено простою графікою" : "Увімкнено");
 
 /** Камера: вид, дистанция вида сзади и динамический кадр. За панелью виден сам заезд. */
 export class CameraSheet {
@@ -36,6 +40,8 @@ export class CameraSheet {
   private readonly reset: HTMLButtonElement;
   private readonly dynamic: HTMLElement;
   private isDynamic = false;
+  private readonly streaks: HTMLElement;
+  private hasStreaks = false;
 
   constructor(parent: HTMLElement, actions: CameraActions) {
     this.root = el("div", "sheet camera", parent);
@@ -63,6 +69,9 @@ export class CameraSheet {
     const row = button("option", card, "", () => actions.setDynamic(!this.isDynamic));
     el("span", "", row, "Динамічна камера");
     this.dynamic = el("b", "", row);
+    const lines = button("option", card, "", () => actions.setStreaks(!this.hasStreaks));
+    el("span", "", lines, "Смуги по краях");
+    this.streaks = el("b", "", lines);
 
     const foot = el("div", "row", card);
     this.reset = button("second small", foot, "Скинути", () => actions.setDistance(USUAL_DISTANCE, false));
@@ -82,7 +91,9 @@ export class CameraSheet {
     setText(this.tip, behind ? "У заїзді: коліщатко миші або = і −" : "Лише для виду «За машиною»");
     this.reset.disabled = !behind || s.distance === USUAL_DISTANCE;
     this.isDynamic = s.dynamic;
-    setText(this.dynamic, !s.dynamic ? "Вимкнено" : simple ? "Вимкнено простою графікою" : "Увімкнено");
+    setText(this.dynamic, onOff(s.dynamic, simple));
+    this.hasStreaks = s.streaks;
+    setText(this.streaks, onOff(s.streaks, simple));
   }
 
   show(on: boolean): void {

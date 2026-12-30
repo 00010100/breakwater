@@ -15,9 +15,6 @@ export interface Kit {
   routes: readonly Route[];
 }
 
-/** Дольше этого соперников после финиша игрока не ждём, такты. */
-const LIMIT_AFTER = 60 * 120;
-
 export interface TrialRun {
   /** Время трёх кругов, секунды. */
   finish: number;
@@ -52,30 +49,38 @@ export function replayTrial({ track }: Kit, car: CarDef, inputs: Uint8Array): Tr
 export interface RaceRun {
   /** Место игрока, с 1. */
   place: number;
-  finish: number;
-  best: number;
-  /** На каком такте игрок финишировал. */
+  /** null — игрок гонку бросил. */
+  finish: number | null;
+  /** Лучший круг. null — его не было или он не в счёт: доехал один и с ускорением за это. */
+  best: number | null;
+  /** На каком такте игрок финишировал или бросил гонку. */
   ticks: number;
-  /** Порядок машин, когда доехали все. */
+  /** Порядок машин, когда доехали все, и время каждой. null — так и не доехала. */
   order: string[];
+  times: (number | null)[];
 }
 
-/** Гонка с ботами: то же зерно, та же сложность и те же нажатия дают ту же гонку. */
-export function replayRace({ track, routes }: Kit, seed: number, setup: Setup, inputs: Uint8Array, level?: LevelId): RaceRun | null {
-  const match = new Match(track, seed, setup, routes, { level });
+/**
+ * Гонка с ботами: то же зерно, та же сложность и те же нажатия дают ту же гонку.
+ * retired — игрок говорит, что бросил её последним. null — запись этого не подтверждает.
+ */
+export function replayRace({ track, routes }: Kit, seed: number, setup: Setup, inputs: Uint8Array, level?: LevelId, retired = false, drift = false): RaceRun | null {
+  const match = new Match(track, seed, setup, routes, { level, drift });
   const tape = new InputReader(inputs);
   try {
     const { sim, player } = match;
     while (player.race.finish === null) {
       const commands = tape.next();
-      if (!commands) return null;
+      if (!commands) break;
       match.step(commands);
     }
-    const run = { place: sim.placeOf(player), finish: player.race.finish, best: player.race.best!, ticks: sim.tick };
+    const { finish, best } = player.race;
+    // Бросить гонку можно, только когда все соперники уже доехали. Недописанная гонка не в счёт.
+    if (finish === null ? !(retired && match.last) : retired) return null;
+    const run = { place: sim.placeOf(player), finish, best: finish === null ? null : best, ticks: sim.tick };
     // Место уже не изменится, но для кубка важно, кто за кем приехал.
-    const { commands: idle } = new InputReader(new Uint8Array());
-    while (sim.tick < run.ticks + LIMIT_AFTER && sim.racers.some((r) => r.race.finish === null)) match.step(idle);
-    return { ...run, order: sim.order.map((r) => r.id) };
+    if (finish !== null) match.conclude();
+    return { ...run, ...match.result };
   } finally {
     match.sim.dispose();
   }

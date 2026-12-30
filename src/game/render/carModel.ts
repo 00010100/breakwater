@@ -490,11 +490,14 @@ function join(paint: Model, rest: Model): Model {
   return paint;
 }
 
+/** Сколько первых вершин кузова — крашеные панели. */
+export const paintedOf = (body: Model): number => paintedVertices.get(body) ?? 0;
+
 /** Цвета вершин кузова с краской команды. */
 export function repaint(body: Model, color: number): Float32Array {
   const out = Float32Array.from(body.color);
   const c = new THREE.Color(color);
-  const n = paintedVertices.get(body) ?? 0;
+  const n = paintedOf(body);
   for (let i = 0; i < n; i++) {
     out[i * 3] *= c.r;
     out[i * 3 + 1] *= c.g;

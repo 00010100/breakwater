@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
 import { BUKSYR, SHERSHEN, SKAT } from "../src/game/content/cars";
+import { DRIFT_SPOTS } from "../src/game/content/driftSpots";
 import { AUTOPILOT } from "../src/game/content/rivals";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match, STARTER } from "../src/game/match";
@@ -97,7 +98,7 @@ describe("повтор испытания", () => {
   it("физика та же, что в этой версии правил", () => {
     // Если времена изменились, это другая физика: подними SIM_VERSION в
     // src/online/rules.ts и запиши сюда новые числа.
-    expect(SIM_VERSION).toBe(3);
+    expect(SIM_VERSION).toBe(4);
     const ends = TRACK_KITS.map((kit, i) => {
       const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i]);
       const random = seeded(i);
@@ -145,5 +146,25 @@ describe("повтор гонки с ботами", () => {
     const run = replayRace(kit, 77 + i, setup, tape.encode())!;
     expect(run).toMatchObject({ place: place || sim.placeOf(player), finish: player.race.finish, best: player.race.best });
     expect(run.order).toEqual(sim.order.map((r) => r.id));
+  });
+
+  it("гонку с дрифтом повтор без него не воспроизводит", () => {
+    const [kit] = TRACK_KITS;
+    const match = new Match(kit.track, 5, STARTER, kit.routes, { drift: true });
+    const tape = new InputTape();
+    const bot = new Bot(kit.routes, { ...AUTOPILOT, pace: 0.8, drift: DRIFT_SPOTS["terminal-07"] }, seeded(5));
+    const cmd = createCommands();
+    const { sim, player } = match;
+    let boosts = 0;
+    while (sim.time < 240 && player.race.finish === null) {
+      if (sim.countdown === 0) bot.drive(player, sim.racers, cmd, sim.field);
+      tape.push(cmd);
+      match.step(cmd);
+      if (player.drift.boost > 0) boosts += 1;
+    }
+    expect(boosts).toBeGreaterThan(60);
+    const { finish } = player.race;
+    expect(replayRace(kit, 5, STARTER, tape.encode(), undefined, false, true)?.finish).toBe(finish);
+    expect(replayRace(kit, 5, STARTER, tape.encode())?.finish).not.toBe(finish);
   });
 });

@@ -55,8 +55,8 @@ const ALTS: { readonly [K in ModuleId]: Partial<Extract<FrontDef | RearDef, { ki
   shotgun: { range: 18, spread: (5 * Math.PI) / 180 },
   /** Широкое: закрывает больше дороги, но перезаряжается дольше. */
   oil: { width: 4.8 },
-  /** Быстрый взвод: годится против того, кто сидит на бампере, но перезаряжается дольше. */
-  mine: { arm: 0.25 },
+  /** Перехват: ловит чужие ракеты почти во всю полосу, но перезаряжается дольше. */
+  mine: { catch: 2.4 },
 };
 /** Ловушки лежат всю гонку, поэтому платят не временем жизни, а перезарядкой. */
 const SLOWER: ReadonlySet<ModuleId> = new Set<ModuleId>(["oil", "mine"]);

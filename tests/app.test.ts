@@ -125,6 +125,14 @@ describe("настройки", () => {
     expect(loadSettings().camera).toBe("calm");
   });
 
+  it("дрифт выключен, пока игрок его не включит, а полосы по краям видны, пока не выключит", () => {
+    store('{"camera":"calm","races":7}');
+    const settings = loadSettings();
+    expect(settings).toMatchObject({ drift: false, streaks: true, dynamic: false });
+    saveSettings({ ...settings, drift: true, streaks: false });
+    expect(loadSettings()).toMatchObject({ drift: true, streaks: false });
+  });
+
   it("испорченная запись не ломает запуск", () => {
     for (const text of ["", "null", "[1", '{"paint":7,"races":"x","quality":"ultra","trap":"laser"}']) {
       store(text);

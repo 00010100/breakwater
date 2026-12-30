@@ -10,7 +10,7 @@ import { type Kit, type RaceRun, replayRace, replayTrial, type TrialRun } from "
 
 /** Повторить гонку с ботами или испытание. */
 export type Job =
-  | { kind: "race"; track: TrackId; level: LevelId; seed: number; setup: SetupSpec; inputs: Uint8Array }
+  | { kind: "race"; track: TrackId; level: LevelId; seed: number; setup: SetupSpec; drift: boolean; inputs: Uint8Array; retired: boolean }
   | { kind: "trial"; track: TrackId; car: CarId; levels: CarLevels; inputs: Uint8Array };
 export type JobResult<J extends Job = Job> = J extends { kind: "race" } ? RaceRun : TrialRun;
 
@@ -38,7 +38,7 @@ export async function runJob<J extends Job>(job: J): Promise<JobResult<J> | null
   try {
     return (
       job.kind === "race"
-        ? replayRace(kit, job.seed, setupOf(job.setup), job.inputs, job.level)
+        ? replayRace(kit, job.seed, setupOf(job.setup), job.inputs, job.level, job.retired, job.drift)
         : replayTrial(kit, tuneCar(carOf(job.car), job.levels), job.inputs)
     ) as JobResult<J> | null;
   } catch (error) {

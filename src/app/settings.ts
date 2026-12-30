@@ -1,4 +1,5 @@
 import { CAMERA_MODES, type CameraMode, snapDistance, USUAL_DISTANCE } from "../game/render/camera";
+import { DRIFT } from "../game/content/drift";
 import type { SteeringMode } from "./platform/input";
 import { DEFAULT_KEYS, type KeySettings, repairKeys } from "./platform/keymap";
 
@@ -8,6 +9,10 @@ export interface Settings {
   distance: number;
   /** Кадр расширяется на скорости. Выключено: движение кадра укачивает. */
   dynamic: boolean;
+  /** Короткие потоки по краям кадра при нитро и ускорении за дрифт. */
+  streaks: boolean;
+  /** Дрифт: короткое нажатие тормоза в повороте срывает машину в занос. */
+  drift: boolean;
   steering: SteeringMode;
   /** На телефоне есть отдельная кнопка «выбросить предмет». Свайп вниз работает и без неё. */
   dumpButton: boolean;
@@ -41,13 +46,15 @@ const CAMERA_SET = 2;
  * Номер правил, о которых говорят подсказки. Увеличить, когда кнопки или
  * предметы поменялись: кто уже играл, увидит подсказки ещё на одном заезде.
  */
-const RULES_SET = 3;
+const RULES_SET = 4;
 /** Новичку подсказки показывают столько заездов подряд. */
 export const TEACH_RACES = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
   distance: USUAL_DISTANCE,
   dynamic: false,
+  streaks: true,
+  drift: DRIFT.usual,
   steering: "buttons",
   dumpButton: false,
   keys: DEFAULT_KEYS,
@@ -74,6 +81,8 @@ export function loadSettings(): Settings {
       camera: CAMERA_MODES.find((mode) => mode === camera) ?? DEFAULTS.camera,
       distance: snapDistance(saved.distance),
       dynamic: saved.dynamic === true,
+      streaks: saved.streaks !== false,
+      drift: typeof saved.drift === "boolean" ? saved.drift : DEFAULTS.drift,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
       dumpButton: saved.dumpButton === true,
       keys: repairKeys(saved.keys),

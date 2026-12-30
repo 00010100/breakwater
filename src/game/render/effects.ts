@@ -82,29 +82,3 @@ export function ring(inner: number): THREE.BufferGeometry {
   }
   return flat(pos, index);
 }
-
-/** Клин остриём вперёд (к -z), длина 1, ширина 1.3. */
-export const wedge = (): THREE.BufferGeometry =>
-  flat([0, 0, -1, -0.65, 0, 0, 0, 0, -0.25, 0.65, 0, 0], [0, 1, 2, 0, 2, 3]);
-
-/** Четыре уголка вокруг прямоугольника w × l. */
-export function brackets(w: number, l: number, arm = 0.9, thick = 0.28): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const index: number[] = [];
-  const quad = (x0: number, z0: number, x1: number, z1: number) => {
-    const i = pos.length / 3;
-    pos.push(x0, 0, z0, x1, 0, z0, x0, 0, z1, x1, 0, z1);
-    index.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
-  };
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const x = (sx * w) / 2;
-      const z = (sz * l) / 2;
-      const [ax, bx] = [x, x - sx * arm].sort((p, q) => p - q);
-      const [az, bz] = [z, z - sz * arm].sort((p, q) => p - q);
-      quad(ax, Math.min(z, z - sz * thick), bx, Math.max(z, z - sz * thick));
-      quad(Math.min(x, x - sx * thick), az, Math.max(x, x - sx * thick), bz);
-    }
-  }
-  return flat(pos, index);
-}

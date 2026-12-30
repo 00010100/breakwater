@@ -1,4 +1,5 @@
 import type { CarId } from "./cars";
+import { type DriftSpot, type DriftStyle, spotsFor } from "./driftSpots";
 import type { TrackId } from "./tracks";
 import type { FrontId, TrapId } from "./weapons";
 
@@ -14,6 +15,8 @@ export interface BotSkill {
   mistakes: number;
   /** Как часто выбирает длинную ветку развилки, 0–1. */
   longWay: number;
+  /** Где бот дрифтует, если дрифт включён. Без него — нигде. */
+  drift?: readonly DriftSpot[];
 }
 
 /**
@@ -33,7 +36,7 @@ export interface BotFight {
   straightOnly: boolean;
   /** Сколько зарядов не тратит на ракету. */
   reserve: number;
-  /** Сколько секунд терпит преследователя, прежде чем сбросить ловушку. */
+  /** Сколько секунд терпит преследователя, прежде чем сбросить ловушку. Она бьёт сразу, поэтому не спешит. */
   tail: number;
   /** При стольких зарядах и меньше сворачивает на полосу подзарядки. -1 — никогда. */
   recharge: number;
@@ -47,6 +50,8 @@ export interface BotFight {
   defend?: number;
   /** Какую долю подходящих моментов использует, 0–1. Без неё — все. */
   attack?: number;
+  /** Как часто стреляет по ящику на линии огня, 0–1. Что внутри, он не знает. */
+  loot?: number;
   plan?: Plan;
 }
 
@@ -59,7 +64,9 @@ export interface LevelDef {
   /** На сколько круг медленнее чистого круга опытного игрока, доли: от и до. */
   slower: readonly [number, number];
   skill: Pick<BotSkill, "line" | "reaction" | "mistakes">;
-  fight: Pick<BotFight, "attack" | "notice" | "sight" | "recall" | "defend" | "plan">;
+  fight: Pick<BotFight, "attack" | "loot" | "notice" | "sight" | "recall" | "defend" | "plan">;
+  /** Где дрифтует, если дрифт включён. Лёгкий его не умеет. */
+  drift?: DriftStyle;
 }
 
 export const LEVELS: readonly LevelDef[] = [
@@ -75,14 +82,16 @@ export const LEVELS: readonly LevelDef[] = [
     name: "Середньо",
     slower: [0.04, 0.08],
     skill: { line: 0.6, reaction: 0.3, mistakes: 0.6 },
-    fight: { attack: 0.75, notice: 0.8, sight: 32, recall: 48, defend: 0.4, plan: "charge" },
+    fight: { attack: 0.75, loot: 0.35, notice: 0.8, sight: 32, recall: 48, defend: 0.4, plan: "charge" },
+    drift: "plain",
   },
   {
     id: "hard",
     name: "Складно",
     slower: [0, 0.03],
     skill: { line: 0.9, reaction: 0.17, mistakes: 0.3 },
-    fight: { attack: 0.9, notice: 0.92, sight: 48, recall: 70, defend: 0.85, plan: "full" },
+    fight: { attack: 0.9, loot: 0.6, notice: 0.92, sight: 48, recall: 70, defend: 0.85, plan: "full" },
+    drift: "chosen",
   },
 ];
 export const DEFAULT_LEVEL: LevelId = "normal";
@@ -114,7 +123,7 @@ export const RIVALS: readonly RivalDef[] = [
     color: 0xd8432e,
     car: "skat",
     // Агрессор: бережёт ракету для прямой.
-    fight: { front: "rocket", trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 1.2 },
+    fight: { front: "rocket", trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 3 },
     pace: { "terminal-07": [0.67, 0.74, 0.81], "dry-dock": [0.62, 0.72, 0.78], quarry: [0.68, 0.76, 0.82] },
   },
   {
@@ -123,7 +132,7 @@ export const RIVALS: readonly RivalDef[] = [
     color: 0x3b7ddd,
     car: "buksyr",
     // Защитник: держит заряд на масло и льёт его под преследователя.
-    fight: { front: "rocket", trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.8 },
+    fight: { front: "rocket", trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 2 },
     pace: { "terminal-07": [0.6, 0.7, 0.8], "dry-dock": [0.56, 0.7, 0.84], quarry: [0.67, 0.77, 0.85] },
   },
   {
@@ -132,7 +141,7 @@ export const RIVALS: readonly RivalDef[] = [
     color: 0x8fb82e,
     car: "shershen",
     // Технарь: дробовик для ближнего боя, мина тому, кто висит сзади.
-    fight: { front: "shotgun", trap: "mine", aim: 0.55, straightOnly: false, reserve: 0, tail: 0.8 },
+    fight: { front: "shotgun", trap: "mine", aim: 0.55, straightOnly: false, reserve: 0, tail: 2 },
     pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.78], quarry: [0.66, 0.74, 0.8] },
   },
 ];
@@ -142,7 +151,12 @@ export function botOf(rival: RivalDef, id: LevelId, track: TrackId): { skill: Bo
   const level = levelOf(id);
   const paces = rival.pace[track] ?? Object.values(rival.pace)[0];
   return {
-    skill: { ...level.skill, pace: paces[LEVELS.indexOf(level)], longWay: 0 },
+    skill: {
+      ...level.skill,
+      pace: paces[LEVELS.indexOf(level)],
+      longWay: 0,
+      ...(level.drift && { drift: spotsFor(track, level.drift) }),
+    },
     fight: { ...rival.fight, ...level.fight, recharge: { line: -1, charge: 0, full: 1 }[level.fight.plan!] },
   };
 }

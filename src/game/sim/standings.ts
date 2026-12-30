@@ -21,6 +21,20 @@ export const standings = <T extends Placed>(racers: readonly T[]): T[] =>
     return b.distance - a.distance;
   });
 
+/**
+ * На сколько секунд behind отстаёт от ahead в этот миг. Считается по воротам,
+ * которые прошли обе, и растёт само, пока догоняющий едет к воротам, которые
+ * передний уже прошёл. Отстал на круг — Infinity. null — общих ворот ещё не было.
+ */
+export function gapNow(ahead: Placed, behind: Placed, now: number, lap: number): number | null {
+  if (ahead.distance - behind.distance >= lap) return Infinity;
+  const passed = gapSeconds(ahead, behind);
+  const next = ahead.race.splits[behind.race.splits.length];
+  const waiting = next === undefined ? null : now - next;
+  if (passed === null && waiting === null) return null;
+  return Math.round(Math.max(0, passed ?? 0, waiting ?? 0) * 100) / 100;
+}
+
 /** Отставание по времени на последних воротах, которые прошли обе машины. */
 export function gapSeconds(ahead: Placed, behind: Placed): number | null {
   const i = Math.min(ahead.race.splits.length, behind.race.splits.length) - 1;

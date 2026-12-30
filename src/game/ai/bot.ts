@@ -1,13 +1,16 @@
+import { DRIFT } from "../content/drift";
 import type { ItemId } from "../content/items";
 import type { BotFight, BotSkill } from "../content/rivals";
 import { approach, clamp, localVelocity } from "../sim/car";
 import { hypot } from "../sim/math";
+import { type Crate, openAhead } from "../sim/crates";
 import type { Racer } from "../sim/racer";
 import type { Threat } from "../sim/threats";
 import type { Simulation } from "../sim/sim";
 import { MAIN } from "../sim/track";
 import type { Trap } from "../sim/traps";
 import { type Commands, createCommands } from "../sim/types";
+import { Drifter } from "./drifter";
 import { reachFor, steerTo } from "./driver";
 import { type Chaser, Gunner, STRAIGHT } from "./gunner";
 import { ItemUser, type Move, type Outlook } from "./itemUser";
@@ -29,6 +32,12 @@ const SIDE_CLEARANCE = 2.4;
 const ALONGSIDE = 5.2;
 /** Как далеко вперёд замечать соперников. */
 const SIGHT = 32;
+/** Соперник ближе этого позади и впереди мешает дрифтовать, метры. */
+const CROWD = { back: 7, front: 14 };
+/** Ушёл с гоночной линии дальше этого — занос вынесет к борту, метры. */
+const OFF_LINE = 0.8;
+/** С таким рулём занос ещё не начинается. */
+const EASE = DRIFT.steer - 0.02;
 /** Насколько далеко назад виден преследователь. */
 const MIRROR = 32;
 /** За сколько метров до полосы подзарядки начинать на неё сворачивать. */
@@ -45,6 +54,8 @@ const TRAFFIC_WORTH = 0.4;
 const FIGHT_RANGE = 45;
 /** Ракете столько секунд до бота: пора закрываться щитом. */
 const ROCKET_SOON = 0.9;
+/** Ракета за столько секунд до удара уже в радиусе волны. */
+const SWAT_SECONDS = 0.18;
 /** Ракета с дистанции больше этой летит долго: на такой прицел бот не отвечает, метры. */
 const AIM_NEAR = 60;
 /** Ловушку ближе этого уже не объехать, метры. */
@@ -91,8 +102,8 @@ interface Decision {
   at: number;
   lane: number;
   follow: number;
-  /** В кого стрелять. */
-  fireAt: Racer | null;
+  /** В кого или в какой ящик стрелять. */
+  fireAt: Racer | Crate | null;
   trap: boolean;
   /** Применить или выбросить этот предмет. Пока бот нажимал, слот мог смениться. */
   item: ItemId | null;
@@ -111,7 +122,7 @@ interface Goal {
 /** Что летает и лежит на трассе. */
 type Field = Simulation["field"];
 type Row = Field["rows"][number];
-const EMPTY: Field = { traps: [], rockets: [], rows: [] };
+const EMPTY: Field = { traps: [], rockets: [], rows: [], charges: [] };
 const IDLE = createCommands();
 
 /**
@@ -144,6 +155,12 @@ export class Bot {
   private readonly fight: BotFight | null;
   private readonly gunner: Gunner | null;
   private readonly items: ItemUser | null;
+  /** Дрифт. null — бот его не умеет. */
+  private readonly drifter: Drifter | null;
+  /** На прошлом такте бот тормозил. */
+  private braked = false;
+  /** Рядом машина или ловушка на пути: сейчас не до дрифта. */
+  private crowded = false;
   private readonly orders = createCommands();
   /** Куда бот сворачивает, и насколько он уже там, 0–1. */
   private detour: Goal | null = null;
@@ -164,6 +181,7 @@ export class Bot {
     this.fight = fight ?? null;
     this.gunner = fight ? new Gunner(fight, random) : null;
     this.items = fight ? new ItemUser(fight.plan ?? "charge", random) : null;
+    this.drifter = skill.drift ? new Drifter(skill.drift) : null;
     this.route = routes[0];
     this.launch = Math.round((0.1 + random() * 0.25) * 60);
   }
@@ -184,7 +202,8 @@ export class Bot {
       const next = this.pending.shift()!;
       this.follow = next.follow;
       // Пока бот нажимал, цель могла уйти или смениться на ту, что его не видела.
-      out.fire ||= next.fireAt !== null && this.gunner!.locked(next.fireAt);
+      const mark = next.fireAt;
+      out.fire ||= mark !== null && ("race" in mark ? this.gunner!.locked(mark) : self.prize?.crate === mark);
       out.trap ||= next.trap;
       const same = next.item !== null && next.item === self.fighter.item;
       out.boost ||= same && next.move === "use";
@@ -201,6 +220,16 @@ export class Bot {
     const goal = me.r + reachFor(def, speed);
     out.steer = steerTo(def, car, speed, this.route.point(goal, this.offsetAt(goal, this.shift)));
     out.brake = speed > CREEP && this.mustBrake(self, me.r, speed);
+    if (!self.drift.on) return;
+    this.drifter?.drive(self, this.route.point(goal, this.offsetAt(goal, this.shift)), this.busy, out);
+    // Обычное торможение в повороте, пусть и короткое, занос начинать не должно: на отпускании бот чуть распрямляет руль.
+    if (this.braked && !out.brake && !this.drifter?.entering) out.steer = clamp(out.steer, -EASE, EASE);
+    this.braked = out.brake;
+  }
+
+  /** Сейчас не до заноса: рядом соперник, бот объезжает кого-то или едет за ящиком. */
+  private get busy(): boolean {
+    return this.crowded || Math.abs(this.shift) > OFF_LINE || this.pull > 0.15 || this.tick < this.slip.until;
   }
 
   /** Место на своём маршруте. Если машину вытеснили на другую ветку, маршрут меняется. */
@@ -265,6 +294,7 @@ export class Bot {
   ): void {
     const seen = self.ghost ? [] : this.see(all, self, me);
     const hazards = self.ghost ? [] : this.spot(traps, self, me);
+    this.crowded = seen.some((o) => o.gap > -CROWD.back && o.gap < CROWD.front) || hazards.some((h) => h.gap < SIGHT);
     this.chooseDetour(self, me, speed, seen, hazards, rows);
     const held = (this.tick - this.intentSince) / 60 < HOLD_SECONDS;
     const lane = held ? this.intent : this.chooseLane(me, speed, seen, hazards);
@@ -286,7 +316,7 @@ export class Bot {
       at: this.tick + Math.round(this.skill.reaction * 60),
       lane,
       follow: this.followSpeed(me, seen),
-      fireAt: this.orders.fire ? (self.aim?.target ?? null) : null,
+      fireAt: this.orders.fire ? this.gunner!.mark : null,
       trap: this.orders.trap,
       item: move ? self.fighter.item : null,
       move,
@@ -298,6 +328,8 @@ export class Bot {
   private outlook(self: Racer, me: RoutePosition, speed: number, all: readonly Racer[], hazards: readonly Hazard[], threat: Threat | null, rows: readonly Row[]): Outlook {
     const { car } = self;
     const flying = threat !== null && threat.eta! < ROCKET_SOON;
+    const rivals = all.filter((o) => o !== self && o.race.finish === null);
+    const lag = this.skill.reaction;
     const ahead = this.offsetAt(me.r + TRAP_NEAR / 2, this.shift);
     return {
       clear: this.clearAhead(self, me.r, speed),
@@ -305,10 +337,12 @@ export class Bot {
       struck: flying || hazards.some((h) => h.gap < TRAP_NEAR && Math.abs(h.offset - ahead) < h.reach),
       nearest: Math.min(...all.filter((o) => o !== self && o.solid).map((o) => hypot(o.car.x - car.x, o.car.y - car.y))),
       bending: Math.abs(this.route.center(me.r).curvature) > STRAIGHT,
+      swat: threat !== null && threat.eta! > lag && threat.eta! < lag + SWAT_SECONDS,
+      exposed: rivals.length > 0 ? rivals.filter((o) => o.fighter.frenzy === 0 && o.fighter.shield === 0 && o.fighter.grounded === 0).length / rivals.length : 0,
       first: all.every((o) => o === self || (o.race.finish === null && o.distance <= self.distance)),
       row: self.race.lap > 0 && rows.some((row) => {
         const gap = this.route.ahead(me.r, this.route.along(MAIN, row.at)!);
-        return gap > 0 && gap < ROW_NEAR && !self.race.pickups.includes(row.id) && row.crates.some((c) => c.wait === 0);
+        return gap > 0 && gap < ROW_NEAR && openAhead(self, row) && row.crates.some((c) => c.wait === 0);
       }),
       company: all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE),
     };
@@ -417,11 +451,11 @@ export class Bot {
     speed: number,
     seen: readonly Seen[],
     free: (goal: Goal) => boolean,
-    { id, at, crates }: Row,
+    row: Row,
     was: Goal | null,
   ): Goal | null {
-    const { race, fighter } = self;
-    if (!this.fight || race.lap === 0 || race.pickups.includes(id) || fighter.item !== null) return null;
+    const { id, at, crates } = row;
+    if (!this.fight || self.fighter.item !== null || !openAhead(self, row)) return null;
     const plan = this.fight.plan ?? "charge";
     const r = this.route.along(MAIN, at)!;
     const gap = this.route.ahead(me.r, r);
@@ -537,7 +571,8 @@ export class Bot {
   private mustBrake(self: Racer, r: number, speed: number): boolean {
     if (speed > this.follow + 1) return true;
     const { def } = self;
-    const pace = this.skill.pace * (this.tick < this.slip.until ? this.slip.pace : 1);
+    const rush = this.drifter && self.drift.on ? this.drifter.rush(self, this.busy) : 1;
+    const pace = this.skill.pace * (this.tick < this.slip.until ? this.slip.pace : 1) * rush * rush;
     const stopping = (speed * speed) / (2 * def.brakeDecel) + 6;
     for (let d = 0; d <= stopping; d += 2) {
       const usual = this.route.curvature(r + d, this.skill.line, this.shift);

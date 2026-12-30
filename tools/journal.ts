@@ -3,9 +3,10 @@ import { seeded } from "../src/game/ai/random";
 import { ITEM_IDS, type ItemId } from "../src/game/content/items";
 import type { BotFight, BotSkill, LevelId } from "../src/game/content/rivals";
 import { Match, STARTER } from "../src/game/match";
+import type { DropRow } from "../src/game/content/drops";
 import type { Racer } from "../src/game/sim/racer";
 import type { Simulation } from "../src/game/sim/sim";
-import { createCommands } from "../src/game/sim/types";
+import { createCommands, type Grab } from "../src/game/sim/types";
 import type { Kit } from "./bench";
 
 // Журнал ящиков из раздела 8 задания: место перед рядом, сколько ящиков стояло,
@@ -14,6 +15,10 @@ import type { Kit } from "./bench";
 /** Игрок средней руки в гонках-замерах. */
 export const PILOT: BotSkill = { pace: 0.72, line: 0.7, reaction: 0.2, mistakes: 0.5, longWay: 0 };
 export const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
+
+/** Догнал — это не дальше стольких секунд от соперника не позже чем через столько секунд после подбора. */
+const CATCH_SECONDS = 2;
+const CHASE_SECONDS = 10;
 
 /** Проезд машины через ряд. */
 export interface Pass {
@@ -33,7 +38,17 @@ export interface Use {
   before: number | null;
   after: number | null;
 }
+/** Погоня после подбора: отставание в этот миг и вернулась ли машина в две секунды от соперника. */
+export interface Chase {
+  item: ItemId;
+  place: number;
+  gap: number;
+  caught: boolean;
+}
 export interface Season {
+  chases: Chase[];
+  /** Что выпало по таблице, что досталось и как взят ящик. */
+  drops: { chances: DropRow; rolled: ItemId; item: ItemId; how: Grab }[];
   races: number;
   passes: Pass[];
   uses: Use[];
@@ -65,7 +80,7 @@ function behind(sim: Simulation, racer: Racer): number | null {
 
 /** Сыграть races гонок с зёрнами от 1: одни и те же условия для любой версии правил. */
 export function season(kit: Kit, level: LevelId, races: number, pilotSkill: BotSkill = PILOT): Season {
-  const out: Season = { races, passes: [], uses: [], dumped: 0, swapped: 0, finishes: [], comebacks: 0, lastFrenzy: 0, frenzyWins: 0, leads: 0, alone: 0, seconds: 0 };
+  const out: Season = { races, chases: [], drops: [], passes: [], uses: [], dumped: 0, swapped: 0, finishes: [], comebacks: 0, lastFrenzy: 0, frenzyWins: 0, leads: 0, alone: 0, seconds: 0 };
   const { main } = kit.track;
   for (let seed = 1; seed <= races; seed++) {
     const match = new Match(kit.track, seed, STARTER, kit.routes, { level });
@@ -74,6 +89,7 @@ export function season(kit: Kit, level: LevelId, races: number, pilotSkill: BotS
     const cmd = createCommands();
     const near = new Map<string, Pass>();
     const waiting: { at: number; racer: Racer; use: Use }[] = [];
+    const chasing: { until: number; racer: Racer; chase: Chase }[] = [];
     let leader = "";
     let last: Racer | null = null;
     let treat = false;
@@ -112,6 +128,13 @@ export function season(kit: Kit, level: LevelId, races: number, pilotSkill: BotS
           if (e.type === "pickup") {
             const pass = near.get(`${r.id} ${e.row} ${r.race.lap}`);
             if (pass) pass.got = e.item;
+            out.drops.push({ chances: e.chances, rolled: e.rolled, item: e.item, how: e.how });
+            const gap = behind(sim, r);
+            if (gap !== null && gap > CATCH_SECONDS) {
+              const chase: Chase = { item: e.item, place: sim.placeOf(r), gap, caught: false };
+              out.chases.push(chase);
+              chasing.push({ until: sim.time + CHASE_SECONDS, racer: r, chase });
+            }
             if (e.item === "frenzy" && e.place === sim.racers.length) treat = true;
           }
           if (e.type === "dumped") out.dumped += 1;
@@ -124,6 +147,11 @@ export function season(kit: Kit, level: LevelId, races: number, pilotSkill: BotS
         const use: Use = { item: e.item, place: sim.placeOf(racer), before: behind(sim, racer), after: null };
         out.uses.push(use);
         waiting.push({ at: sim.time + 5, racer, use });
+      }
+      for (const { until, racer, chase } of chasing) {
+        if (chase.caught || sim.time > until || racer.race.finish !== null) continue;
+        const gap = behind(sim, racer);
+        chase.caught = sim.placeOf(racer) < chase.place || (gap !== null && gap <= CATCH_SECONDS);
       }
       while (waiting.length > 0 && waiting[0].at <= sim.time) {
         const { racer, use } = waiting.shift()!;

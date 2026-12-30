@@ -3,6 +3,7 @@ import { cssColor, formatGap, formatTime } from "./format";
 
 /** Строка итоговой таблицы: место, имя, своё время, отрыв от победителя, лучший круг. */
 export interface FinalRow {
+  id: string;
   me: boolean;
   color: string;
   cells: string[];
@@ -19,6 +20,7 @@ export function finalRows({ sim, teams, player }: RaceLike, retired = false): Fi
     const me = racer === player;
     const out = retired && me;
     return {
+      id: racer.id,
       me,
       color: cssColor(team.color),
       cells: [

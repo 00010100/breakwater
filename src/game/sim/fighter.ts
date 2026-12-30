@@ -1,7 +1,14 @@
 import { ITEM_IDS, ITEMS, type ItemId } from "../content/items";
-import { COMBAT, type Loadout, type OilDef } from "../content/weapons";
+import { COMBAT, type Drag, type Loadout, type OilDef } from "../content/weapons";
 import type { StateIO } from "./state";
 import type { Denial, HitResult, ModuleSlot, SimEvent } from "./types";
+
+/** Во сколько раз мотор тянет и во сколько раз меняется предел скорости. */
+export interface Push {
+  thrust: number;
+  top: number;
+}
+const CALM: Push = { thrust: 1, top: 1 };
 
 /**
  * Боевое состояние одной машины: заряды, таймеры модулей, предмет, броня и защита.
@@ -20,13 +27,21 @@ export class Fighter {
   immune = 0;
   /** Сколько ещё секунд машина скользит на масле. */
   slide = 0;
+  /** Сколько ещё секунд масло уводит нос, и с какой скоростью, рад/с. Плюс — вправо. */
+  twist = 0;
+  private spin = 0;
+  /** Сколько ещё секунд мотор тянет слабее после мины или масла. */
+  drag = 0;
+  private pull = 1;
   /** Что лежит в третьем слоте. */
   item: ItemId | null = null;
   /** Сколько ещё секунд работают нитро и щит. */
   nitro = 0;
   shield = 0;
-  /** Сколько ещё секунд оружие отключено чужим ЭМИ. */
+  /** Сколько ещё секунд чужой ЭМИ держит скорость, молчит оружие и не берёт новый разряд. */
+  emp = 0;
   jam = 0;
+  grounded = 0;
   /** Сколько ещё секунд длится «Шаленство», и сколько после него возвращается обычный предел. */
   frenzy = 0;
   private calming = 0;
@@ -34,9 +49,9 @@ export class Fighter {
   /** Секунд накоплено до следующего заряда. */
   private charging = 0;
   private grip = 1;
-  private pull = 1;
+  private fade = 0;
   /** Сколько секунд назад машина получила урон. */
-  private sinceHurt = Infinity;
+  sinceHurt = Infinity;
   private oilBlock = 0;
 
   constructor(loadout: Loadout, maxArmour: number) {
@@ -80,18 +95,26 @@ export class Fighter {
     if (item === "frenzy") {
       this.frenzy = ITEMS.frenzy.seconds;
       this.slide = 0;
+      this.twist = 0;
+      this.drag = 0;
       this.jam = 0;
+      this.emp = 0;
     }
     if (item === "repair") events.push({ type: "patched", armour: this.repair(ITEMS.repair.armour) });
     return item;
   }
 
-  /** Защита от одного воздействия: щит на этом кончается, а в «Шаленстві» не тратится. null — защиты нет. */
-  guard(): "immune" | "blocked" | null {
+  /** Чем машина сейчас закрыта от одного воздействия. null — ничем. */
+  get cover(): "immune" | "blocked" | null {
     if (this.immune > 0 || this.frenzy > 0) return "immune";
-    if (this.shield === 0) return null;
-    this.shield = 0;
-    return "blocked";
+    return this.shield > 0 ? "blocked" : null;
+  }
+
+  /** Защититься от воздействия: щит на этом кончается, а в «Шаленстві» не тратится. */
+  guard(): "immune" | "blocked" | null {
+    const { cover } = this;
+    if (cover === "blocked") this.shield = 0;
+    return cover;
   }
 
   /** Полоса подзарядки. */
@@ -115,37 +138,64 @@ export class Fighter {
     if (added > 0) events.push({ type: "patched", armour: added });
   }
 
-  /** Попадание. keep — какая доля скорости остаётся сразу после него. */
-  hit(damage: number): { result: HitResult; keep: number } {
+  /** Попадание. drag — как оно тормозит, если броня выдержит. keep — какая доля хода остаётся сразу. */
+  hit(damage: number, drag?: Drag): { result: HitResult; keep: number } {
     const guard = this.guard();
     if (guard) return { result: guard, keep: 1 };
-    // Несколько попаданий подряд тормозят как одно.
-    const slowed = this.sinceHurt < COMBAT.hit.gap;
     this.sinceHurt = 0;
     this.armour = Math.max(0, this.armour - damage);
-    if (this.armour > 0) return { result: "hit", keep: slowed ? 1 : COMBAT.hit.speed };
+    if (this.armour > 0) {
+      if (drag) this.hold(drag);
+      return { result: "hit", keep: drag?.keep ?? COMBAT.hit.speed };
+    }
+    // Пробой сильнее любого другого штрафа и заменяет их все.
     const { breach } = COMBAT;
     this.breach = breach.seconds;
     this.immune = breach.immunity;
+    this.drag = 0;
     this.slide = 0;
-    // Толчок от попадания, которое было только что, уже входит в эти 45 %.
-    return { result: "breach", keep: slowed ? breach.speed / COMBAT.hit.speed : breach.speed };
+    this.twist = 0;
+    return { result: "breach", keep: breach.speed };
+  }
+
+  /** Мотор слабеет. Если он уже слаб, действует более сильное и более долгое. */
+  private hold({ thrust, seconds }: Drag): void {
+    this.pull = this.drag > 0 ? Math.min(this.pull, thrust) : thrust;
+    this.drag = Math.max(this.drag, seconds);
   }
 
   /** Наехала на масло. null — масло сейчас не действует. */
   slip(oil: OilDef): HitResult | null {
     if (this.immune > 0 || this.frenzy > 0 || this.oilBlock > 0) return null;
     if (this.guard()) return "blocked";
+    this.hold(oil.drag);
     this.grip = oil.grip;
-    this.pull = oil.thrust;
+    this.fade = oil.fade;
     this.slide = oil.slide;
     this.oilBlock = oil.block;
     return "hit";
   }
 
-  /** Доля бокового сцепления: на масле шины держат хуже. */
+  /** Масло уводит нос: на angle радиан за seconds секунд. */
+  turn(angle: number, seconds: number): void {
+    this.twist = seconds;
+    this.spin = angle / seconds;
+  }
+
+  /** Разряд ЭМИ прошёл. */
+  short(): void {
+    this.emp = ITEMS.emp.seconds;
+    this.jam = ITEMS.emp.lock;
+  }
+
+  /** Доля бокового сцепления: на масле шины держат хуже, а под конец сцепление плавно возвращается. */
   get tyreGrip(): number {
-    return this.slide > 0 ? this.grip : 1;
+    return this.slide > 0 ? 1 + (this.grip - 1) * Math.min(1, this.slide / this.fade) : 1;
+  }
+
+  /** С какой скоростью масло сейчас уводит нос, рад/с. */
+  get swerve(): number {
+    return this.twist > 0 ? this.spin : 0;
   }
 
   /** Насколько «Шаленство» сейчас в силе: 1, а в конце плавно к нулю. */
@@ -153,19 +203,29 @@ export class Fighter {
     return this.frenzy > 0 ? 1 : this.calming / ITEMS.frenzy.fade;
   }
 
-  /** Сопротивление воздуха в «Шаленстві»: при его тяге предел скорости выше ровно в top раз. */
-  get air(): number {
-    const { thrust, top } = ITEMS.frenzy;
-    return 1 + (thrust / (top * top) - 1) * this.rage;
+  /** Ускорение: из нитро, «Шаленства» и дрифта extra действует сильнейшее, они не складываются. */
+  private boost(extra: Push): Push {
+    const { nitro, frenzy } = ITEMS;
+    const calm = this.rage;
+    return {
+      thrust: Math.max(extra.thrust, this.nitro > 0 ? nitro.thrust : 1, 1 + (frenzy.thrust - 1) * calm),
+      top: Math.max(extra.top, this.nitro > 0 ? nitro.top : 1, 1 + (frenzy.top - 1) * calm),
+    };
   }
 
-  /**
-   * Доля тяги: мотор слабеет после пробоя, в масле ведущие колёса буксуют, а
-   * нитро и «Шаленство» добавляют к тому, что есть. Из них двоих действует большее.
-   */
-  get thrust(): number {
-    const boost = Math.max(this.nitro > 0 ? ITEMS.nitro.thrust : 1, 1 + (ITEMS.frenzy.thrust - 1) * this.rage);
-    return boost * Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.slide > 0 ? this.pull : 1);
+  /** Замедление: из пробоя, мины с маслом и ЭМИ действует сильнейшее, они тоже не складываются. */
+  private get burden(): Push {
+    // Слабый мотор сам опускает предел: сопротивление воздуха растёт как квадрат скорости.
+    const thrust = Math.min(this.breach > 0 ? COMBAT.breach.thrust : 1, this.drag > 0 ? this.pull : 1);
+    const top = Math.sqrt(thrust);
+    return this.emp > 0 ? { thrust: Math.min(thrust, ITEMS.emp.thrust), top: Math.min(top, ITEMS.emp.top) } : { thrust, top };
+  }
+
+  /** Во сколько раз бой меняет тягу и предел скорости. extra — ускорение после дрифта. */
+  push(extra: Push = CALM): Push {
+    const boost = this.boost(extra);
+    const burden = this.burden;
+    return { thrust: boost.thrust * burden.thrust, top: boost.top * burden.top };
   }
 
   sync(io: StateIO): void {
@@ -176,15 +236,21 @@ export class Fighter {
     this.breach = io.num(this.breach);
     this.immune = io.num(this.immune);
     this.slide = io.num(this.slide);
+    this.twist = io.num(this.twist);
+    this.spin = io.num(this.spin);
+    this.drag = io.num(this.drag);
+    this.pull = io.num(this.pull);
     this.charging = io.num(this.charging);
     this.grip = io.num(this.grip);
-    this.pull = io.num(this.pull);
+    this.fade = io.num(this.fade);
     this.sinceHurt = io.num(this.sinceHurt);
     this.oilBlock = io.num(this.oilBlock);
     this.item = ITEM_IDS[io.int(this.item === null ? ITEM_IDS.length : ITEM_IDS.indexOf(this.item))] ?? null;
     this.nitro = io.num(this.nitro);
     this.shield = io.num(this.shield);
+    this.emp = io.num(this.emp);
     this.jam = io.num(this.jam);
+    this.grounded = io.num(this.grounded);
     this.frenzy = io.num(this.frenzy);
     this.calming = io.num(this.calming);
   }
@@ -194,17 +260,22 @@ export class Fighter {
     for (const e of events) if (e.type === "strip") this.addCharge();
     if (events.some((e) => e.type === "lap")) this.lapRepair(events);
 
-    this.cooldown.front = Math.max(0, this.cooldown.front - dt);
-    this.cooldown.rear = Math.max(0, this.cooldown.rear - dt);
-    this.immune = Math.max(0, this.immune - dt);
-    this.slide = Math.max(0, this.slide - dt);
-    this.oilBlock = Math.max(0, this.oilBlock - dt);
-    this.nitro = Math.max(0, this.nitro - dt);
-    this.shield = Math.max(0, this.shield - dt);
-    this.jam = Math.max(0, this.jam - dt);
-    this.calming = Math.max(0, this.calming - dt);
+    const down = (left: number) => Math.max(0, left - dt);
+    this.cooldown.front = down(this.cooldown.front);
+    this.cooldown.rear = down(this.cooldown.rear);
+    this.immune = down(this.immune);
+    this.slide = down(this.slide);
+    this.twist = down(this.twist);
+    this.drag = down(this.drag);
+    this.oilBlock = down(this.oilBlock);
+    this.nitro = down(this.nitro);
+    this.shield = down(this.shield);
+    this.emp = down(this.emp);
+    this.jam = down(this.jam);
+    this.grounded = down(this.grounded);
+    this.calming = down(this.calming);
     if (this.frenzy > 0) {
-      this.frenzy = Math.max(0, this.frenzy - dt);
+      this.frenzy = down(this.frenzy);
       if (this.frenzy === 0) {
         this.calming = ITEMS.frenzy.fade;
         events.push({ type: "calmed" });
@@ -212,7 +283,7 @@ export class Fighter {
     }
     this.sinceHurt += dt;
     if (this.breach > 0) {
-      this.breach = Math.max(0, this.breach - dt);
+      this.breach = down(this.breach);
       if (this.breach === 0) {
         this.armour = this.maxArmour;
         events.push({ type: "repaired" });

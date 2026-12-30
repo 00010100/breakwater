@@ -23,6 +23,8 @@ export interface RaceOptions {
   items?: boolean;
   /** Зерно гонки: от него зависит, что в ящиках. */
   seed?: number;
+  /** Машины умеют дрифтовать. */
+  drift?: boolean;
 }
 
 /** Заезд нескольких машин по одной трассе: общая физика, отсчёт, места. */
@@ -45,6 +47,7 @@ export class Simulation {
   /** На трассе стоят ящики. */
   readonly items: boolean;
   private seed: number;
+  drift: boolean;
   private readonly countdownTicks: number;
   private world!: RAPIER.World;
   private queue!: RAPIER.EventQueue;
@@ -55,6 +58,7 @@ export class Simulation {
     this.laps = options.laps ?? Infinity;
     this.items = options.items ?? false;
     this.seed = options.seed ?? 0;
+    this.drift = options.drift ?? false;
     this.countdownTicks = Math.round((options.countdown ?? 0) / SIM_DT);
     this.build(entries);
   }
@@ -79,11 +83,11 @@ export class Simulation {
       this.world.createCollider(desc);
     }
 
-    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps));
+    this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps, this.drift));
     this.byCollider = new Map(this.racers.map((r) => [r.collider, r]));
     this.order = standings(this.racers);
-    this.crates = new Crates(this.track, this.racers, this.seed, this.items);
-    this.arsenal = new Arsenal(this.track, this.racers, this.crates.rows);
+    this.crates = new Crates(this.track, this.racers, this.seed, this.items, this.laps);
+    this.arsenal = new Arsenal(this.track, this.racers, this.crates, this.seed);
     this.events = [];
   }
 
@@ -91,9 +95,10 @@ export class Simulation {
    * Начать заново. Мир физики создаётся с нуля, поэтому от прошлого заезда
    * ничего не остаётся, а трасса и её модель используются те же.
    */
-  restart(entries: readonly RacerEntry[] = this.entries, seed = this.seed): void {
+  restart(entries: readonly RacerEntry[] = this.entries, seed = this.seed, drift = this.drift): void {
     this.dispose();
     this.seed = seed;
+    this.drift = drift;
     this.build(entries);
   }
 
@@ -107,8 +112,8 @@ export class Simulation {
   }
 
   /** Что летает и лежит на трассе: это видят все. */
-  get field(): { traps: Arsenal["traps"]; rockets: Arsenal["rockets"]; rows: Crates["rows"] } {
-    return { traps: this.arsenal.traps, rockets: this.arsenal.rockets, rows: this.crates.rows };
+  get field(): { traps: Arsenal["traps"]; rockets: Arsenal["rockets"]; rows: Crates["rows"]; charges: Arsenal["charges"] } {
+    return { traps: this.arsenal.traps, rockets: this.arsenal.rockets, rows: this.crates.rows, charges: this.arsenal.charges };
   }
 
   /** Место машины, с 1. */
@@ -118,7 +123,8 @@ export class Simulation {
 
   /**
    * Один такт: команды → тяга, тормоз и сцепление, пуски и сбросы → физика →
-   * попадания → ворота и правила → заряды → ящики → места и прицелы.
+   * попадания и касания ящиков → ворота и правила → заряды → предметы из ящиков →
+   * места и прицелы.
    */
   step(commands: readonly Commands[]): void {
     for (const r of this.racers) r.events = [];
@@ -140,7 +146,7 @@ export class Simulation {
     this.racers.forEach((r, i) => r.finishStep(commands[i], SIM_DT, this.racers));
     this.crates.update(this.events);
     this.order = standings(this.racers);
-    this.crates.crown(this.order[0]);
+    this.crates.revise(this.order);
     this.arsenal.aim();
   }
 

@@ -1,6 +1,7 @@
 import type { BotFight } from "../content/rivals";
 import { COMBAT } from "../content/weapons";
 import { cos, sin } from "../sim/math";
+import type { Crate } from "../sim/crates";
 import type { Racer } from "../sim/racer";
 import type { Threat } from "../sim/threats";
 import type { Commands, ModuleSlot } from "../sim/types";
@@ -14,15 +15,15 @@ export interface Chaser {
   aside: number;
 }
 
-/**
- * Где преследователь должен быть, чтобы ловушка имела смысл, метры назад.
- * Мина взводится 0,6 с, поэтому вплотную она бесполезна.
- */
-const TRAP_WINDOW = { oil: [4.5, 18], mine: [11, 30] } as const;
-/** Ближе этого преследователь проедет раньше, чем ловушка подействует, метры. */
+/** До скольких метров назад ловушка имеет смысл: дальше преследователь успеет объехать. Вплотную лучше всего. */
+const TRAP_REACH = { oil: 10, mine: 7 } as const;
+/** Ближе этого вбок преследователь въедет в ловушку, метры. */
+const TRAP_ASIDE = { oil: 2.3, mine: 2 } as const;
+/** Приманку у ящиков оставляют тому, кто ещё не видит её за кормой, метры. */
 const BAIT_GAP = 8;
-/** Дальше вбок ловушка в преследователя не попадёт. */
-const TRAP_ASIDE = 3;
+/** На ящик, до которого столько метров, ракету не тратят: ближе его возьмёт кузов, а дальше успеют другие. */
+const LOOT_FROM = 18;
+const LOOT_TO = 110;
 /** Кривизна дороги, при которой участок считается прямым, 1/м. */
 export const STRAIGHT = 0.012;
 /** Мину успеет встретить ракета, которой лететь от стольких до стольких секунд. */
@@ -74,6 +75,9 @@ export class Gunner {
   private readonly answers = new Map<number, boolean>();
   private readonly shot = new Chance();
   private readonly drop = new Chance();
+  private readonly treat = new Chance();
+  /** Во что бот решил стрелять: в машину или в ящик. */
+  mark: Racer | Crate | null = null;
   /**
    * Пауза после выстрела, чтобы не выпустить всё сразу. Первая случайная:
    * иначе в начале каждой гонки все стреляли бы в один и тот же миг.
@@ -98,6 +102,14 @@ export class Gunner {
     this.shot.watch(target !== null && target.fighter.immune === 0, self.fighter.denial("front") === null, this.share, this.random, dt);
   }
 
+  /** Ящик на линии огня стоит заряда: дольше ехать, чем лететь ракете. Решение одно на каждый случай. */
+  private wantsLoot(self: Racer, dt: number): boolean {
+    const { prize, fighter } = self;
+    const worth = prize !== null && prize.distance > LOOT_FROM && prize.distance < LOOT_TO;
+    this.treat.watch(worth, fighter.denial("front") === null, this.fight.loot ?? 0, this.random, dt);
+    return worth && this.treat.taken && fighter.energy > this.fight.reserve;
+  }
+
   private get share(): number {
     return this.fight.attack ?? 1;
   }
@@ -114,6 +126,7 @@ export class Gunner {
    */
   think(self: Racer, dt: number, chasers: readonly Chaser[], bend: number, here: number, bait: boolean, threat: Threat | null, out: Commands): void {
     this.watchTail(self, dt, chasers);
+    const loot = this.wantsLoot(self, dt);
     if (!self.canFight) return;
     // Защита не ждёт паузы между выстрелами, но заряд и перезарядка нужны и ей.
     if (this.defends(self, threat)) return this.use("rear", out);
@@ -121,7 +134,8 @@ export class Gunner {
     if (this.rest > 0) return;
     // Средний бережёт ракету до выхода из поворота: там цель идёт прямо. Дробь бьёт вплотную, ей всё равно.
     const patient = this.fight.plan === "charge" && self.fighter.loadout.front.kind === "rocket" && self.fighter.energy < COMBAT.energy.max;
-    if (!(patient && here > STRAIGHT) && this.wantsShot(self, bend)) this.use("front", out);
+    if (!(patient && here > STRAIGHT) && this.wantsShot(self, bend)) this.shoot(this.target, out);
+    else if (loot) this.shoot(self.prize!.crate, out);
     else if (this.wantsTrap(self) || (bait && this.baits(self, chasers))) this.use("rear", out);
   }
 
@@ -144,6 +158,11 @@ export class Gunner {
     return answer;
   }
 
+  private shoot(mark: Racer | Crate | null, out: Commands): void {
+    this.mark = mark;
+    this.use("front", out);
+  }
+
   private use(slot: ModuleSlot, out: Commands): void {
     if (slot === "front") out.fire = true;
     else out.trap = true;
@@ -151,8 +170,8 @@ export class Gunner {
   }
 
   private watchTail(self: Racer, dt: number, chasers: readonly Chaser[]): void {
-    const [from, to] = TRAP_WINDOW[self.fighter.loadout.rear.kind];
-    const close = chasers.some((c) => c.behind >= from && c.behind <= to && c.aside <= TRAP_ASIDE);
+    const { kind } = self.fighter.loadout.rear;
+    const close = chasers.some((c) => c.behind <= TRAP_REACH[kind] && c.aside <= TRAP_ASIDE[kind]);
     this.tailed = close ? this.tailed + dt : Math.max(0, this.tailed - 2 * dt);
     this.drop.watch(close, self.fighter.denial("rear") === null, this.share, this.random, dt);
   }

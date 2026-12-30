@@ -21,14 +21,18 @@ export interface Outlook {
   nearest: number;
   /** Дорога под колёсами изгибается: столкнуть здесь проще всего. */
   bending: boolean;
+  /** Ракета будет рядом как раз тогда, когда бот нажмёт: волна её собьёт. */
+  swat: boolean;
+  /** Какую долю едущих соперников сейчас возьмёт ЭМИ, 0–1. */
+  exposed: number;
 }
 
 /** Нитро: столько метров без торможения нужно, чтобы ускорение не пропало перед поворотом. */
 const CLEAR = { charge: 50, full: 70 } as const;
-/** Ближе этого импульс толкает почти в полную силу, метры. */
-const SHOVE_FROM = 5;
-/** А ЭМИ достаёт с запасом отсюда. */
-const JAM_FROM = 8;
+/** Ближе этого волна бьёт почти в полную силу, метры. */
+const SHOVE_FROM = 5.5;
+/** ЭМИ достаёт всех, но жать его сразу после подбора незачем, секунды. */
+const JAM_AFTER = { charge: 1.5, full: 0.6 } as const;
 /** Что сделать с предметом. */
 export type Move = "use" | "dump";
 
@@ -108,11 +112,12 @@ export class ItemUser {
         return mark !== null && mark.fighter.immune === 0 && (plan === "charge" || mark.fighter.shield === 0);
       }
       case "emp":
-        // Сильный глушит того, кто в него целится, средний — любого рядом.
-        return outlook.nearest < JAM_FROM && (plan === "charge" || outlook.aimed || overdue);
+        // Тормозит всех сразу. Сильный отвечает им на прицел, а лидером придерживает: догонять ему некого.
+        if (this.held < JAM_AFTER[plan] || outlook.exposed < 0.5) return false;
+        return plan === "charge" || outlook.aimed || !outlook.first || overdue;
       case "impulse":
-        // Сильный ждёт поворота: там толчок уносит дальше.
-        return outlook.nearest < SHOVE_FROM && (plan === "charge" || outlook.bending || overdue);
+        // Сильный ждёт поворота, где толчок уносит дальше, или сбивает ракету на подлёте.
+        return (plan === "full" && outlook.swat) || (outlook.nearest < SHOVE_FROM && (plan === "charge" || outlook.bending || overdue));
       default:
         return false;
     }

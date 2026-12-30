@@ -1,5 +1,6 @@
 import type { CarDef } from "../content/cars";
 import { cos, fade, sin, tan } from "./math";
+import type { Loose } from "./drift";
 import type { CarState, Commands } from "./types";
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -42,9 +43,13 @@ export interface Condition {
   air: number;
   /** Трение о борт: какую долю скорости оно снимает за секунду, 1/с. */
   scrape: number;
+  /** Насколько нос уводит сам, рад/с. Плюс — вправо. Руль в другую сторону это гасит. */
+  swerve: number;
+  /** Управляемый занос. null — машина держит дорогу. */
+  loose: Loose | null;
 }
 
-export const HEALTHY: Readonly<Condition> = { grip: 1, thrust: 1, speed: 1, air: 1, scrape: 0 };
+export const HEALTHY: Readonly<Condition> = { grip: 1, thrust: 1, speed: 1, air: 1, scrape: 0, swerve: 0, loose: null };
 
 /** За сколько секунд тяга возвращается после тормоза. */
 export const THROTTLE_SECONDS = 0.15;
@@ -99,19 +104,21 @@ export function drive(
 
   const sliding = smoothstep(def.slideFrom, def.slideFull, Math.abs(lateral));
   // На масле колёса поворачиваются как обычно, но вбок почти не держат.
-  const grip = (def.grip + (def.slideGrip - def.grip) * sliding) * condition.grip;
+  const { loose } = condition;
+  const grip = loose ? loose.grip * condition.grip : (def.grip + (def.slideGrip - def.grip) * sliding) * condition.grip;
   const l = approach(lateral, 0, grip * dt);
+  if (loose) f += loose.keep * Math.abs(lateral - l) * (Math.abs(lateral) / Math.max(5, Math.abs(forward)));
 
-  const targetYaw = Math.sign(f) * steer * maxYawRate(def, f, cmd.brake);
+  const targetYaw = Math.sign(f) * steer * maxYawRate(def, f, cmd.brake) * (loose?.turn ?? 1);
   // Поворот и скольжение съедают скорость.
-  const cornering = Math.min(Math.abs(f * targetYaw), grip) + Math.abs(lateral);
+  const cornering = Math.min(Math.abs(f * targetYaw), grip) + Math.abs(lateral) * (loose?.drag ?? 1);
   f = approach(f, 0, def.cornerDrag * cornering * dt);
 
   // На скорости у борта машину поворачивает только водитель. В тупике кузов
   // поддаётся борту: иначе он так и стоял бы, упёршись носом.
   const deadEnd = car.touchingWall && Math.abs(forward) < DEAD_END_SPEED;
   const yawAccel = def.yawAccel * (deadEnd ? 0.35 : 1);
-  const dYaw = clamp(targetYaw - car.yawRate, -yawAccel * dt, yawAccel * dt);
+  const dYaw = clamp(targetYaw + condition.swerve - car.yawRate, -yawAccel * dt, yawAccel * dt);
 
   const fx = sin(car.heading);
   const fy = cos(car.heading);

@@ -88,6 +88,8 @@ export class Particles {
           vec2 cell = vec2(mod(aLook.y, 2.0), floor(aLook.y / 2.0));
           vUv = (cell + clamp(uv, 0.01, 0.99)) * 0.5;
           vTone = aTone;
+          // Клуб у самого объектива закрыл бы весь кадр: вблизи камеры с перспективой он тает.
+          if (projectionMatrix[2][3] < -0.5) vTone.a *= smoothstep(aPlace.w * 0.8 + 1.0, aPlace.w * 1.5 + 3.5, -p.z);
           vGlow = aLook.z;
         }`,
       fragmentShader: /* glsl */ `

@@ -1,11 +1,36 @@
-import { carOf } from "../game/content/cars";
+import { type CarId, carOf } from "../game/content/cars";
 import { REWARDS } from "../game/content/economy";
 import { DEFAULT_LEVEL, type LevelId, PLAYER } from "../game/content/rivals";
-import { type TrackId, trackInfo } from "../game/content/tracks";
-import { CUP_TRACKS, type CupRow } from "../game/cup";
+import type { TrackId } from "../game/content/tracks";
+import { CUP_POINTS, CUP_TRACKS, type CupRecord } from "../game/cup";
 import type { Match } from "../game/match";
 import type { Offer, Profile } from "./profile";
 import { MODULE_NAME, PART_NAME, roman } from "./ui/words";
+
+/** Строка зачёта после этапа. */
+export interface StandingRow {
+  id: string;
+  points: number;
+  /** Очки за этот этап. */
+  gained: number;
+  /** Место в кубке до этого этапа. 0 — это первый этап. */
+  was: number;
+}
+
+/** Что изменил в кубке этот этап. */
+export interface CupOutcome {
+  /** Номер этапа с 1 и сколько их всего. */
+  stage: number;
+  stages: number;
+  /** Место и очки игрока на этапе. */
+  place: number;
+  gained: number;
+  /** Место и очки игрока в кубке. */
+  total: { place: number; points: number };
+  rows: readonly StandingRow[];
+  /** Все этапы пройдены: вот итог. */
+  record: CupRecord | null;
+}
 
 /** Что рассказать после финиша кроме таблицы гонки. */
 export interface Outcome {
@@ -18,14 +43,12 @@ export interface Outcome {
   news: string;
   /** На что уже хватает денег. */
   offer: string;
-  cup: { rows: readonly CupRow[]; race: number; races: number; verdict: string } | null;
+  cup: CupOutcome | null;
   /** Надпись на главной кнопке. */
   onward: string;
   /** Заезд закончен раньше финиша: последнее место, но ни времени, ни рекорда, ни награды. */
   retired: boolean;
 }
-
-export const CUP_WON = "Кубок твій!";
 
 const offerText = (profile: Profile, offer: Offer | null): string => {
   if (!offer) return "";
@@ -35,112 +58,140 @@ const offerText = (profile: Profile, offer: Offer | null): string => {
   return `вистачає на ${MODULE_NAME[offer.module].toLowerCase()}${own ? ` ${roman(own.level + 1)}` : ""}`;
 };
 
+/** Условия заезда, которые важны для записи. */
+export interface Entry {
+  mode: "single" | "cup";
+  track: TrackId;
+  level: LevelId;
+  car: CarId;
+  /** Номер кубка: у сервера он из билета. */
+  cup: string;
+  /** Награды не будет: сервер не выдал билет. */
+  unpaid?: boolean;
+}
+
+/** Номер кубка, который ведёт сам браузер. */
+export const localCup = (now = Date.now(), random = Math.random()): string => `local-${now.toString(36)}-${Math.floor(random * 36 ** 6).toString(36)}`;
+
 /**
- * Записывает итог заезда в профиль: награду один раз на финише игрока, а
- * таблицу кубка — пока соперники доезжают и порядок ещё меняется.
+ * Записывает итог заезда в профиль, один раз. Обычную гонку — на финише игрока,
+ * а этап кубка — когда известны места всех четверых.
  */
 export class RaceBook {
   outcome: Outcome | null = null;
   /** null — заезд уже закрыт: пока грузится следующая трасса, прошлый финиш не считается снова. */
   private profile: Profile | null = null;
-  private track: TrackId = "";
-  /** Номер гонки кубка. null — обычный заезд. */
+  private entry: Entry = { mode: "single", track: "", level: DEFAULT_LEVEL, car: "", cup: "" };
+  /** Номер этапа кубка, с 0. null — обычный заезд. */
   private round: number | null = null;
-  private level: LevelId = DEFAULT_LEVEL;
-  private order = "";
-  /** Награды не будет: сервер не выдал билет. */
-  private unpaid = false;
 
-  /** Начался новый заезд. unpaid — в профиль он не пойдёт. */
-  open(profile: Profile, mode: "single" | "cup", track: TrackId, level: LevelId, unpaid = false): void {
+  /** Начался новый заезд. */
+  open(profile: Profile, entry: Entry): void {
     this.leave();
-    this.level = level;
-    this.unpaid = unpaid;
+    this.entry = entry;
     this.profile = profile;
-    this.track = track;
-    this.round = mode === "cup" ? profile.cupRace : null;
+    this.round = entry.mode === "cup" ? profile.cupRace : null;
   }
 
-  /** Гонка кубка: её результат окончательный, переиграть после финиша нельзя. */
+  /** Этап кубка: его результат окончательный, переиграть после записи нельзя. */
   get final(): boolean {
-    return this.outcome !== null && !this.outcome.retired && this.round !== null;
+    return this.round !== null && this.outcome !== null && this.outcome.cup !== null;
+  }
+
+  /** Игрок финишировал в кубке, а места остальных ещё считаются. */
+  counting({ player }: Match): boolean {
+    return this.profile !== null && this.round !== null && this.outcome === null && player.race.finish !== null;
   }
 
   /** Вызывать после каждого кадра заезда. */
-  watch({ sim, player }: Match): void {
-    const { profile, round } = this;
-    if (player.race.finish === null || !profile || this.outcome?.retired) return;
-    if (!this.outcome) {
-      const { reward, mine } = this.unpaid
-        ? { reward: 0, mine: false }
-        : profile.finishRace(sim.placeOf(player), this.track, player.race.best);
+  watch(match: Match): void {
+    const { profile, round, entry } = this;
+    const { player, sim } = match;
+    if (player.race.finish === null || !profile || this.outcome) return;
+    if (round !== null && !match.settled) return;
+    const place = sim.placeOf(player);
+    profile.together(() => {
+      const before = round === null ? null : this.standings(profile);
+      const { reward, mine } = entry.unpaid ? { reward: 0, mine: false } : profile.finishRace(place, entry.track, player.race.best);
+      const cup = round === null || !before ? null : this.stage(profile, round, match, before);
       this.outcome = {
-        reward: profile.free || this.unpaid ? null : reward,
-        why: this.unpaid ? "Сервер не відповідав" : "Вільний вибір",
+        reward: profile.free || entry.unpaid ? null : reward,
+        why: entry.unpaid ? "Сервер не відповідав" : "Вільний вибір",
         credits: profile.data.credits,
         news: mine ? `Відкрито: ${MODULE_NAME.mine}` : "",
         offer: offerText(profile, profile.offer),
-        cup: null,
-        onward: "Реванш",
+        cup,
+        onward: round === null ? "Реванш" : this.next(round),
         retired: false,
       };
-    }
-    if (round === null) return;
-    const finished = sim.racers.every((r) => r.race.finish !== null);
-    const ids = sim.order.map((r) => r.id);
-    const order = `${ids.join()} ${finished}`;
-    if (order === this.order) return;
-    this.order = order;
-    profile.recordCup(round, ids, this.level);
-    const rows = profile.cupRows;
-    const races = CUP_TRACKS.length;
-    const last = round === races - 1;
-    const place = rows.findIndex((r) => r.id === PLAYER.id) + 1;
-    // Пока соперники едут, кубок ещё может перейти к другому.
-    const verdict = !last || !finished ? "" : place === 1 ? CUP_WON : `Кубок: ${place} місце`;
-    const first = verdict === CUP_WON && !profile.data.liveries.includes("port");
-    this.outcome = {
-      ...this.outcome,
-      news: first ? "Нова ліврея: Портова" : this.outcome.news,
-      cup: { rows, race: round + 1, races, verdict },
-      onward: last ? "До меню" : `Далі: ${trackInfo(CUP_TRACKS[round + 1]).name}`,
-    };
+    });
   }
 
   /**
-   * Соперники доехали, и игрок закончил заезд, не доезжая. В профиль ничего не
-   * идёт, как и у любой брошенной гонки: гонку кубка можно проехать заново.
+   * Соперники доехали, и игрок закончил заезд, не доезжая. Денег и рекорда нет.
+   * В кубке это последнее место и DNF, а в серии, начатой до версии 0.4, гонку
+   * можно проехать заново. true — этап записан, серверу нужна запись гонки.
    */
-  retire(match: Match): void {
-    const { profile } = this;
-    if (!profile || this.outcome || !match.last) return;
+  retire(match: Match): boolean {
+    const { profile, round } = this;
+    if (!profile || this.outcome || !match.last) return false;
+    const counts = round !== null && profile.retireCounts;
+    const before = this.standings(profile);
     this.outcome = {
       reward: null,
       why: "Гонку не закінчено",
       credits: profile.data.credits,
       news: "",
       offer: offerText(profile, profile.offer),
-      cup: null,
-      onward: this.round === null ? "Реванш" : "Ще раз",
+      cup: counts ? this.stage(profile, round, match, before) : null,
+      onward: round === null ? "Реванш" : counts ? this.next(round) : "Ще раз",
       retired: true,
+    };
+    return counts;
+  }
+
+  private next(round: number): string {
+    return round === CUP_TRACKS.length - 1 ? "Підсумки кубка" : "Наступний етап";
+  }
+
+  /** Места команд в кубке сейчас, с 1. */
+  private standings(profile: Profile): Map<string, number> {
+    return new Map(profile.cupRace === 0 ? [] : profile.cupRows.map((r, i) => [r.id, i + 1]));
+  }
+
+  private stage(profile: Profile, round: number, match: Match, before: ReadonlyMap<string, number>): CupOutcome | null {
+    const { entry } = this;
+    const { order, times } = match.result;
+    if (!profile.recordStage(round, { order, times, car: entry.car }, entry.cup, entry.level)) return null;
+    const record = profile.cupOf(entry.cup) ?? null;
+    const rows = record ? record.order.map((id, i) => ({ id, points: record.points[i] })) : profile.cupRows;
+    const gain = (id: string) => CUP_POINTS[order.indexOf(id)];
+    const mine = rows.findIndex((r) => r.id === PLAYER.id);
+    return {
+      stage: round + 1,
+      stages: CUP_TRACKS.length,
+      place: order.indexOf(PLAYER.id) + 1,
+      gained: gain(PLAYER.id),
+      total: { place: mine + 1, points: rows[mine].points },
+      rows: rows.map(({ id, points }) => ({ id, points, gained: gain(id), was: before.get(id) ?? 0 })),
+      record,
     };
   }
 
   /** Чем обернётся досрочное завершение: говорим до того, как игрок решит. */
   get stakes(): string {
-    const { profile, round } = this;
-    if (!profile || profile.free) return "Вільний вибір: нагород немає в будь-якому разі.";
-    const pay = this.unpaid ? "" : ` Доїдеш: 4 місце і +${REWARDS[3]} кредитів.`;
-    const cup = round === null ? "" : " Гонка кубка не зарахується, її можна проїхати ще раз.";
-    return `Завершиш зараз: 4 місце, DNF, без кредитів і рекорду.${pay}${cup}`;
+    const { profile, round, entry } = this;
+    if (!profile) return "";
+    const cup = round === null ? "" : profile.retireCounts ? ` У кубок піде 4 місце: +${CUP_POINTS[3]} очко.` : " Гонка кубка не зарахується, її можна проїхати ще раз.";
+    if (profile.free) return `Вільний вибір: нагород немає в будь-якому разі.${cup}`;
+    const pay = entry.unpaid ? "" : ` Доїдеш: 4 місце і +${REWARDS[3]} кредитів.`;
+    return `Завершиш зараз: 4 місце, DNF, без кредитів і рекорду.${cup}${pay}`;
   }
 
-  /** Игрок ушёл с итогов: пройденный кубок закрывается, победа даёт ливрею. */
+  /** Игрок ушёл с итогов. */
   leave(): void {
-    if (this.final) this.profile?.settleCup();
     this.profile = null;
     this.outcome = null;
     this.round = null;
-    this.order = "";
   }
 }

@@ -1,12 +1,12 @@
-import { type LevelId, LEVELS } from "../../game/content/rivals";
+import { type LevelId, LEVELS, PLAYER } from "../../game/content/rivals";
 import { type TrackId, trackInfo } from "../../game/content/tracks";
-import { CUP_POINTS, CUP_TRACKS } from "../../game/cup";
+import { CUP_POINTS, CUP_TRACKS, placeIn, pointsIn } from "../../game/cup";
 import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { TrackShelf } from "../tracks";
 import { button, Choice, el, icon, setText, sure } from "./dom";
 import { DuelCard } from "./duel";
-import { formatTime } from "./format";
+import { formatTime, pointsText } from "./format";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
 import { MiniMap } from "./minimap";
@@ -53,6 +53,8 @@ export class HomeDeck {
   private readonly rounds: CupRound[];
   private readonly score: HTMLElement;
   private readonly drop: HTMLButtonElement;
+  /** Прошлый кубок и вход в историю. */
+  private readonly last: { root: HTMLElement; title: HTMLElement; text: HTMLElement; table: HTMLButtonElement };
   /** Сложность: под трассой и под кубком. */
   private readonly levels: Record<"track" | "cup", Choice<LevelId>>;
   private readonly fitted: { icon: HTMLElement; name: HTMLElement }[];
@@ -106,6 +108,15 @@ export class HomeDeck {
     const foot = el("div", "score", board);
     this.score = el("span", "", foot);
     this.drop = button("link", foot, "Спочатку", sure(() => this.drop, "Спочатку", "Кинути кубок?", actions.dropCup));
+    const past = el("div", "past", cup);
+    const words = el("div", "words", past);
+    this.last = {
+      root: words,
+      title: el("span", "", words),
+      text: el("b", "", words),
+      table: button("second small", past, "Таблиця", actions.cupTable),
+    };
+    button("second small", past, "Історія", actions.cupHistory);
     this.levels = { track: trackLevels, cup: levels(cup) };
     this.panes = { track: single, cup };
     this.duel = new DuelCard(this.root, actions.closeDuel);
@@ -159,17 +170,23 @@ export class HomeDeck {
       this.map.setTrack(kit.track);
     }
 
-    const { cupRace } = profile;
-    const mine = profile.cupRows.findIndex((r) => r.id === "player");
-    const row = profile.cupRows[mine];
+    const { cupRace, cupRows } = profile;
+    const mine = cupRows.findIndex((r) => r.id === PLAYER.id);
+    const row = cupRows[mine];
     this.rounds.forEach(({ root, place }, i) => {
       root.classList.toggle("next", i === cupRace);
       const done = row.places[i];
-      setText(place, done ? `${done} місце · ${CUP_POINTS[done - 1]}` : i === cupRace ? "Зараз" : "");
+      setText(place, done ? `${done} місце · ${pointsText(CUP_POINTS[done - 1])}` : i === cupRace ? "Зараз" : "");
     });
-    const points = CUP_POINTS.join("-");
-    setText(this.score, cupRace > 0 ? `Очки: ${row.points}, ${mine + 1} місце` : profile.data.cupsWon > 0 ? `Виграно кубків: ${profile.data.cupsWon}` : `За місце дають ${points} очок`);
+    setText(this.score, cupRace > 0 ? `У кубку: ${mine + 1} місце, ${pointsText(row.points)}` : `${CUP_POINTS.join("–")} · нічию вирішує останній етап`);
     this.drop.classList.toggle("on", cupRace > 0);
+    // Начатая серия важнее прошлой.
+    this.last.table.classList.toggle("off", cupRace === 0);
+    const [last] = data.cups;
+    this.last.root.classList.toggle("off", cupRace > 0);
+    setText(this.last.title, last ? "Останній кубок" : "Результат кубка");
+    setText(this.last.text, last ? `${placeIn(last, PLAYER.id)} місце · ${pointsText(pointsIn(last, PLAYER.id))}` : "залишиться в історії");
+    this.root.classList.toggle("with-cup", mode === "cup");
     // Заезд на время идёт без соперников, а начатый кубок сложность не меняет.
     this.levels.track.root.classList.toggle("off", mode === "duel");
     this.levels.track.sync(data.level);
@@ -186,7 +203,7 @@ export class HomeDeck {
 function startText(profile: Profile, mode: Mode, dared: Challenge | null): string {
   if (mode === "single") return "До заїзду";
   if (mode === "duo") return "Створити";
-  if (mode === "cup") return profile.cupRace === 0 ? "Почати кубок" : `Гонка ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+  if (mode === "cup") return profile.cupRace === 0 ? "Почати кубок" : `Продовжити · етап ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
   if (!dared) return "На час";
   return dared.table.some((l) => l.me) ? "Ще раз" : "Прийняти";
 }
@@ -196,6 +213,7 @@ export function fillStart(node: HTMLElement, profile: Profile, mode: Mode, dared
   const text = startText(profile, mode, dared);
   setText(node, text);
   node.classList.toggle("long", text.length > 10);
+  node.parentElement!.classList.toggle("tight", text.length > 14);
 }
 
 /** Кошелёк: гайка и число. */

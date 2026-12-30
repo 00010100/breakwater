@@ -64,6 +64,18 @@ export interface RaceTicket {
   track: TrackId;
   /** Сложность соперников: её тоже называет сервер. */
   level: LevelId;
+  /** Номер кубка, в который идёт эта гонка. Обычная гонка — null. */
+  cup: string | null;
+  /** Разрешён ли в этой гонке дрифт: сервер повторит её с тем же. */
+  drift: boolean;
+}
+
+/** Запись законченной гонки. */
+export interface RaceTape {
+  /** Нажатия, base64. */
+  inputs: string;
+  /** Игрок бросил гонку, когда все соперники уже доехали. */
+  retired?: boolean;
 }
 
 export interface RaceReward {

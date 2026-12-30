@@ -15,11 +15,12 @@ const [kit] = TRACK_KITS;
 const idle = createCommands();
 
 /** Игрок стоит на тормозе, пока не доедут все соперники. */
-function leftBehind(mode: "single" | "cup", free = false) {
+function leftBehind(mode: "single" | "cup", free = false, old = false) {
   const profile = new Profile(memoryStore(), free);
   const match = new Match(kit.track, 5, profile.setup, kit.routes);
   const book = new RaceBook();
-  book.open(profile, mode, kit.id, "normal");
+  if (old) profile.data.cup = { id: "old-1", rules: 3, level: "normal", started: 0, names: {}, stages: [] };
+  book.open(profile, { mode, track: kit.id, level: "normal", car: profile.data.car, cup: "old-1" });
   while (!match.last && match.sim.time < 200) {
     // Последний бот ещё едет: закончить раньше времени нельзя.
     if (match.sim.tick % 600 === 0) {
@@ -50,14 +51,30 @@ describe("последний на трассе", () => {
     expect(profile.data).toEqual(before);
   });
 
-  it("гонка кубка не засчитывается, её можно проехать ещё раз", () => {
+  it("в кубке досрочное завершение — последнее место, DNF и одно очко", () => {
     const { profile, match, book } = leftBehind("cup");
-    expect(book.stakes).toContain("кубка");
-    book.retire(match);
+    expect(book.stakes).toContain("У кубок піде 4 місце: +1 очко");
+    expect(book.retire(match)).toBe(true);
+    expect(book.retire(match)).toBe(false);
     book.watch(match);
-    expect(book.final).toBe(false);
-    expect(profile.cupRace).toBe(0);
+    expect(book.final).toBe(true);
+    expect(book.outcome).toMatchObject({ retired: true, reward: null, cup: { stage: 1, place: 4, gained: 1, total: { points: 1 }, record: null } });
+    expect(profile.cupRace).toBe(1);
+    const [stage] = profile.data.cup!.stages;
+    expect(stage.order[3]).toBe("player");
+    expect(stage.times[3]).toBeNull();
+    expect(stage.times.slice(0, 3).every((t) => t !== null)).toBe(true);
+    expect(profile.data).toMatchObject({ credits: 0, races: 0, best: {} });
     book.leave();
+    expect(profile.cupRace).toBe(1);
+  });
+
+  it("в серии, начатой до версии 0.4, такую гонку по-прежнему можно проехать ещё раз", () => {
+    const { profile, match, book } = leftBehind("cup", false, true);
+    expect(book.stakes).toContain("можна проїхати ще раз");
+    expect(book.retire(match)).toBe(false);
+    expect(book.outcome).toMatchObject({ retired: true, cup: null, onward: "Ще раз" });
+    expect(book.final).toBe(false);
     expect(profile.cupRace).toBe(0);
   });
 

@@ -1,14 +1,15 @@
 import { CRATE_HALF, ITEMS } from "../content/items";
-import type { OilDef, RearDef, RocketDef, ShotgunDef } from "../content/weapons";
 import { WIDEST } from "../content/cars";
+import type { Drag, OilDef, RearDef, RocketDef, ShotgunDef } from "../content/weapons";
 import { clamp } from "./car";
+import { enterCar, enterCircle, reachPatch, reachPoint } from "./contact";
+import { type Crates, lot, SKID, type Touch } from "./crates";
 import { atan2, cos, hypot, sin } from "./math";
-import type { Racer } from "./racer";
+import type { Racer, Struck } from "./racer";
 import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
 import { firstWall, locate, pathOf, type Track } from "./track";
-import type { CrateLine } from "./crates";
-import { armed, enterCircle, inBlast, layTrap, type Trap, trapAt, wheelsInOil } from "./traps";
+import { headingOf, layTrap, patchOf, type Trap, trapAt, turnOf } from "./traps";
 import type { Cause, Commands, Impact, ModuleSlot, WorldEvent } from "./types";
 
 /** Ракета в полёте: обычная из переднего модуля или перехватчик. */
@@ -32,14 +33,42 @@ export interface Rocket {
   life: number;
 }
 
-/** Зазор между задним бампером и пятном масла, метры. */
-const OIL_GAP = 0.3;
-/** Середина мины ложится так далеко за бампером: там она успевает поймать ракету, метры. */
-const MINE_GAP = 1.5;
+/** Разряд ЭМИ, который уже включили, но он ещё не ударил. */
+export interface Charge {
+  owner: Racer;
+  /** Через сколько тактов ударит. */
+  left: number;
+}
+
+/** Путь ракеты за этот такт. */
+interface Flight {
+  rocket: Rocket;
+  from: Vec2;
+  to: Vec2;
+}
+
+/** Что с чем встретилось за такт. t — в какой его доле. */
+type Contact = { t: number } & (
+  | { kind: "caught"; flight: Flight; trap: Trap }
+  | { kind: "wall"; flight: Flight }
+  | { kind: "car"; flight: Flight; racer: Racer }
+  | { kind: "tread"; racer: Racer; trap: Trap }
+  | { kind: "crate"; touch: Touch }
+);
+/**
+ * Что раньше, если миг один и тот же: мина сначала гасит ракету, потом машину,
+ * а ящик ракета берёт, только если перед ним ничего не было.
+ */
+const ORDER = { caught: 0, wall: 1, car: 2, tread: 3, crate: 4 } as const;
+
+/** Шины занимают такую долю ширины кузова: по ним считается заезд в масло. */
+const TYRES = 0.94;
 /** Ближе этого к точке возврата ловушек не ставят, метры. */
 const RETURN_CLEAR = 6;
 /** Решётка кончается за последней машиной, метры. */
 const GRID_TAIL = 6;
+/** Тактов в секунде. */
+const TICKS = 60;
 /** Возраст ловушки в снимке: сотые доли секунды, дольше десяти минут она не лежит. */
 const AGE_STEP = 0.01;
 const AGE_LIMIT = 60000;
@@ -51,16 +80,20 @@ const AGE_LIMIT = 60000;
 export class Arsenal {
   rockets: Rocket[] = [];
   traps: Trap[] = [];
+  /** Разряды ЭМИ, о которых соперники уже предупреждены. */
+  charges: Charge[] = [];
   private readonly track: Track;
   private readonly racers: readonly Racer[];
-  /** Ряды ящиков: внутри них ловушек не бывает. */
-  private readonly rows: readonly Pick<CrateLine, "at">[];
+  /** Ящики: ракета может взять их на лету, а ловушек внутри рядов не бывает. */
+  private readonly crates: Crates;
+  private readonly seed: number;
   private nextId = 1;
 
-  constructor(track: Track, racers: readonly Racer[], rows: readonly Pick<CrateLine, "at">[]) {
+  constructor(track: Track, racers: readonly Racer[], crates: Crates, seed: number) {
     this.track = track;
     this.racers = racers;
-    this.rows = rows;
+    this.crates = crates;
+    this.seed = seed;
     for (const r of racers) r.free = (at) => !this.traps.some((t) => t.owner !== r.id && hypot(t.x - at.x, t.y - at.y) < RETURN_CLEAR);
   }
 
@@ -92,12 +125,14 @@ export class Arsenal {
       const id = io.int(t?.id ?? 0);
       const x = io.num(t?.x ?? 0);
       const y = io.num(t?.y ?? 0);
+      const heading = headingOf(io.int(turnOf(t?.heading ?? 0)));
       const age = io.int(Math.min(AGE_LIMIT, Math.round((t?.age ?? 0) / AGE_STEP))) * AGE_STEP;
       if (t) return t;
       const old = known.get(id);
       if (old && old.owner === owner.id && old.x === x && old.y === y) return { ...old, age };
-      return trapAt(this.track, { id, def: owner.fighter.loadout.rear, owner: owner.id, x, y, age });
+      return trapAt(this.track, { id, def: owner.fighter.loadout.rear, owner: owner.id, x, y, heading, age });
     });
+    this.charges = list(io, this.charges, (c) => ({ owner: ownerOf(c?.owner.id), left: io.int(c?.left ?? 0) }));
   }
 
   /** Пуск и сброс по командам машин. */
@@ -139,9 +174,9 @@ export class Arsenal {
     const { x, y } = racer.car;
     const item = racer.fighter.useItem(racer.events);
     events.push({ type: "use", x, y, by: racer.id, item });
-    if (item === "impulse") this.shove(racer);
+    if (item === "impulse") this.sweep(racer, events);
     if (item === "frenzy") racer.spur();
-    if (item === "emp") this.jam(racer);
+    if (item === "emp") this.charges.push({ owner: racer, left: Math.round(ITEMS.emp.warn * TICKS) });
     if (item === "interceptor") this.release(racer, ITEMS.interceptor, racer.car.heading, true);
   }
 
@@ -152,30 +187,54 @@ export class Arsenal {
     fighter.item = null;
   }
 
-  /** Импульс: кто ближе, того толкает сильнее. */
-  private shove(racer: Racer): void {
-    const { radius, push } = ITEMS.impulse;
-    for (const { victim, gap } of this.around(racer, radius)) {
-      this.report(racer.id, victim, { cause: "impulse", result: victim.push(racer.car, push * (1 - gap / radius / 2)), damage: 0, slowed: 0 });
+  /** Ударная волна: тормозит и сносит вбок всех, кого видно отсюда, и сбивает чужие ракеты. */
+  private sweep(racer: Racer, events: WorldEvent[]): void {
+    const { radius, full } = ITEMS.impulse;
+    const { car } = racer;
+    const gapTo = ({ x, y }: Vec2) => hypot(x - car.x, y - car.y);
+    const reaches = (at: Vec2) => gapTo(at) <= radius && firstWall(this.track, car, at) === null;
+    for (const victim of this.racers) {
+      if (victim === racer || !victim.solid || !reaches(victim.car)) continue;
+      const share = Math.min(1, (radius - gapTo(victim.car)) / (radius - full));
+      this.report(racer.id, victim, { cause: "impulse", damage: 0, ...victim.gust(car, share) });
     }
+    this.rockets = this.rockets.filter((rocket) => {
+      if (rocket.owner === racer || !reaches(rocket)) return true;
+      events.push({ type: "swat", x: rocket.x, y: rocket.y, by: racer.id, of: rocket.owner.id });
+      racer.events.push({ type: "swatted", from: rocket.owner.id });
+      return false;
+    });
   }
 
-  /** ЭМИ: оружие соперников рядом молчит. */
-  private jam(racer: Racer): void {
-    const { radius, seconds } = ITEMS.emp;
-    for (const { victim } of this.around(racer, radius)) {
-      const guard = victim.fighter.guard();
-      if (!guard) victim.fighter.jam = seconds;
-      this.report(racer.id, victim, { cause: "emp", result: guard ?? "hit", damage: 0, slowed: 0 });
+  /**
+   * ЭМИ бьёт по всем соперникам на трассе. Кто закрыт, решается по одному снимку:
+   * два разряда в один такт друг друга не отменяют и не складываются.
+   */
+  private discharge(events: WorldEvent[]): void {
+    for (const c of this.charges) c.left -= 1;
+    // Хозяин успел финишировать: его разряд никому уже не вредит.
+    const fired = this.charges.filter((c) => c.left <= 0 && c.owner.race.finish === null);
+    this.charges = this.charges.filter((c) => c.left > 0 && c.owner.race.finish === null);
+    if (fired.length === 0) return;
+    const cover = new Map(this.racers.map(({ id, fighter }) => [id, fighter.grounded > 0 ? "immune" : fighter.cover]));
+    const slowed = new Map<string, number>();
+    for (const { owner } of fired) {
+      const rivals = this.racers.filter((r) => r !== owner && r.race.finish === null);
+      let hits = 0;
+      for (const victim of rivals) {
+        if (victim.ghost) continue;
+        const result = cover.get(victim.id) ?? "hit";
+        if (result === "hit") hits += 1;
+        if (!slowed.has(victim.id)) {
+          if (result === "blocked") victim.fighter.guard();
+          if (result !== "immune") victim.fighter.grounded = ITEMS.emp.immune;
+          slowed.set(victim.id, result === "hit" ? victim.shock() : 0);
+        }
+        this.report(owner.id, victim, { cause: "emp", result, damage: 0, slowed: slowed.get(victim.id)! });
+      }
+      events.push({ type: "discharge", x: owner.car.x, y: owner.car.y, by: owner.id });
+      owner.events.push({ type: "discharged", hits, of: rivals.length });
     }
-  }
-
-  /** Соперники не дальше radius от машины, между серединами. */
-  private around(racer: Racer, radius: number): { victim: Racer; gap: number }[] {
-    return this.racers
-      .filter((r) => r !== racer && r.solid)
-      .map((victim) => ({ victim, gap: hypot(victim.car.x - racer.car.x, victim.car.y - racer.car.y) }))
-      .filter(({ gap }) => gap <= radius);
   }
 
   /** Дробь долетает в тот же миг. Сколько бы зарядов ни попало, удар по цели один. */
@@ -191,8 +250,10 @@ export class Arsenal {
   }
 
   private launch(racer: Racer, def: RocketDef, events: WorldEvent[]): void {
-    const { car } = racer;
-    this.release(racer, def, racer.aim ? racer.aim.heading : car.heading, false);
+    const { car, aim, prize } = racer;
+    // Ящик лежит прямо на линии огня и ближе машины: ракету к дальней цели не уводит.
+    const straight = !aim || (prize !== null && prize.distance < aim.distance);
+    this.release(racer, def, straight ? car.heading : aim.heading, false);
     events.push({ type: "launch", x: car.x, y: car.y, by: racer.id });
   }
 
@@ -221,20 +282,17 @@ export class Arsenal {
 
   /** Сначала место, потом заряд: за отказ ничего не списывается. */
   private drop(racer: Racer, events: WorldEvent[]): void {
-    const { car, id } = racer;
     if (!this.ready(racer, "rear")) return;
     const def = racer.fighter.loadout.rear;
-    const back = racer.def.length / 2 + (def.kind === "oil" ? def.length / 2 + OIL_GAP : MINE_GAP);
-    const at = { x: car.x - sin(car.heading) * back, y: car.y - cos(car.heading) * back };
-    const trap = layTrap(this.track, this.traps, { id: this.nextId, def, owner: id, ...at }, this.banned(racer, def));
-    if (!trap) {
+    const trap = layTrap(this.track, this.traps, racer, { id: this.nextId, def, owner: racer.id }, this.banned(racer, def));
+    if (trap === "room") {
       racer.events.push({ type: "denied", slot: "rear", reason: "room" });
       return;
     }
     this.nextId += 1;
     racer.fighter.spend("rear");
     this.traps.push(trap);
-    events.push({ type: "drop", x: trap.x, y: trap.y, by: id, trap: def.kind });
+    events.push({ type: "drop", x: trap.x, y: trap.y, by: racer.id, trap: def.kind });
   }
 
   /** Где ловушке не место: на решётке, пока с неё не уехали, внутри ряда ящиков и там, куда сейчас вернут чужую машину. */
@@ -246,98 +304,137 @@ export class Arsenal {
     return (at) => {
       const { progress } = locate(this.track, at.x, at.y);
       if (racer.race.lap === 0 && progress > grid) return true;
-      if (this.rows.some((row) => Math.min(main.wrap(progress - row.at), main.wrap(row.at - progress)) < size + CRATE_HALF)) return true;
+      if (this.crates.rows.some((row) => Math.min(main.wrap(progress - row.at), main.wrap(row.at - progress)) < size + CRATE_HALF)) return true;
       return points.some((p) => hypot(p.x - at.x, p.y - at.y) < size + WIDEST);
     };
   }
 
-  /** Полёт, взрывы и масло после шага физики. */
+  /**
+   * Полёт, взрывы, ящики и масло после шага физики. Всё, что встретилось за
+   * такт, разбирается по порядку внутри него: кто раньше коснулся, тот и первый.
+   */
   update(dt: number, events: WorldEvent[]): void {
-    this.rockets = this.rockets.filter((r) => this.fly(r, dt, events));
-    this.traps = this.traps.filter((t) => this.watch(t, dt, events));
+    this.discharge(events);
+    for (const t of this.traps) t.age += dt;
+    const flights = this.rockets.map((r) => this.fly(r, dt, events)).filter((f) => f !== null);
+    const contacts: Contact[] = [
+      ...flights.flatMap((f) => this.meets(f)),
+      ...this.treads(),
+      ...this.crates.bodies().map((touch): Contact => ({ kind: "crate", t: touch.t, touch })),
+    ];
+    const spent = this.resolve(contacts, events);
+    this.rockets = flights.map((f) => f.rocket).filter((rocket) => {
+      if (spent.has(rocket)) return false;
+      if (rocket.left > 1e-9 && rocket.life > 1e-9) return true;
+      events.push({ type: "blast", x: rocket.x, y: rocket.y, by: rocket.owner.id, cause: causeOf(rocket), hit: false });
+      return false;
+    });
     for (const r of this.racers) this.soak(r);
   }
 
-  /** Проверяется весь отрезок за такт до первого препятствия. false — ракеты больше нет. */
-  private fly(rocket: Rocket, dt: number, events: WorldEvent[]): boolean {
-    const { def } = rocket;
-    const cause = rocket.seeker ? "interceptor" : "rocket";
-    // Хозяин финишировал: его ракеты никому уже не вредят.
+  /** Сдвинуть ракету на такт. null — её больше нет: хозяин финишировал, и никому она уже не вредит. */
+  private fly(rocket: Rocket, dt: number, events: WorldEvent[]): Flight | null {
     if (rocket.owner.race.finish !== null) {
-      events.push({ type: "blast", x: rocket.x, y: rocket.y, by: rocket.owner.id, cause, hit: false });
-      return false;
+      events.push({ type: "blast", x: rocket.x, y: rocket.y, by: rocket.owner.id, cause: causeOf(rocket), hit: false });
+      return null;
     }
     this.guide(rocket, dt);
-    const run = Math.min(def.speed * dt, rocket.left);
+    const run = Math.min(rocket.def.speed * dt, rocket.left);
     const from = { x: rocket.x, y: rocket.y };
-    const to = {
-      x: from.x + sin(rocket.heading) * run,
-      y: from.y + cos(rocket.heading) * run,
-    };
-    let at = firstWall(this.track, from, to);
-    let victim: Racer | null = null;
-    for (const racer of this.racers) {
-      if (racer === rocket.owner || !racer.solid) continue;
-      const t = enterCar(racer, from, to, def.radius);
-      if (t !== null && (at === null || t < at)) {
-        at = t;
-        victim = racer;
-      }
-    }
-    // Мина ловит чужую ракету с первого такта. Если она и кузов на пути одновременно, мина раньше.
-    let mine: Trap | null = null;
-    for (const trap of this.traps) {
-      if (trap.def.kind !== "mine" || trap.owner === rocket.owner.id) continue;
-      const t = enterCircle(trap, trap.def.catch, from, to);
-      if (t !== null && (at === null || t < at || (t === at && !mine))) {
-        at = t;
-        mine = trap;
-      }
-    }
-
+    const to = { x: from.x + sin(rocket.heading) * run, y: from.y + cos(rocket.heading) * run };
     rocket.px = from.x;
     rocket.py = from.y;
     rocket.x = to.x;
     rocket.y = to.y;
     rocket.left -= run;
     rocket.life -= dt;
-    if (mine) {
-      this.intercept(rocket, mine, cause, events);
-      return false;
+    return { rocket, from, to };
+  }
+
+  /** Всё, что ракета могла задеть на своём отрезке. */
+  private meets(flight: Flight): Contact[] {
+    const { rocket, from, to } = flight;
+    const { def, owner } = rocket;
+    const out: Contact[] = [];
+    const wall = firstWall(this.track, from, to);
+    if (wall !== null) out.push({ kind: "wall", t: wall, flight });
+    for (const racer of this.racers) {
+      if (racer === owner || !racer.solid) continue;
+      const t = enterCar(racer, from, to, def.radius);
+      if (t !== null) out.push({ kind: "car", t, flight, racer });
     }
-    if (at === null && rocket.left > 1e-9 && rocket.life > 1e-9) return true;
-    const t = at ?? 1;
-    events.push({
-      type: "blast",
-      x: from.x + (to.x - from.x) * t,
-      y: from.y + (to.y - from.y) * t,
-      by: rocket.owner.id,
-      cause,
-      hit: victim !== null,
+    // Мина ловит чужую ракету с первого такта.
+    for (const trap of this.traps) {
+      if (trap.def.kind !== "mine" || trap.owner === owner.id) continue;
+      const t = enterCircle(trap, trap.def.catch, from, to);
+      if (t !== null) out.push({ kind: "caught", t, flight, trap });
+    }
+    for (const touch of this.crates.shots(rocket, from, to)) out.push({ kind: "crate", t: touch.t, touch });
+    return out;
+  }
+
+  /** Кто наехал на чужую мину. Машина уже была над ней — это тоже наезд, в первый же миг. */
+  private treads(): Contact[] {
+    const out: Contact[] = [];
+    for (const trap of this.traps) {
+      if (trap.def.kind !== "mine") continue;
+      for (const racer of this.racers) {
+        if (racer.id === trap.owner || !racer.solid) continue;
+        const t = reachPoint(racer, trap, trap.def.radius);
+        if (t !== null) out.push({ kind: "tread", t, racer, trap });
+      }
+    }
+    return out;
+  }
+
+  /** Разобрать встречи по времени. Возвращает ракеты, которые своё отлетали. */
+  private resolve(contacts: Contact[], events: WorldEvent[]): Set<Rocket> {
+    contacts.sort((a, b) => a.t - b.t || ORDER[a.kind] - ORDER[b.kind]);
+    const spent = new Set<Rocket>();
+    const blown = new Set<Trap>();
+    contacts.forEach((c, i) => {
+      if (c.kind === "crate") {
+        // Все касания ящиков в этот же миг. Кому не достался один ящик, тот может взять соседний.
+        const same = contacts.slice(i).flatMap((q) => (q.kind === "crate" && q.t === c.t ? [q.touch] : []));
+        for (;;) {
+          const live = same.filter((q) => this.crates.open(q) && !(q.rocket && spent.has(q.rocket)));
+          if (live.length === 0) return;
+          const { rocket } = this.crates.award(live);
+          if (rocket) spent.add(rocket);
+        }
+      }
+      if (c.kind === "tread") {
+        if (blown.has(c.trap)) return;
+        blown.add(c.trap);
+        const { def, owner, x, y } = c.trap;
+        events.push({ type: "blast", x, y, by: owner, cause: "mine", hit: true });
+        for (const q of contacts) {
+          if (q.kind !== "tread" || q.trap !== c.trap || q.t !== c.t || def.kind !== "mine") continue;
+          this.strike(owner, q.racer, "mine", def.damage, def.drag);
+        }
+        return;
+      }
+      const { rocket, from, to } = c.flight;
+      if (spent.has(rocket) || (c.kind === "caught" && blown.has(c.trap))) return;
+      spent.add(rocket);
+      if (c.kind === "caught") {
+        blown.add(c.trap);
+        return this.intercept(rocket, c.trap, events);
+      }
+      const [x, y] = [from.x + (to.x - from.x) * c.t, from.y + (to.y - from.y) * c.t];
+      events.push({ type: "blast", x, y, by: rocket.owner.id, cause: causeOf(rocket), hit: c.kind === "car" });
+      if (c.kind === "car") this.strike(rocket.owner.id, c.racer, causeOf(rocket), rocket.def.damage);
     });
-    if (victim) this.strike(rocket.owner.id, victim, cause, def.damage);
-    return false;
+    if (blown.size > 0) this.traps = this.traps.filter((t) => !blown.has(t));
+    return spent;
   }
 
   /** Мина и ракета гасят друг друга: урона нет никому. */
-  private intercept(rocket: Rocket, mine: Trap, cause: "rocket" | "interceptor", events: WorldEvent[]): void {
-    this.traps = this.traps.filter((t) => t !== mine);
+  private intercept(rocket: Rocket, mine: Trap, events: WorldEvent[]): void {
     const shooter = rocket.owner;
-    events.push({ type: "intercept", x: mine.x, y: mine.y, by: mine.owner, of: shooter.id, cause });
+    events.push({ type: "intercept", x: mine.x, y: mine.y, by: mine.owner, of: shooter.id, cause: causeOf(rocket) });
     this.racers.find((r) => r.id === mine.owner)?.events.push({ type: "intercept", from: shooter.id });
     shooter.events.push({ type: "intercepted", by: mine.owner });
-  }
-
-  /** false — мина сработала. Масло и нетронутые мины лежат до конца гонки. */
-  private watch(trap: Trap, dt: number, events: WorldEvent[]): boolean {
-    const { def, owner } = trap;
-    trap.age += dt;
-    if (def.kind === "oil" || !armed(trap)) return true;
-    const caught = this.racers.filter((r) => r.id !== owner && r.solid && inBlast(trap, def.radius, r.car));
-    if (caught.length === 0) return true;
-    events.push({ type: "blast", x: trap.x, y: trap.y, by: owner, cause: "mine", hit: true });
-    for (const r of caught) this.strike(owner, r, "mine", def.damage);
-    return false;
   }
 
   /**
@@ -346,18 +443,21 @@ export class Arsenal {
    */
   private soak(racer: Racer): void {
     if (racer.race.finish !== null) return;
-    const patch = this.traps.find((t) => t.def.kind === "oil" && t.owner !== racer.id && wheelsInOil(t, t.def, racer.car, racer.def));
+    const patch = this.traps.find((t) => t.def.kind === "oil" && t.owner !== racer.id && reachPatch(racer, patchOf(t, t.def), racer.def.width * TYRES) !== null);
     const entered = patch !== undefined && !racer.wet;
     racer.wet = patch !== undefined;
     if (!entered || !racer.solid) return;
-    const slipped = racer.slip(patch.def as OilDef);
+    const { car, race, id } = racer;
+    const aside = (car.x - patch.x) * cos(car.heading) - (car.y - patch.y) * sin(car.heading);
+    const chance = lot(this.seed, SKID, patch.id, race.lap, this.racers.findIndex((r) => r.id === id));
+    const slipped = racer.slip(patch.def as OilDef, aside, chance);
     if (slipped) this.report(patch.owner, racer, { cause: "oil", damage: 0, ...slipped });
   }
 
-  private strike(by: string, victim: Racer, cause: Cause, damage: number): void {
+  private strike(by: string, victim: Racer, cause: Cause, damage: number, drag?: Drag): void {
     const before = victim.fighter.armour;
-    const result = victim.takeHit(damage);
-    this.report(by, victim, { cause, result, damage: before - victim.fighter.armour, slowed: 0 });
+    const struck: Struck = victim.takeHit(damage, drag);
+    this.report(by, victim, { cause, ...struck, damage: before - victim.fighter.armour });
   }
 
   private report(by: string, victim: Racer, impact: Impact): void {
@@ -372,10 +472,13 @@ export class Arsenal {
     for (const racer of this.racers) {
       racer.aim =
         racer.canFight ? pickTarget(this.track, racer, this.racers) : null;
+      racer.prize = this.crates.prizeFor(racer);
       racer.mark = racer.solid && racer.fighter.item === "interceptor" ? pickMark(this.track, racer.car, racer, this.racers) : null;
     }
   }
 }
+
+const causeOf = ({ seeker }: Rocket): "interceptor" | "rocket" => (seeker ? "interceptor" : "rocket");
 
 /** Цель на прицеле и направление пуска, с которым ракета с ней встретится. */
 export interface Aim {
@@ -403,7 +506,7 @@ export function pelletsOf(
     let victim: Racer | null = null;
     for (const racer of racers) {
       if (racer === shooter || !racer.solid) continue;
-      const t = enterStill(racer, { x, y }, to, def.radius);
+      const t = enterCar(racer, { x, y }, to, def.radius, true);
       if (t !== null && t < at) {
         at = t;
         victim = racer;
@@ -484,41 +587,4 @@ function pickMark(track: Track, from: Vec2 & { heading: number }, owner: Racer, 
     near = gap;
   }
   return best;
-}
-
-/**
- * Где отрезок from → to входит в кузов: доля 0–1 или null. Считается относительно
- * машины, которая за этот такт тоже сдвинулась.
- */
-export const enterCar = (racer: Racer, from: Vec2, to: Vec2, radius: number): number | null =>
-  enterBox(racer, racer.from, from, to, radius);
-
-/** То же для мгновенного выстрела: машина стоит там, где она сейчас. */
-const enterStill = (racer: Racer, from: Vec2, to: Vec2, radius: number): number | null =>
-  enterBox(racer, racer.car, from, to, radius);
-
-/** was — где середина машины была в начале отрезка. */
-function enterBox({ car, def }: Racer, was: Vec2, from: Vec2, to: Vec2, radius: number): number | null {
-  const fx = sin(car.heading);
-  const fy = cos(car.heading);
-  const local = (x: number, y: number) => [x * fy - y * fx, x * fx + y * fy];
-  const [ax, ay] = local(from.x - was.x, from.y - was.y);
-  const [bx, by] = local(to.x - car.x, to.y - car.y);
-  let enter = 0;
-  let leave = 1;
-  for (const [a, b, half] of [
-    [ax, bx, def.width / 2 + radius],
-    [ay, by, def.length / 2 + radius],
-  ]) {
-    const d = b - a;
-    if (Math.abs(d) < 1e-9) {
-      if (Math.abs(a) > half) return null;
-      continue;
-    }
-    const t1 = (-half - a) / d;
-    const t2 = (half - a) / d;
-    enter = Math.max(enter, Math.min(t1, t2));
-    leave = Math.min(leave, Math.max(t1, t2));
-  }
-  return enter <= leave ? enter : null;
 }

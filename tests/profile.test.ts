@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Profile, repairProfile } from "../src/app/profile";
+import { CUP_HISTORY, Profile, repairProfile } from "../src/app/profile";
 import { BUKSYR, CARS, KASHALOT, SHERSHEN, SKAT } from "../src/game/content/cars";
 import { MINE_AFTER_RACES, PRICES, REWARDS, STARTER_CARS } from "../src/game/content/economy";
 import { MODULE_IDS } from "../src/game/content/weapons";
@@ -15,6 +15,11 @@ const rich = (credits: number, store = memoryStore()) => {
   p.save();
   return p;
 };
+
+const TIMES = [80.1234, 81.5, 82.25, null];
+/** Пройти этап кубка. */
+const stage = (p: Profile, index: number, order = ORDER, id = "cup-1") => p.recordStage(index, { order, times: TIMES, car: p.data.car }, id);
+const LAST = [...ORDER].reverse();
 
 describe("награды и цены", () => {
   it("за гонку 150, 120, 100 и 90, первая покупка после двух гонок даже с последнего места", () => {
@@ -98,7 +103,7 @@ describe("сохранение", () => {
     p.choosePaint("blue");
     p.chooseTrack("quarry");
     p.finishRace(2, "quarry", 33.3);
-    p.recordCup(0, ORDER);
+    stage(p, 0);
     const again = new Profile(store);
     expect(again.data).toEqual(p.data);
     expect(again.setup.car).toMatchObject({ id: "buksyr", armour: BUKSYR.armour + 8 });
@@ -214,16 +219,40 @@ describe("таблица кубка", () => {
     expect(rows.map((r) => [r.id, r.points])).toEqual([["krab", 10], ["player", 10], ["yakir", 4], ["baklan", 2]]);
   });
 
-  it("победа даёт ливрею, поражение нет, пройденный кубок закрывается", () => {
+  it("победа даёт ливрею, поражение нет, итог остаётся в истории", () => {
     const win = new Profile(memoryStore());
-    CUP_TRACKS.forEach((_, i) => win.recordCup(i, ORDER));
-    win.settleCup();
-    win.settleCup();
-    expect(win.data).toMatchObject({ cup: null, cupsWon: 1, liveries: ["factory", "port"] });
+    CUP_TRACKS.forEach((_, i) => stage(win, i));
+    expect(win.data).toMatchObject({ cup: null, cupsDone: 1, cupsWon: 1, podiums: 1, liveries: ["factory", "port"] });
+    expect(win.data.cups[0]).toMatchObject({ id: "cup-1", rules: 4, points: [18, 12, 6, 3], order: ORDER, prize: "granted", seen: false });
+    expect(win.data.cups[0].stages[0]).toEqual({ track: CUP_TRACKS[0], order: ORDER, times: [80.123, 81.5, 82.25, null], car: "shershen" });
     const lose = new Profile(memoryStore());
-    CUP_TRACKS.forEach((_, i) => lose.recordCup(i, [...ORDER].reverse()));
-    lose.settleCup();
-    expect(lose.data).toMatchObject({ cup: null, cupsWon: 0, liveries: ["factory"] });
+    CUP_TRACKS.forEach((_, i) => stage(lose, i, LAST));
+    expect(lose.data).toMatchObject({ cup: null, cupsDone: 1, cupsWon: 0, podiums: 0, liveries: ["factory"] });
+    expect(lose.data.cups[0].prize).toBeNull();
+  });
+
+  it("второй выигранный кубок приза не повторяет", () => {
+    const p = new Profile(memoryStore());
+    for (const id of ["a", "b"]) CUP_TRACKS.forEach((_, i) => stage(p, i, ORDER, id));
+    expect(p.data.cups.map((r) => [r.id, r.prize])).toEqual([["b", "owned"], ["a", "granted"]]);
+    expect(p.data).toMatchObject({ cupsDone: 2, cupsWon: 2, liveries: ["factory", "port"] });
+  });
+
+  it("этап считается один раз, чужая серия в эту не попадает", () => {
+    const p = new Profile(memoryStore());
+    expect(stage(p, 0)).toBe(true);
+    const before = structuredClone(p.data);
+    expect([stage(p, 0), stage(p, 2), stage(p, 1, ORDER, "other"), stage(p, 1, ["player"]), stage(p, 1, ORDER, "не id")]).toEqual([false, false, false, false, false]);
+    expect(p.data).toEqual(before);
+    stage(p, 1);
+    stage(p, 2);
+    const done = structuredClone(p.data);
+    // Повтор любого этапа законченной серии ничего не меняет и новую не начинает.
+    expect([stage(p, 0), stage(p, 2)]).toEqual([false, false]);
+    expect(p.data).toEqual(done);
+    // Новая серия историю не стирает.
+    expect(stage(p, 0, LAST, "cup-2")).toBe(true);
+    expect(p.data.cups).toHaveLength(1);
   });
 
   it("сложность начатого кубка не меняется, а прежний кубок доигрывают на средней", () => {
@@ -231,20 +260,76 @@ describe("таблица кубка", () => {
     const p = new Profile(store);
     expect(p.levelFor(false)).toBe("normal");
     p.chooseLevel("hard");
-    p.recordCup(0, ORDER);
+    stage(p, 0);
     p.chooseLevel("easy");
-    p.recordCup(1, ORDER);
+    stage(p, 1);
     expect([p.levelFor(true), p.levelFor(false)]).toEqual(["hard", "easy"]);
     expect(new Profile(store).data).toEqual(p.data);
     // Профиль версии 0.1 сложности не знает: прогресс остаётся, соперники средние.
     const old = new Profile(memoryStore({ [KEY]: JSON.stringify({ version: 1, credits: 70, races: 4, cup: { results: [ORDER] } }) }));
-    expect(old.data).toMatchObject({ credits: 70, races: 4, level: "normal", cup: { results: [ORDER], level: "normal" } });
+    expect(old.data).toMatchObject({ credits: 70, races: 4, level: "normal", cup: { level: "normal", rules: 3, stages: [{ order: ORDER, times: [] }] } });
+    // Её правила прежние: брошенный этап можно проехать ещё раз.
+    expect(old.retireCounts).toBe(false);
+    expect(p.retireCounts).toBe(true);
   });
 
-  it("игру закрыли на итогах последней гонки: победа засчитана при запуске", () => {
+  it("игру закрыли перед итогами: при запуске они ждут, пока их не закроют", () => {
     const store = memoryStore();
     const p = new Profile(store);
-    CUP_TRACKS.forEach((_, i) => p.recordCup(i, ORDER));
-    expect(new Profile(store).data).toMatchObject({ cup: null, cupsWon: 1 });
+    CUP_TRACKS.forEach((_, i) => stage(p, i));
+    const again = new Profile(store);
+    expect(again.unseenCup).toMatchObject({ id: "cup-1", seen: false });
+    expect(again.data).toMatchObject({ cup: null, cupsWon: 1, cupsDone: 1 });
+    const before = structuredClone(again.data);
+    expect([again.seeCup("cup-1"), again.seeCup("nope")]).toEqual([true, false]);
+    const last = new Profile(store);
+    expect(last.unseenCup).toBeNull();
+    // Просмотр ни денег, ни машины, ни приза не меняет.
+    before.cups[0].seen = true;
+    expect(last.data).toEqual(before);
+  });
+
+  it("запись до истории: три гонки складываются в кубок, приз выдаётся один раз", () => {
+    const store = memoryStore({ [KEY]: JSON.stringify({ version: 1, credits: 70, races: 9, cupsWon: 2, liveries: ["factory", "port"], cup: { results: [ORDER, LAST, ORDER], level: "hard" } }) });
+    const p = new Profile(store);
+    const [cup] = p.data.cups;
+    expect(cup).toMatchObject({ restored: true, ended: 0, rules: 3, level: "hard", order: ORDER, points: [13, 10, 8, 8], prize: "owned" });
+    expect(p.data).toMatchObject({ credits: 70, cup: null, cupsWon: 3, cupsDone: 1 });
+    expect(new Profile(store).data).toEqual(p.data);
+  });
+
+  it("от прежних кубков остался только счёт: история пустая, ничего не выдумано", () => {
+    const p = new Profile(memoryStore({ [KEY]: JSON.stringify({ version: 1, cupsWon: 2 }) }));
+    expect(p.data).toMatchObject({ cupsWon: 2, cupsDone: 0, cups: [] });
+  });
+
+  it("испорченная история не мешает остальному", () => {
+    const p = new Profile(memoryStore());
+    CUP_TRACKS.forEach((_, i) => stage(p, i));
+    const good = p.data.cups[0];
+    const bad = [null, 7, {}, { ...good, points: [1] }, { ...good, order: ["player"] }, { ...good, stages: good.stages.slice(1) }, { ...good, id: "<b>" }];
+    const read = repairProfile({ credits: 5, cups: [...bad, good], cup: { id: "x", stages: [{ track: "quarry" }] } });
+    expect(read.cups).toEqual([good]);
+    expect(read).toMatchObject({ credits: 5, cup: null });
+  });
+
+  it("свободный выбор — тренировка: своя история, без призов", () => {
+    const store = memoryStore();
+    const free = new Profile(store, true);
+    CUP_TRACKS.forEach((_, i) => stage(free, i));
+    expect(free.data.cups[0].prize).toBeNull();
+    const real = new Profile(store);
+    expect(real.data).toMatchObject({ cups: [], cupsDone: 0, cupsWon: 0, liveries: ["factory"] });
+    expect(new Profile(store, true).data.cups).toHaveLength(1);
+  });
+
+  it("история хранит последние 150 кубков, счётчики помнят все", () => {
+    const p = new Profile(memoryStore());
+    p.together(() => {
+      for (let n = 0; n < CUP_HISTORY + 3; n++) CUP_TRACKS.forEach((_, i) => stage(p, i, ORDER, `c-${n}`));
+    });
+    expect(p.data.cups).toHaveLength(CUP_HISTORY);
+    expect(p.data.cups[0].id).toBe(`c-${CUP_HISTORY + 2}`);
+    expect(p.data).toMatchObject({ cupsDone: CUP_HISTORY + 3, cupsWon: CUP_HISTORY + 3 });
   });
 });

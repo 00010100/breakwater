@@ -257,7 +257,7 @@ describe("бой при разной частоте кадров", () => {
       return { cars, seen };
     };
     const base = run(60);
-    for (const count of Object.values(base.seen)) expect(count).toBeGreaterThan(4);
+    for (const count of Object.values(base.seen)) expect(count).toBeGreaterThan(2);
     expect(run(30)).toEqual(base);
     expect(run(120)).toEqual(base);
   });

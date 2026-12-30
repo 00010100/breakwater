@@ -40,9 +40,7 @@ describe("«Шаленство»: ход", () => {
   it("предел выше на 30 %, тяга на 60 %, держится 3,5 с", () => {
     const range = raging(TOP * 1.28);
     const { fighter } = range.cars[0];
-    expect(fighter.thrust).toBeCloseTo(1.6, 6);
-    // На новом пределе тяга и воздух равны.
-    expect(Math.sqrt(fighter.thrust / fighter.air)).toBeCloseTo(1.3, 6);
+    expect(fighter.push()).toEqual({ thrust: 1.6, top: 1.3 });
     let best = 0;
     range.until(() => {
       best = Math.max(best, kmh(range));
@@ -57,9 +55,9 @@ describe("«Шаленство»: ход", () => {
     const range = raging(60);
     const { fighter } = range.cars[0];
     fighter.nitro = 2;
-    expect(fighter.thrust).toBeCloseTo(1.6, 6);
+    expect(fighter.push()).toEqual({ thrust: 1.6, top: 1.3 });
     fighter.frenzy = 0;
-    expect(fighter.thrust).toBeCloseTo(1.4, 6);
+    expect(fighter.push()).toEqual({ thrust: 1.4, top: 1.18 });
   });
 
   it("в конце предел возвращается за полсекунды, а скорость не обрезается", () => {
@@ -75,7 +73,7 @@ describe("«Шаленство»: ход", () => {
     expect(fighter.rage).toBeGreaterThan(0.4);
     expect(fighter.rage).toBeLessThan(0.6);
     range.until(() => false, 0.3, gas);
-    expect([fighter.rage, fighter.air, fighter.thrust]).toEqual([0, 1, 1]);
+    expect([fighter.rage, fighter.push()]).toEqual([0, { thrust: 1, top: 1 }]);
   });
 
   it("руль и тормоз остаются у водителя", () => {
@@ -115,11 +113,11 @@ describe("«Шаленство»: защита", () => {
     expect(racer.fighter).toMatchObject({ slide: 0, armour: racer.fighter.maxArmour });
   });
 
-  it("импульс и ЭМИ не берут, прежние масло и ЭМИ снимаются", () => {
+  it("волна и ЭМИ не берут, прежние масло и ЭМИ снимаются", () => {
     const range = new Shooting([{ at: 200 }, { at: 204, offset: 3 }]);
     const [racer, rival] = range.cars;
     racer.fighter.jam = 1;
-    racer.slip(TRAPS.oil);
+    racer.slip(TRAPS.oil, 0, 0.5);
     expect(racer.fighter.slide).toBeGreaterThan(0);
     racer.fighter.item = "frenzy";
     range.step({ ...hold, boost: true });
@@ -128,6 +126,7 @@ describe("«Шаленство»: защита", () => {
       rival.fighter.item = item;
       const { lateral } = localVelocity(racer.car);
       range.step(hold, { ...hold, boost: true });
+      if (item === "emp") for (let i = 1; i < Math.round(ITEMS.emp.warn * 60); i++) range.step(hold, hold);
       expect(hurts(racer.events)).toEqual([expect.objectContaining({ cause: item, result: "immune" })]);
       expect(localVelocity(racer.car).lateral).toBeCloseTo(lateral, 1);
     }

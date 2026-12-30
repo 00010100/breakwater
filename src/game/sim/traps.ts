@@ -1,9 +1,9 @@
-import { COMBAT, type RearDef, trapHalfWidth } from "../content/weapons";
-import { clamp } from "./car";
+import { COMBAT, type OilDef, type RearDef, trapHalfWidth } from "../content/weapons";
+import { clamp, localVelocity } from "./car";
+import type { Hull, Patch } from "./contact";
 import { atan2, cos, hypot, sin } from "./math";
 import type { Path, Vec2 } from "./spline";
-import { locate, pathOf, type Track, type TrackLocation } from "./track";
-import type { CarState } from "./types";
+import { firstWall, locate, pathOf, type Track, type TrackLocation } from "./track";
 
 /** Масло или мина на дороге. */
 export interface Trap {
@@ -13,7 +13,7 @@ export interface Trap {
   owner: string;
   x: number;
   y: number;
-  /** Направление дороги под ловушкой, радианы. */
+  /** Куда ехала машина, которая её оставила, радианы: вдоль этого вытянуто пятно. */
   heading: number;
   location: TrackLocation;
   /** Сколько поперёк дороги она закрывает для кузова, в каждую сторону от середины. */
@@ -22,18 +22,88 @@ export interface Trap {
   age: number;
 }
 
-/** Собрать ловушку в точке: всё, кроме места, хозяина и возраста, следует из дороги и модуля. */
-export function trapAt(track: Track, { id, def, owner, x, y, age = 0 }: Pick<Trap, "id" | "def" | "owner" | "x" | "y"> & { age?: number }): Trap {
+/** Направление ловушки в снимке: одна доля из 65536 полного круга. */
+const TURN_STEP = (2 * Math.PI) / 65536;
+/** Направление, которое снимок передаёт без потерь. */
+const tidy = (heading: number): number => turnOf(heading) * TURN_STEP;
+export const turnOf = (heading: number): number => ((Math.round(heading / TURN_STEP) % 65536) + 65536) % 65536;
+export const headingOf = (turn: number): number => turn * TURN_STEP;
+
+/** Собрать ловушку в точке. Без heading она лежит вдоль дороги. */
+export function trapAt(
+  track: Track,
+  { id, def, owner, heading, age = 0, ...at }: Pick<Trap, "id" | "def" | "owner" | "x" | "y"> & { heading?: number; age?: number },
+): Trap {
+  // Координаты сразу такие, какими их передаёт снимок.
+  const [x, y] = [Math.fround(at.x), Math.fround(at.y)];
   const location = locate(track, x, y);
   const p = pathOf(track, location.path).at(location.s);
-  return { id, def, owner, x, y, heading: atan2(p.tx, p.ty), location, halfWidth: trapHalfWidth(def), age };
+  const road = atan2(p.tx, p.ty);
+  const along = tidy(heading ?? road);
+  // Пятно, которое лежит наискось, закрывает больше дороги.
+  const skew = along - road;
+  const halfWidth = def.kind === "oil" ? Math.abs(cos(skew)) * trapHalfWidth(def) + (Math.abs(sin(skew)) * def.length) / 2 : trapHalfWidth(def);
+  return { id, def, owner, x, y, heading: along, location, halfWidth, age };
 }
 
-/** Не ближе этого от края дороги до середины ловушки. */
-const EDGE = { oil: 1.6, mine: 0.7 };
-/** Шаг, с которым ловушка ищет место рядом, метры. */
-const NUDGE = 0.25;
-const NUDGE_LIMIT = 6;
+/** Пятно масла на дороге. */
+export const patchOf = ({ x, y, heading }: Pick<Trap, "x" | "y" | "heading">, { width, length }: OilDef): Patch => ({ x, y, heading, width, length });
+
+/** Половина мины, которая не должна уйти в стену, метры. */
+const MINE_HALF = 0.35;
+/** Дальше этого ловушку от стены не отодвигают: ей здесь не место, метры. */
+const TUCK = 1.6;
+/** След продолжают назад по дуге, если машина едет вперёд быстрее этого, м/с. */
+const ROLLING = 5;
+/** Насколько след может уходить вбок от кормы и как круто изгибаться, радианы и 1/м. */
+const TRAIL = { skew: (35 * Math.PI) / 180, bend: 1 / 12 };
+
+/** Где и как ляжет ловушка. */
+export interface Pose extends Vec2 {
+  heading: number;
+}
+
+/**
+ * Место ловушки за задним бампером. Мина ложится прямо за ним, а масло тянется
+ * назад по дуге, по которой сейчас едет корма. straight — просто прямо за кормой.
+ */
+export function behind({ car, def: body }: Pick<Hull, "car" | "def">, def: RearDef, straight = false): Pose {
+  const half = body.length / 2;
+  const tail = { x: car.x - sin(car.heading) * half, y: car.y - cos(car.heading) * half };
+  const { forward, lateral } = localVelocity(car);
+  let out = car.heading;
+  let bend = 0;
+  if (!straight && def.kind === "oil" && forward > ROLLING) {
+    out += clamp(atan2(lateral - car.yawRate * half, forward), -TRAIL.skew, TRAIL.skew);
+    bend = clamp(car.yawRate / forward, -TRAIL.bend, TRAIL.bend);
+  }
+  const back = def.kind === "oil" ? def.behind + def.length / 2 : def.behind;
+  // Хорда дуги длиной back: посередине она смотрит на половину её поворота.
+  const chord = out - (bend * back) / 2;
+  return { x: tail.x - sin(chord) * back, y: tail.y - cos(chord) * back, heading: out - bend * back };
+}
+
+/** Отодвинуть ловушку от борта вбок, чтобы её края в него не уходили. null — здесь она не помещается. */
+function tuck(track: Track, def: RearDef, from: Vec2, pose: Pose): Pose | null {
+  if (firstWall(track, from, pose) !== null) return null;
+  const [w, l] = def.kind === "oil" ? [def.width / 2, def.length / 2] : [MINE_HALF, MINE_HALF];
+  const [fx, fy] = [sin(pose.heading), cos(pose.heading)];
+  let aside = 0;
+  for (let i = 0; i < 10; i++) {
+    const at = { x: pose.x + fy * aside, y: pose.y - fx * aside };
+    let deep = 0;
+    for (const x of [-w, w]) {
+      for (const y of [-l, l]) {
+        const t = firstWall(track, at, { x: at.x + fy * x + fx * y, y: at.y - fx * x + fy * y });
+        if (t !== null && (1 - t) * w > Math.abs(deep)) deep = -Math.sign(x) * ((1 - t) * w + 0.02);
+      }
+    }
+    if (deep === 0) return { ...pose, ...at };
+    aside += deep;
+    if (Math.abs(aside) > TUCK) return null;
+  }
+  return null;
+}
 
 /** Ловушка на конкретном пути. */
 interface Spot {
@@ -86,78 +156,28 @@ export function narrowest(track: Track, traps: readonly (Vec2 & { halfWidth: num
   return least;
 }
 
+/** Почему ловушки здесь не будет: место под запретом или за ней не проехать. */
+type Refusal = "room";
+
 /**
- * Положить ловушку. Если она не оставляет проезда, она сдвигается вбок. Старые
- * ловушки лежат до конца гонки, поэтому на занятом месте новой нет: тогда null.
- * banned — места, где ловушек не бывает.
+ * Положить ловушку ровно за бампером. От стены она отодвигается, а искать ей
+ * другое место нельзя: она должна лежать там, где только что была корма. Если
+ * нужного проезда не останется или место под запретом, ловушки нет.
  */
 export function layTrap(
   track: Track,
   traps: readonly Trap[],
-  drop: Pick<Trap, "id" | "def" | "owner"> & Vec2,
+  racer: Pick<Hull, "car" | "def">,
+  drop: Pick<Trap, "id" | "def" | "owner">,
   banned: (at: Vec2) => boolean = () => false,
-): Trap | null {
-  const spot = locate(track, drop.x, drop.y);
-  const path = pathOf(track, spot.path);
-  const p = path.at(spot.s);
-  const room = p.paved - EDGE[drop.def.kind];
-  const wanted = clamp(spot.offset, -room, room);
-  const halfWidth = trapHalfWidth(drop.def);
-
+): Trap | Refusal {
+  const { car } = racer;
+  // Дуга за кормой упёрлась в стену — тогда прямо за бампером.
+  const pose = tuck(track, drop.def, car, behind(racer, drop.def)) ?? tuck(track, drop.def, car, behind(racer, drop.def, true));
+  if (!pose || banned(pose)) return "room";
+  const trap = trapAt(track, { ...drop, ...pose });
   // Мешать могут только ловушки, которые попадают с новой в один отрезок.
-  const reach = 2 * COMBAT.passage.length + 2 * p.halfWidth;
-  const others = traps.filter((t) => hypot(t.x - drop.x, t.y - drop.y) <= reach);
-  for (let d = 0; d <= NUDGE_LIMIT; d += NUDGE) {
-    // Сначала к ближнему краю, потом к дальнему.
-    for (const side of wanted < 0 ? [-1, 1] : [1, -1]) {
-      const offset = wanted + side * d;
-      if (Math.abs(offset) > room) continue;
-      const at = path.offsetPoint(spot.s, offset);
-      if (banned(at)) continue;
-      if (narrowest(track, [...others, { ...at, halfWidth }]) >= COMBAT.passage.width) return trapAt(track, { ...drop, ...at });
-    }
-  }
-  return null;
-}
-
-/** Где отрезок from → to входит в круг мины: доля 0–1 или null. Начало уже внутри — 0. */
-export function enterCircle(center: Vec2, radius: number, from: Vec2, to: Vec2): number | null {
-  const [fx, fy] = [from.x - center.x, from.y - center.y];
-  const c = fx * fx + fy * fy - radius * radius;
-  if (c <= 0) return 0;
-  const [dx, dy] = [to.x - from.x, to.y - from.y];
-  const a = dx * dx + dy * dy;
-  const b = fx * dx + fy * dy;
-  const under = b * b - a * c;
-  if (a === 0 || b >= 0 || under < 0) return null;
-  const t = (-b - Math.sqrt(under)) / a;
-  return t <= 1 ? t : null;
-}
-
-export const armed = (trap: Trap): boolean => trap.def.kind === "oil" || trap.age >= trap.def.arm;
-
-/** Машина в зоне мины. */
-export const inBlast = (trap: Trap, radius: number, car: CarState): boolean =>
-  hypot(car.x - trap.x, car.y - trap.y) <= radius;
-
-/** Хотя бы одно колесо в масле. */
-export function wheelsInOil(
-  trap: Trap,
-  size: { width: number; length: number },
-  car: CarState,
-  body: { width: number; length: number },
-): boolean {
-  const fx = sin(car.heading);
-  const fy = cos(car.heading);
-  const tx = sin(trap.heading);
-  const ty = cos(trap.heading);
-  for (const side of [-0.42, 0.42]) {
-    for (const end of [-0.31, 0.31]) {
-      const dx = car.x + fy * side * body.width + fx * end * body.length - trap.x;
-      const dy = car.y - fx * side * body.width + fy * end * body.length - trap.y;
-      if (Math.abs(dx * tx + dy * ty) > size.length / 2) continue;
-      if (Math.abs(dx * ty - dy * tx) <= size.width / 2) return true;
-    }
-  }
-  return false;
+  const reach = 2 * COMBAT.passage.length + 2 * pathOf(track, trap.location.path).at(trap.location.s).halfWidth;
+  const others = traps.filter((t) => hypot(t.x - trap.x, t.y - trap.y) <= reach);
+  return narrowest(track, [...others, trap]) >= COMBAT.passage.width ? trap : "room";
 }

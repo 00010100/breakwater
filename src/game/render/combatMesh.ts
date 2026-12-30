@@ -1,14 +1,12 @@
 import * as THREE from "three";
-import { SHERSHEN } from "../content/cars";
 import { ITEMS } from "../content/items";
 import { TRAPS } from "../content/weapons";
 import type { Racer } from "../sim/racer";
 import type { Simulation } from "../sim/sim";
-import { threatsTo } from "../sim/threats";
 import { locate, pathOf, type Track } from "../sim/track";
-import { armed } from "../sim/traps";
 import type { WorldEvent } from "../sim/types";
-import { Batch, brackets, painted, ring, wedge } from "./effects";
+import { Batch, painted, ring } from "./effects";
+import { harmOf } from "./damage";
 import { ITEM_TINT } from "./itemArt";
 import { Litter } from "./litter";
 import { type Particles, SPRITE } from "./particles";
@@ -18,8 +16,6 @@ const COLORS = {
   danger: 0xff3b24,
   dangerDim: 0x9c2a1c,
   own: 0xe9ecef,
-  target: 0xffb020,
-  targetIdle: 0x9aa3ad,
   smoke: 0xd8d4cc,
   soot: 0x2b2a2c,
   fire: 0xffb43a,
@@ -32,16 +28,10 @@ const ROCKET_HEIGHT = 1.5;
 const TRAPS_SEEN = 170;
 /** Сколько ловушек одного вида помещается в кадр. */
 const TRAP_LIMIT = 64;
-/** За столько секунд до попадания предупреждение начинает мигать. */
-const SOON = 0.8;
-/** Клин предупреждения: метры от середины машины, высота и размер. */
-const WEDGE = { from: 3.4, height: 0.12, size: 1 };
-/** Уголки, которые стоят лицом к камере: ширина, высота и просвет под ними, метры. */
-const UPRIGHT = { width: 4.2, height: 3.1, under: 0.05 };
-/** С такого расстояния стоячие уголки растут, иначе вдали их не разглядеть, метры. */
-const UPRIGHT_FROM = 28;
-/** Камера низко за машиной: клин на дороге остался бы под нижним краем кадра. */
-const REAR_WEDGE = { from: 2.7, height: 0.9, size: 0.55 };
+/** Разряд ЭМИ достаёт всю трассу, но кольцо по дороге расходится только на столько метров. */
+const EMP_WAVE = 26;
+/** Взрыв мины: такой радиус у вспышки и копоти, метры. */
+const MINE_BLAST = 3;
 /** Прямоугольник на дороге с картинкой лужи. */
 function puddle(width: number, length: number): THREE.BufferGeometry {
   return new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2);
@@ -74,37 +64,32 @@ interface Chunk {
 /** Метров между клубами дыма за ракетой. */
 const TRAIL_STEP = 0.75;
 
-/** Всё оружие на трассе: ракеты, ловушки, взрывы, прицел и предупреждение. */
+/** Ракета ближе full метров к камере рисуется мельче, но не меньше доли least. */
+const LENS = { full: 14, least: 0.3 };
+
+/** Всё оружие на трассе: ракеты, ловушки, взрывы и следы боя. */
 export class CombatMesh {
   readonly group = new THREE.Group();
-  /** Камера стоит низко за машиной игрока. */
-  rear = false;
   /** Летят ли обломки. */
   shards = true;
   private readonly rockets: Batch;
+  /** Где камера стоит на дороге. null — она высоко над трассой. */
+  lens: { x: number; y: number } | null = null;
   private readonly oil: Batch;
   private readonly mines: Batch;
   private readonly lamps: Batch;
   private readonly rings: Batch;
   private readonly debris: Batch;
-  private readonly wedges: Batch;
-  private readonly marker: Batch;
-  /** Те же уголки для вида сзади: лежачие оттуда не видны. */
-  private readonly upright: Batch;
   /** Сколько «Шаленства» осталось: штрихи по кругу гаснут один за другим. */
   private readonly dial: Batch;
   private readonly batches: readonly Batch[];
   private readonly particles: Particles;
-  /** Под какую машину сделаны уголки: для остальных они растягиваются. */
-  private readonly markerFor = SHERSHEN;
   private chunks: Chunk[] = [];
   /** Что остаётся на трассе до конца заезда. */
   private readonly litter = new Litter();
   /** Чтобы найти обочину. */
   track: Track | null = null;
   private clock = 0;
-  /** Где стоит камера. */
-  private readonly eye = new THREE.Vector3();
   /** Где за каждой ракетой лёг последний клуб дыма. */
   private readonly trails = new Map<number, { x: number; y: number }>();
 
@@ -112,7 +97,6 @@ export class CombatMesh {
     this.particles = particles;
     const lit = new THREE.MeshLambertMaterial({ vertexColors: true });
     const plain = new THREE.MeshBasicMaterial();
-    const overlay = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true });
 
     const tube = (r0: number, r1: number, l: number, z: number, n = 10) =>
       new THREE.CylinderGeometry(r1, r0, l, n).rotateX(-Math.PI / 2).translate(0, 0, z);
@@ -151,20 +135,11 @@ export class CombatMesh {
     this.lamps = new Batch(new THREE.CylinderGeometry(0.16, 0.2, 0.16, 10).translate(0, 0.54, 0), plain, TRAP_LIMIT);
     this.rings = new Batch(ring(0.86), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), 2 * TRAP_LIMIT);
     this.debris = new Batch(new THREE.BoxGeometry(1, 0.35, 0.7), new THREE.MeshLambertMaterial({ color: 0xffffff }), CHUNK_LIMIT);
-    this.wedges = new Batch(wedge(), overlay, 6);
-    // Уголки лежат на дороге: соседние машины их закрывают, а не наоборот.
-    this.marker = new Batch(brackets(this.markerFor.width + 1.6, this.markerFor.length + 1.6), plain, 2);
-    this.upright = new Batch(
-      brackets(UPRIGHT.width, UPRIGHT.height, 0.8, 0.17).rotateX(Math.PI / 2).translate(0, UPRIGHT.height / 2 + UPRIGHT.under, 0),
-      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
-      2,
-    );
     this.dial = new Batch(new THREE.PlaneGeometry(0.5, 0.26).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), DIAL.dashes * 4);
     this.dial.mesh.renderOrder = 5;
-    this.wedges.mesh.renderOrder = 8;
     this.oil.mesh.renderOrder = 3;
     this.rings.mesh.renderOrder = 5;
-    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.marker, this.upright, this.dial, this.wedges];
+    this.batches = [this.oil, this.rings, this.mines, this.lamps, this.rockets, this.debris, this.dial];
     this.group.add(this.litter.group, ...this.batches.map((b) => b.mesh));
   }
 
@@ -183,14 +158,16 @@ export class CombatMesh {
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
       if (e.type === "use" && e.item === "interceptor") this.launch(e.x, e.y);
       if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
-      if (e.type === "use" && e.item === "emp") this.wave(e.x, e.y, ITEMS.emp.radius, ITEM_TINT.emp);
+      if (e.type === "use" && e.item === "emp") this.wave(e.x, e.y, 5, ITEM_TINT.emp);
+      if (e.type === "discharge") this.wave(e.x, e.y, EMP_WAVE, ITEM_TINT.emp);
+      if (e.type === "swat") this.blast(e.x, e.y, false, 1.6);
       if (e.type === "use" && e.item === "frenzy") this.wave(e.x, e.y, 5, ITEM_TINT.frenzy);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "intercept") {
         this.blast(e.x, e.y, false, 2.2);
         this.wave(e.x, e.y, 4, 0xffffff);
       }
-      if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
+      if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? MINE_BLAST : 2.6);
     }
   }
 
@@ -370,9 +347,7 @@ export class CombatMesh {
     cars: readonly { x: number; y: number; heading: number }[],
     alpha: number,
     frameSeconds: number,
-    eye: THREE.Vector3,
   ): void {
-    this.eye.copy(eye);
     this.clock += frameSeconds;
     for (const b of this.batches) b.begin();
     this.drawTraps(sim, player);
@@ -381,8 +356,6 @@ export class CombatMesh {
     this.drawJams(sim, cars, frameSeconds);
     this.drawDials(sim, cars);
     this.drawDebris(frameSeconds);
-    this.drawAim(sim, player, cars);
-    this.drawThreats(sim, player, cars);
     for (const b of this.batches) b.end();
   }
 
@@ -420,15 +393,14 @@ export class CombatMesh {
         continue;
       }
       const mine = t.owner === player.id;
-      const live = armed(t);
       const beat = 0.5 + 0.5 * Math.sin(this.clock * 9 + t.id);
       this.mines.add(t.x, t.y, 0.02, t.heading, k, 1, k, 0xffffff);
-      this.lamps.add(t.x, t.y, 0.02, 0, k, 1, k, live && beat > 0.4 ? (mine ? 0xffffff : 0xff5a36) : 0x5a1a12);
-      const r = t.halfWidth * (live ? 0.94 + 0.06 * beat : Math.min(1, t.age / t.def.arm) * 0.9);
-      const hex = mine ? COLORS.own : live && beat > 0.35 ? COLORS.danger : COLORS.dangerDim;
+      this.lamps.add(t.x, t.y, 0.02, 0, k, 1, k, beat > 0.4 ? (mine ? 0xffffff : 0xff5a36) : 0x5a1a12);
+      const r = t.halfWidth * (0.94 + 0.06 * beat);
+      const hex = mine ? COLORS.own : beat > 0.35 ? COLORS.danger : COLORS.dangerDim;
       this.rings.add(t.x, t.y, 0.07, 0, r * k, 1, r * k, hex);
       // Второе кольцо внутри отличает чужую мину и по форме.
-      if (!mine && live) this.rings.add(t.x, t.y, 0.07, 0, r * k * 0.6, 1, r * k * 0.6, hex);
+      if (!mine) this.rings.add(t.x, t.y, 0.07, 0, r * k * 0.6, 1, r * k * 0.6, hex);
     }
   }
 
@@ -440,7 +412,9 @@ export class CombatMesh {
       const y = r.py + (r.y - r.py) * alpha;
       const s = Math.sin(r.heading);
       const c = Math.cos(r.heading);
-      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, 1.25, 1.25, 1.25, r.seeker ? ITEM_TINT.interceptor : 0xffffff);
+      // У самой камеры ракета закрыла бы машину: рисуем её мельче, а летит она как летела.
+      const size = 1.25 * (this.lens ? Math.min(1, Math.max(LENS.least, Math.hypot(x - this.lens.x, y - this.lens.y) / LENS.full)) : 1);
+      this.rockets.add(x, y, ROCKET_HEIGHT, r.heading, size, size, size, r.seeker ? ITEM_TINT.interceptor : 0xffffff);
       // Огонь живёт один-два кадра, поэтому всегда держится у сопла.
       const at = (d: number) => ({ x: x - s * d, y: y - c * d, h: ROCKET_HEIGHT });
       p.spawn({ ...at(1.1), life: 0.05, from: 1.5, to: 1.1, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
@@ -477,78 +451,37 @@ export class CombatMesh {
     });
   }
 
-  /** Пока оружие отключено, по нему бегают искры. */
+  /** Пока держит ЭМИ, по кузову бегают искры. */
   private drawJams(sim: Simulation, cars: readonly { x: number; y: number }[], frameSeconds: number): void {
     const { particles: p } = this;
     if (Math.floor(this.clock * 26) === Math.floor((this.clock - frameSeconds) * 26)) return;
     sim.racers.forEach((r, i) => {
-      if (r.fighter.jam === 0) return;
+      if (r.fighter.emp === 0) return;
       p.spawn({ x: cars[i].x + (p.random() - 0.5) * 2, y: cars[i].y + (p.random() - 0.5) * 3, h: 1.3 + p.random() * 0.9, vx: r.car.vx, vy: r.car.vy, life: 0.12, from: 0.7, to: 0.2, sprite: SPRITE.flash, color: 0xffffff, fade: ITEM_TINT.emp, alpha: 1, glow: 1, rise: 0 });
     });
   }
 
+  /** Броня на исходе: тонкий дымок из-под капота. Он сносится назад и дорогу не закрывает. */
+  private wisp({ x, y, heading }: { x: number; y: number; heading: number }, { car, def }: Racer): void {
+    const { particles: p } = this;
+    const nose = def.length * 0.3;
+    const at = { x: x + Math.sin(heading) * nose + (p.random() - 0.5) * 0.7, y: y + Math.cos(heading) * nose + (p.random() - 0.5) * 0.7 };
+    p.spawn({ ...at, h: 1.05, vx: car.vx * 0.55, vy: car.vy * 0.55, vh: 1.5, life: 0.55 + p.random() * 0.25, from: 0.35, to: 1.1, sprite: SPRITE.smoke, color: 0x4a4643, fade: 0x8a8580, alpha: 0.34, drag: 1.4, rise: 0.15 });
+  }
+
   /** За пробитой машиной тянется чёрный дым с огнём. */
-  private drawBreaches(sim: Simulation, cars: readonly { x: number; y: number }[], frameSeconds: number): void {
+  private drawBreaches(sim: Simulation, cars: readonly { x: number; y: number; heading: number }[], frameSeconds: number): void {
     const { particles: p } = this;
     sim.racers.forEach((r, i) => {
-      if (r.fighter.breach === 0 || Math.floor(this.clock * 22) === Math.floor((this.clock - frameSeconds) * 22)) return;
+      const due = (rate: number) => Math.floor(this.clock * rate) !== Math.floor((this.clock - frameSeconds) * rate);
+      if (r.fighter.breach === 0) {
+        if (harmOf(r.fighter.armour / r.fighter.maxArmour, false) === 2 && !r.gone && due(9)) this.wisp(cars[i], r);
+        return;
+      }
+      if (!due(22)) return;
       const at = { x: cars[i].x + p.random() - 0.5, y: cars[i].y + p.random() - 0.5, h: 1.6, vx: r.car.vx * 0.35, vy: r.car.vy * 0.35 };
       p.spawn({ ...at, vh: 2.4, life: 1.2, from: 0.7, to: 2.6, sprite: SPRITE.smoke, color: COLORS.soot, fade: 0x55504c, alpha: 0.7, drag: 1.5, rise: 0.12 });
       p.spawn({ ...at, vh: 1.6, life: 0.3, from: 1, to: 0.4, sprite: SPRITE.smoke, color: 0xffb84a, fade: COLORS.ember, alpha: 0.9, glow: 0.8, rise: 0 });
     });
-  }
-
-  /** Уголки вокруг цели: только при прямой видимости, ярче, когда ракета готова. */
-  private drawAim(
-    sim: Simulation,
-    player: Racer,
-    cars: readonly { x: number; y: number; heading: number }[],
-  ): void {
-    if (player.mark) this.frame(cars[sim.racers.indexOf(player.mark)], player.mark, 1.16 + 0.04 * Math.sin(this.clock * 9), ITEM_TINT.interceptor);
-    if (!player.aim) return;
-    const { target } = player.aim;
-    const ready = player.fighter.denial("front") === null;
-    const k = ready ? 1 + 0.05 * Math.sin(this.clock * 12) : 1;
-    this.frame(cars[sim.racers.indexOf(target)], target, k, ready ? COLORS.target : COLORS.targetIdle);
-  }
-
-  /** Уголки вокруг машины. */
-  private frame({ x, y, heading }: { x: number; y: number; heading: number }, { def }: Racer, k: number, color: number): void {
-    if (this.rear) {
-      const dx = x - this.eye.x;
-      const dy = y + this.eye.z;
-      const grow = k * Math.max(1, Math.hypot(dx, dy) / UPRIGHT_FROM);
-      this.upright.add(x, y, 0, Math.atan2(dx, dy), grow, grow, grow, color);
-      return;
-    }
-    const w = (def.width + 1.6) / (this.markerFor.width + 1.6);
-    const l = (def.length + 1.6) / (this.markerFor.length + 1.6);
-    this.marker.add(x, y, 0.1, heading, k * w, 1, k * l, color);
-  }
-
-  private drawThreats(
-    sim: Simulation,
-    player: Racer,
-    cars: readonly { x: number; y: number }[],
-  ): void {
-    const me = cars[sim.racers.indexOf(player)];
-    const { from, height, size } = this.rear ? REAR_WEDGE : WEDGE;
-    for (const t of threatsTo(sim, player)) {
-      const heading = Math.atan2(t.x - me.x, t.y - me.y);
-      // Ракета ещё далеко — клин горит ровно, вот-вот попадёт — мигает.
-      const soon = t.eta !== null && t.eta < SOON;
-      const beat = t.flying && !soon ? 0.4 : 0.5 + 0.5 * Math.sin(this.clock * (t.flying ? 40 : 14));
-      const k = ((t.flying ? 2.6 : 2) + 0.35 * beat) * size;
-      this.wedges.add(
-        me.x + Math.sin(heading) * from,
-        me.y + Math.cos(heading) * from,
-        height,
-        heading,
-        k,
-        1,
-        k,
-        t.flying && beat > 0.6 ? 0xffb3a6 : COLORS.danger,
-      );
-    }
   }
 }

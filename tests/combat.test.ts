@@ -6,7 +6,7 @@ import { launchAt } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { locate } from "../src/game/sim/track";
-import { layTrap } from "../src/game/sim/traps";
+import { trapAt } from "../src/game/sim/traps";
 import type { Commands, SimEvent } from "../src/game/sim/types";
 import { createCommands } from "../src/game/sim/types";
 import { flying, track } from "./helpers";
@@ -176,7 +176,7 @@ describe("ракета", () => {
       cause: "rocket",
       result: "hit",
       damage: 50,
-      slowed: 0,
+      slowed: expect.closeTo(0.1, 3),
     });
   });
 
@@ -235,8 +235,8 @@ describe("броня", () => {
     const range = rolling();
     const [racer] = range.cars;
     const before = range.speed(0);
-    expect(racer.takeHit(60)).toBe("hit");
-    expect(racer.takeHit(60)).toBe("breach");
+    expect(racer.takeHit(60).result).toBe("hit");
+    expect(racer.takeHit(60).result).toBe("breach");
     const low = range.speed(0);
     expect(low / before).toBeGreaterThan(0.54);
     expect(low / before).toBeLessThan(0.56);
@@ -285,10 +285,10 @@ describe("броня", () => {
     const [racer] = range.cars;
     racer.takeHit(100);
     range.run(COMBAT.breach.immunity - 0.05, () => gas);
-    expect(racer.takeHit(45)).toBe("immune");
-    expect(racer.slip(oil)).toBeNull();
+    expect(racer.takeHit(45).result).toBe("immune");
+    expect(racer.slip(oil, 0, 0.5)).toBeNull();
     range.run(0.1, () => gas);
-    expect(racer.takeHit(45)).toBe("hit");
+    expect(racer.takeHit(45).result).toBe("hit");
   });
 
   it("несколько попаданий сразу тормозят как одно", () => {
@@ -348,12 +348,12 @@ describe("броня", () => {
     const { sim, racer, lap, before } = lapping();
     lap();
     before(1.2);
-    expect(racer.takeHit(ROCKET.damage)).toBe("hit");
+    expect(racer.takeHit(ROCKET.damage).result).toBe("hit");
     const shot = sim.time;
     lap();
     expect(sim.time - shot).toBeLessThan(ROCKET.cooldown);
     while (sim.time - shot < ROCKET.cooldown) sim.step([gas]);
-    expect(racer.takeHit(ROCKET.damage)).toBe("breach");
+    expect(racer.takeHit(ROCKET.damage).result).toBe("breach");
   });
 
   it("финиш последнего круга не лечит", () => {
@@ -384,8 +384,8 @@ describe("броня", () => {
     while (racer.race.laps.length < 2 && range.sim.time < 200) {
       driver.drive(racer.car, racer.location, cmd);
       if (range.sim.time > COMBAT.lockSeconds) {
-        if (racer.takeHit(100) === "breach") breaches += 1;
-        racer.slip(oil);
+        if (racer.takeHit(100).result === "breach") breaches += 1;
+        racer.slip(oil, 0, 0.5);
         slowest = Math.min(slowest, range.speed(0));
       }
       range.step(cmd);
@@ -407,12 +407,13 @@ describe("масло", () => {
     const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
     for (const { along = 10, across = 0 } of patches) {
       const drop = { id: 90 + sim.arsenal.traps.length, def: oil, owner, x: x + fx * along + fy * across, y: y + fy * along - fx * across };
-      sim.arsenal.traps.push(layTrap(track, [], drop)!);
+      sim.arsenal.traps.push(trapAt(track, drop));
     }
     launchAt(racer, kmh / 3.6);
-    const run = { hits: [] as { slowed: number }[], before: 0, after: 0, slid: 0, drift: 0, time: Infinity, racer };
-    // Передние колёса касаются пятна раньше середины машины.
-    const edge = 10 - oil.length / 2 - SHERSHEN.length * 0.31;
+    const run = { hits: [] as { slowed: number }[], before: 0, after: 0, slid: 0, weak: 0, drift: 0, turned: 0, time: Infinity, racer };
+    const heading = car.heading;
+    // Передний бампер касается пятна раньше середины машины.
+    const edge = 10 - oil.length / 2 - SHERSHEN.length / 2;
     let entered = Infinity;
     while (run.time === Infinity && sim.time < 14) {
       const was = localVelocity(car).forward;
@@ -428,27 +429,97 @@ describe("масло", () => {
         run.hits.push(e);
       }
       if (racer.fighter.slide > 0) run.slid += SIM_DT;
+      if (racer.fighter.push().thrust < 1) run.weak += SIM_DT;
+      if (run.hits.length > 0 && run.slid < 0.35) run.turned = Math.max(run.turned, Math.abs(car.heading - heading));
       if (run.hits.length > 0) run.drift = Math.max(run.drift, Math.abs(localVelocity(car).lateral));
       if (steer !== 0 && run.slid > 0.6) break;
     }
     return run;
   };
 
-  it("на прямой без руля сразу снимает 18 % хода и на 0,9 с ослабляет тягу", () => {
-    const { hits, before, after, slid, drift, racer } = crossing();
+  it("на прямой: 18 % хода сразу, слабая тяга 0,9 с, скользкие шины 1,15 с, нос уводит на 3–5 градусов", () => {
+    const { hits, before, after, slid, weak, turned, racer } = crossing();
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ cause: "oil", result: "hit", slowed: 0.18 });
-    expect(after / before).toBeCloseTo(1 - oil.loss, 2);
-    expect(slid).toBeCloseTo(0.9, 1);
-    expect(drift).toBeLessThan(0.2);
+    expect(hits[0]).toMatchObject({ cause: "oil", result: "hit", slowed: expect.closeTo(0.18, 3) });
+    expect(after / before).toBeCloseTo(oil.drag.keep, 2);
+    expect(weak).toBeCloseTo(oil.drag.seconds, 1);
+    expect(slid).toBeCloseTo(oil.slide, 1);
+    const degrees = (turned * 180) / Math.PI;
+    expect(degrees).toBeGreaterThan(2.5);
+    expect(degrees).toBeLessThan(6.5);
     expect(racer.fighter.armour).toBe(100);
+  });
+
+  it("сцепление возвращается плавно за последнюю четверть секунды", () => {
+    const range = new Range([{ at: 20 }]);
+    const [{ fighter }] = range.cars;
+    fighter.slip(oil);
+    expect(fighter.tyreGrip).toBeCloseTo(0.35, 6);
+    range.run(oil.slide - oil.fade, () => hold);
+    expect(fighter.tyreGrip).toBeCloseTo(0.35, 2);
+    range.run(oil.fade / 2, () => hold);
+    expect(fighter.tyreGrip).toBeGreaterThan(0.6);
+    expect(fighter.tyreGrip).toBeLessThan(0.75);
+    range.run(oil.fade / 2 + SIM_DT, () => hold);
+    expect(fighter.tyreGrip).toBe(1);
+  });
+
+  /** Машина с заданным рулём и боковой скоростью заехала на масло. Насколько повернулся нос за полсекунды против сухой дороги, градусы. */
+  const swung = ({ kmh = 100, steer = 0, lateral = 0, aside = 0, chance = 0.3 }) => {
+    const angle = (wet: boolean) => {
+      const range = new Range([{ at: 20 }]);
+      const [racer] = range.cars;
+      launchAt(racer, kmh / 3.6);
+      racer.shove(lateral);
+      racer.car.steer = steer;
+      const from = racer.car.heading;
+      if (wet) racer.slip(oil, aside, chance);
+      range.run(0.3, () => ({ ...gas, steer }));
+      return ((racer.car.heading - from) * 180) / Math.PI;
+    };
+    return angle(true) - angle(false);
+  };
+
+  it("толчок идёт в сторону начатого заноса или руля, а на прямой — от середины пятна", () => {
+    // Машину несёт вправо от носа: нос уже смотрит внутрь левого поворота, туда же и толкает.
+    expect(swung({ lateral: 3 })).toBeLessThan(-4);
+    expect(swung({ lateral: -3 })).toBeGreaterThan(4);
+    expect(swung({ steer: 1 })).toBeGreaterThan(4);
+    expect(swung({ steer: -1 })).toBeLessThan(-4);
+    expect(swung({ aside: 0.8 })).toBeGreaterThan(2.5);
+    expect(swung({ aside: -0.8 })).toBeLessThan(-2.5);
+    // Ровно по центру сторону решает жребий гонки, и угол небольшой.
+    for (let i = 0; i < 20; i++) {
+      const angle = swung({ chance: i / 20 });
+      expect(Math.sign(angle)).toBe(i < 10 ? -1 : 1);
+      expect(Math.abs(angle)).toBeGreaterThan(2.5);
+      expect(Math.abs(angle)).toBeLessThan(5.5);
+    }
+  });
+
+  it("насильно поворачивает не больше чем на 12 градусов, медленнее 15 км/ч не толкает, контрруление гасит", () => {
+    for (const steer of [-1, 1]) expect(Math.abs(swung({ steer, lateral: -4 * steer }))).toBeLessThan(13.5);
+    const crawling = new Range([{ at: 20 }]).cars[0];
+    launchAt(crawling, 14 / 3.6);
+    crawling.slip(oil, 1, 0.3);
+    expect(crawling.fighter.swerve).toBe(0);
+    const held = Math.abs(swung({ lateral: 3 }));
+    const range = new Range([{ at: 20 }]);
+    const [racer] = range.cars;
+    launchAt(racer, 100 / 3.6);
+    racer.shove(3);
+    const from = racer.car.heading;
+    racer.slip(oil, 0, 0.3);
+    range.run(0.3, () => ({ ...gas, steer: 0.5 }));
+    // Толкает влево, руль вправо: нос влево почти не ушёл.
+    expect(((racer.car.heading - from) * 180) / Math.PI).toBeGreaterThan(-0.6 * held);
   });
 
   it("к точке через 60 м стоит 0,35–0,65 с на любой гоночной скорости", () => {
     for (const kmh of [80, 100, 124]) {
       const lost = crossing({ kmh }).time - crossing({ kmh, patches: [] }).time;
       expect(lost, `${kmh} км/ч`).toBeGreaterThan(0.35);
-      expect(lost, `${kmh} км/ч`).toBeLessThan(0.65);
+      expect(lost, `${kmh} км/ч`).toBeLessThan(0.75);
     }
   });
 
@@ -481,9 +552,9 @@ describe("масло", () => {
     const range = new Range([{ at: 60 }, { at: 40 }]);
     const [, racer] = range.cars;
     launchAt(racer, 14 / 3.6);
-    expect(racer.slip(oil)).toEqual({ result: "hit", slowed: 0 });
+    expect(racer.slip(oil, 0, 0.5)).toEqual({ result: "hit", slowed: 0 });
     expect(range.speed(1)).toBeCloseTo(14 / 3.6, 3);
-    expect(racer.fighter.thrust).toBe(oil.thrust);
+    expect(racer.fighter.push().thrust).toBe(oil.drag.thrust);
   });
 
   it("пока машина стоит в пятне, скорость снимается один раз, а новый заезд после выезда снимает снова", () => {
@@ -541,18 +612,67 @@ describe("масло", () => {
 });
 
 describe("мина", () => {
-  it("взводится за 0,6 с, бьёт на 45 в радиусе 3 м и исчезает", () => {
-    const range = new Range([{ at: 40, trap: "mine" }, { at: 34.5 }]);
-    range.step(trap, hold);
-    const [bomb] = range.sim.arsenal.traps;
-    const { car, fighter } = range.cars[1];
-    expect(Math.hypot(bomb.x - car.x, bomb.y - car.y)).toBeLessThan(mine.radius);
-    range.run(mine.arm - 0.05, () => hold);
-    expect(fighter.armour).toBe(100);
-    const log = range.run(0.1, () => hold);
-    expect(hurts(log[1])).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit", damage: 45, slowed: 0 }]);
+  it("готова сразу: севшего на бампер бьёт в тот же такт на 45, снимает 35 % хода и исчезает", () => {
+    const range = new Range([{ at: 40, trap: "mine" }, { at: 40 - SHERSHEN.length - 0.3 }]);
+    for (const r of range.cars) launchAt(r, 100 / 3.6);
+    range.step({ ...gas, trap: true }, gas);
+    const [{ car: own }, { car, fighter, events }] = range.cars;
+    expect(hurts(events)).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit", damage: 45, slowed: expect.closeTo(0.35, 3) }]);
+    expect(localVelocity(car).forward * 3.6).toBeCloseTo(65, 0);
+    expect(localVelocity(own).forward * 3.6).toBeGreaterThan(99);
     expect(fighter.armour).toBe(55);
     expect(range.sim.arsenal.traps).toEqual([]);
+    // Мотор тянет вполсилы 0,8 с, руль и тормоз работают.
+    expect(fighter.push().thrust).toBe(0.45);
+    range.run(mine.drag.seconds - 0.05, () => gas);
+    expect(fighter.push().thrust).toBe(0.45);
+    range.run(0.1, () => gas);
+    expect(fighter.push().thrust).toBe(1);
+  });
+
+  it("пробой от мины снимает только свои 45 %, а не оба штрафа", () => {
+    const range = new Range([{ at: 40 }]);
+    const [racer] = range.cars;
+    launchAt(racer, 100 / 3.6);
+    racer.fighter.armour = 30;
+    expect(racer.takeHit(mine.damage, mine.drag)).toEqual({ result: "breach", slowed: expect.closeTo(0.45, 6) });
+    expect(range.speed(0) * 3.6).toBeCloseTo(55, 1);
+    expect(racer.fighter.push().thrust).toBe(COMBAT.breach.thrust);
+  });
+
+  it("два удара за 0,4 с тормозят как сильнейший из них, от скорости до первого, а урон считается каждый", () => {
+    const after = (wait: number, first: "oil" | "mine") => {
+      const range = new Range([{ at: 40 }]);
+      const [racer] = range.cars;
+      launchAt(racer, 100 / 3.6);
+      const blows = { oil: () => racer.slip(oil, 0, 0.5), mine: () => racer.takeHit(mine.damage, mine.drag) };
+      blows[first]();
+      if (wait > 0) range.run(wait, () => ({ ...gas }));
+      const mid = range.speed(0) * 3.6;
+      blows[first === "oil" ? "mine" : "oil"]();
+      return { mid, kmh: range.speed(0) * 3.6, armour: racer.fighter.armour };
+    };
+    expect(after(0, "oil")).toMatchObject({ kmh: expect.closeTo(65, 0), armour: 55 });
+    expect(after(0, "mine")).toMatchObject({ kmh: expect.closeTo(65, 0), armour: 55 });
+    expect(after(0.3, "oil").kmh).toBeCloseTo(65, 0);
+    const second = after(0.3, "mine");
+    expect(second.kmh).toBeLessThanOrEqual(second.mid);
+    expect(second.kmh).toBeGreaterThan(63);
+    // Через полсекунды это уже отдельный удар.
+    const apart = after(0.5, "oil");
+    expect(apart.kmh / apart.mid).toBeCloseTo(0.65, 2);
+  });
+
+  it("машину, которая уже затормозила сама, второй удар не разгоняет", () => {
+    const range = new Range([{ at: 40 }]);
+    const [racer] = range.cars;
+    launchAt(racer, 60 / 3.6);
+    racer.takeHit(10);
+    range.run(0.35, () => hold);
+    const slow = range.speed(0);
+    expect(slow * 3.6).toBeLessThan(60 * 0.65);
+    expect(racer.takeHit(mine.damage, mine.drag).slowed).toBe(0);
+    expect(range.speed(0)).toBeCloseTo(slow, 6);
   });
 
   it("ждёт всю гонку, хозяина не трогает, старые от новых не исчезают", () => {

@@ -1,0 +1,163 @@
+{
+  "version": "0.4",
+  "status": "proposal",
+  "racers": 4,
+  "laps": 3,
+  "crates": {
+    "rocketPickup": [
+      "standard",
+      "longRange"
+    ],
+    "respawnSeconds": 7,
+    "perRowPerLap": 1,
+    "baseWeightsPercent": {
+      "first": {
+        "nitro": 8,
+        "frenzy": 0,
+        "interceptor": 2,
+        "shield": 25,
+        "repair": 25,
+        "pulse": 35,
+        "emp": 5
+      },
+      "second": {
+        "nitro": 19,
+        "frenzy": 2,
+        "interceptor": 16,
+        "shield": 19,
+        "repair": 16,
+        "pulse": 20,
+        "emp": 8
+      },
+      "third": {
+        "nitro": 25,
+        "frenzy": 7,
+        "interceptor": 23,
+        "shield": 13,
+        "repair": 12,
+        "pulse": 13,
+        "emp": 7
+      },
+      "fourthClose": {
+        "nitro": 25,
+        "frenzy": 10,
+        "interceptor": 30,
+        "shield": 10,
+        "repair": 10,
+        "pulse": 8,
+        "emp": 7
+      },
+      "fourthMid": {
+        "nitro": 35,
+        "frenzy": 20,
+        "interceptor": 25,
+        "shield": 5,
+        "repair": 5,
+        "pulse": 5,
+        "emp": 5
+      },
+      "fourthFar": {
+        "nitro": 45,
+        "frenzy": 30,
+        "interceptor": 15,
+        "shield": 3,
+        "repair": 4,
+        "pulse": 2,
+        "emp": 1
+      },
+      "solo": {
+        "nitro": 85,
+        "frenzy": 15,
+        "interceptor": 0,
+        "shield": 0,
+        "repair": 0,
+        "pulse": 0,
+        "emp": 0
+      }
+    },
+    "fourthPlaceGapUpperBoundsSeconds": [
+      3,
+      7
+    ],
+    "fourthFarMaxConsecutiveNonBoosts": 2,
+    "frenzyLimitPerRacer": 1
+  },
+  "nitro": {
+    "seconds": 2.6,
+    "topSpeedMultiplier": 1.18,
+    "accelerationMultiplier": 1.4
+  },
+  "mine": {
+    "centerBehindBumperMeters": 0.35,
+    "armingDelaySeconds": 0,
+    "damage": 45,
+    "speedMultiplier": 0.65,
+    "accelerationMultiplier": 0.45,
+    "slowSeconds": 0.8
+  },
+  "oil": {
+    "nearEdgeBehindBumperMeters": 0.05,
+    "lengthMeters": 5,
+    "speedMultiplier": 0.82,
+    "accelerationMultiplier": 0.45,
+    "slowSeconds": 0.9,
+    "lateralGripMultiplier": 0.35,
+    "slideSeconds": 1.15,
+    "steeringImpulseSeconds": 0.2,
+    "maxForcedYawDegrees": 12,
+    "retriggerDelaySeconds": 1.5
+  },
+  "emp": {
+    "scope": "otherActiveRacers",
+    "warningSeconds": 0.45,
+    "speedMultiplier": 0.85,
+    "topSpeedMultiplier": 0.8,
+    "accelerationMultiplier": 0.8,
+    "slowSeconds": 1.6,
+    "weaponLockSeconds": 1,
+    "immunitySeconds": 4
+  },
+  "pulse": {
+    "radiusMeters": 10,
+    "fullStrengthMeters": 4,
+    "maxSpeedLossFraction": 0.22,
+    "maxImpulseMetersPerSecond": 4.5,
+    "destroysHostileRockets": true
+  },
+  "frenzy": {
+    "seconds": 3.5,
+    "topSpeedMultiplier": 1.3,
+    "accelerationMultiplier": 1.6
+  },
+  "drift": {
+    "enabledByDefault": false,
+    "minSpeedKmh": 55,
+    "slipDegrees": [
+      12,
+      35
+    ],
+    "stages": [
+      {
+        "holdSeconds": 0.6,
+        "boostSeconds": 0.7,
+        "topSpeedMultiplier": 1.08,
+        "accelerationMultiplier": 1.2
+      },
+      {
+        "holdSeconds": 1.2,
+        "boostSeconds": 1.1,
+        "topSpeedMultiplier": 1.12,
+        "accelerationMultiplier": 1.3
+      }
+    ]
+  },
+  "cup": {
+    "pointsByPlace": [
+      6,
+      4,
+      2,
+      1
+    ],
+    "tieBreak": "lastCompletedStagePlace"
+  }
+}

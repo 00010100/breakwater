@@ -14,3 +14,18 @@ export const formatGap = (seconds: number): string => {
 };
 
 export const cssColor = (color: number): string => `#${color.toString(16).padStart(6, "0")}`;
+
+/** «1 очко», «4 очки», «12 очок». */
+export function pointsText(n: number): string {
+  const tail = n % 100;
+  const last = tail > 10 && tail < 20 ? 0 : tail % 10;
+  return `${n} ${last === 1 ? "очко" : last > 1 && last < 5 ? "очки" : "очок"}`;
+}
+
+/** «30.12, 22:14» по часам игрока. 0 — когда это было, неизвестно. */
+export function dateText(ms: number): string {
+  if (ms === 0) return "Дата невідома";
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getDate())}.${two(d.getMonth() + 1)}, ${two(d.getHours())}:${two(d.getMinutes())}`;
+}

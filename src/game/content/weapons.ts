@@ -1,6 +1,9 @@
+import balance from "./balance.json";
 import { WIDEST } from "./cars";
 
 // Оружие и правила боя. Метры, секунды, радианы. Стартовые гипотезы для тестов.
+// Числа мины и масла лежат в balance.json: это файл игрового задания, его можно
+// править, не трогая код.
 
 /** Передний модуль: летит прямо и не доворачивает. */
 export interface RocketDef {
@@ -31,33 +34,45 @@ export interface ShotgunDef {
   radius: number;
 }
 
-/** Задний модуль: скользкое пятно вдоль дороги. Лежит до конца гонки и действует при каждом заезде. */
+/** Удар, который тормозит: какая доля хода остаётся сразу, а потом сколько секунд мотор тянет слабо. */
+export interface Drag {
+  keep: number;
+  thrust: number;
+  seconds: number;
+}
+
+/** Задний модуль: скользкое пятно по следу машины. Лежит до конца гонки и действует при каждом заезде. */
 export interface OilDef {
   kind: "oil";
   cooldown: number;
-  /** Поперёк и вдоль дороги. */
+  /** Поперёк и вдоль следа. */
   width: number;
   length: number;
-  /** Какую долю продольной скорости машина теряет сразу. */
-  loss: number;
-  /** Медленнее этого, м/с, скорость сразу не падает. */
+  /** Зазор от заднего бампера до ближнего края. */
+  behind: number;
+  /** Медленнее этого, м/с, пятно не тормозит и не разворачивает. */
   slow: number;
-  /** Сколько секунд колёса в масле и какие доли тяги и бокового сцепления остаются. */
+  drag: Drag;
+  /** Сколько секунд шины скользят и какая доля бокового сцепления остаётся. За fade последних секунд она возвращается. */
   slide: number;
-  thrust: number;
   grip: number;
+  fade: number;
+  /** Толчок, который уводит нос: сколько секунд и на сколько радиан самое большее. */
+  twist: { seconds: number; most: number };
   /** Столько секунд с попадания новое масло на машину не действует. */
   block: number;
 }
 
-/** Задний модуль: взводится и ждёт до конца гонки. Чужую ракету ловит с первого же такта. */
+/** Задний модуль: ждёт до конца гонки, готова сразу. Чужую ракету ловит с первого же такта. */
 export interface MineDef {
   kind: "mine";
   cooldown: number;
   damage: number;
-  /** Расстояние от мины до середины машины. */
+  /** Зазор от заднего бампера до середины мины. */
+  behind: number;
+  /** Мина срабатывает, когда чужой кузов ближе этого к её середине. */
   radius: number;
-  arm: number;
+  drag: Drag;
   /** Ракета, пролетевшая не дальше этого от мины, взрывается вместе с ней. */
   catch: number;
 }
@@ -100,9 +115,32 @@ export const FRONTS: { readonly rocket: RocketDef; readonly shotgun: ShotgunDef 
   shotgun: SHOTGUN,
 };
 
+const { mine, oil } = balance;
 export const TRAPS: { readonly oil: OilDef; readonly mine: MineDef } = {
-  oil: { kind: "oil", cooldown: 4, width: 3, length: 5, loss: 0.18, slow: 15 / 3.6, slide: 0.9, thrust: 0.45, grip: 0.55, block: 1.5 },
-  mine: { kind: "mine", cooldown: 5, damage: 45, radius: 3, arm: 0.6, catch: 1.4 },
+  oil: {
+    kind: "oil",
+    cooldown: 4,
+    width: 3,
+    length: oil.lengthMeters,
+    behind: oil.nearEdgeBehindBumperMeters,
+    slow: 15 / 3.6,
+    drag: { keep: oil.speedMultiplier, thrust: oil.accelerationMultiplier, seconds: oil.slowSeconds },
+    slide: oil.slideSeconds,
+    grip: oil.lateralGripMultiplier,
+    fade: 0.25,
+    twist: { seconds: oil.steeringImpulseSeconds, most: (oil.maxForcedYawDegrees * Math.PI) / 180 },
+    block: oil.retriggerDelaySeconds,
+  },
+  mine: {
+    kind: "mine",
+    cooldown: 5,
+    damage: mine.damage,
+    behind: mine.centerBehindBumperMeters,
+    // Едущего по соседней полосе, это 2,6 м вбок, мина не задевает.
+    radius: 1.2,
+    drag: { keep: mine.speedMultiplier, thrust: mine.accelerationMultiplier, seconds: mine.slowSeconds },
+    catch: 1.4,
+  },
 };
 
 export const COMBAT = {
@@ -111,8 +149,13 @@ export const COMBAT = {
   energy: { max: 3, start: 2, rechargeSeconds: 9 },
   /** Линия круга возвращает часть брони, если столько секунд перед ней не было урона. Финиш не лечит. */
   lapRepair: { armour: 20, quietSeconds: 5 },
-  /** Попадание, которое не пробило броню. */
-  hit: { speed: 0.9, gap: 0.5 },
+  /** Попадание, которое не пробило броню: доля хода, которая остаётся. */
+  hit: { speed: 0.9 },
+  /**
+   * Несколько ударов за столько секунд тормозят как один, самый сильный, от
+   * скорости до первого. Урон при этом считается каждый.
+   */
+  blowSeconds: 0.4,
   /**
    * Пробой: скорость один раз падает до доли от прежней, потом seconds секунд
    * мотор тянет вполсилы, а руль и тормоз прежние. С такой тягой машина не едет
@@ -126,8 +169,8 @@ export const COMBAT = {
   passage: { width: WIDEST + 0.5, length: 14 },
 } as const;
 
-/** Полуширина, которую ловушка занимает поперёк дороги для кузова самой широкой машины. */
-export const trapHalfWidth = (def: RearDef): number => (def.kind === "oil" ? def.width / 2 : def.radius - WIDEST / 2);
+/** Полуширина ловушки поперёк следа: ближе к её середине чужой борт уже в ней. */
+export const trapHalfWidth = (def: RearDef): number => (def.kind === "oil" ? def.width / 2 : def.radius);
 
 export const MODULES: Readonly<Record<ModuleId, FrontDef | RearDef>> = { ...FRONTS, ...TRAPS };
 export const FRONT_IDS: readonly FrontId[] = ["rocket", "shotgun"];
