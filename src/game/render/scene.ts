@@ -3,11 +3,11 @@ import type { RaceLike } from "../match";
 import type { CameraMode } from "./camera";
 import { GarageView } from "./garageView";
 import { PortMaterials } from "./materials";
-import { RaceView } from "./raceView";
+import { type Detail, RaceView } from "./raceView";
 import type { World } from "./world";
 
-/** Предел плотности пикселей для полной и простой графики. */
-const PIXEL_RATIO = { full: 1.5, simple: 1 };
+/** Предел плотности пикселей. */
+const PIXEL_RATIO: Record<Detail, number> = { full: 1.5, lean: 1.5, simple: 1 };
 
 /** Четыре машины гонки или игрок и призрак. */
 const MAX_CARS = 4;
@@ -18,7 +18,7 @@ export class GameRenderer {
   readonly garage: GarageView;
   readonly materials: PortMaterials;
   private built: RaceView | null = null;
-  private simple = false;
+  private detail: Detail = "full";
   /** Сколько пикселей справа и снизу занимают панели меню. */
   private insets = { right: 0, bottom: 0 };
 
@@ -48,7 +48,7 @@ export class GameRenderer {
   /** Поставить трассу. Первая собирает и сцену заезда, дальше меняется только окружение. */
   loadRace(race: RaceLike, world: World, mode: CameraMode): RaceView {
     this.built ??= new RaceView(MAX_CARS, this.materials, mode);
-    this.built.setSimple(this.simple);
+    this.built.setDetail(this.detail);
     this.built.load(race.sim.track, world);
     this.built.show(race);
     this.resize();
@@ -56,10 +56,9 @@ export class GameRenderer {
     return this.built;
   }
 
-  /** Простая графика: меньше пикселей, частиц и пыли. */
-  setSimple(simple: boolean): void {
-    this.simple = simple;
-    this.built?.setSimple(simple);
+  setDetail(detail: Detail): void {
+    this.detail = detail;
+    this.built?.setDetail(detail);
     this.resize();
   }
 
@@ -71,8 +70,7 @@ export class GameRenderer {
   resize(): void {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
-    const limit = this.simple ? PIXEL_RATIO.simple : PIXEL_RATIO.full;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, limit));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO[this.detail]));
     this.renderer.setSize(w, h, false);
     this.built?.resize(w / h);
     this.garage.resize(w, h, this.insets.right, this.insets.bottom);

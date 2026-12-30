@@ -43,6 +43,12 @@ const REAR_FADE = [3, 7] as const;
 const ROOF = 2.3;
 const corner = new THREE.Vector3();
 
+/**
+ * Сколько рисовать. full — всё, lean — без обломков, свечения и лишних частиц,
+ * simple — ещё и в меньшем разрешении.
+ */
+export type Detail = "full" | "lean" | "simple";
+
 /** Поправка к месту машины на экране: сетевая гонка прячет в ней рывки. */
 export interface Nudge {
   x: number;
@@ -76,7 +82,7 @@ export class RaceView {
   ghost: GhostCar | null = null;
   /** «Динамічна камера»: кадр расширяется на скорости. */
   dynamic = false;
-  private simple = false;
+  private detail: Detail = "full";
   /** Где машины нарисованы в этом кадре. */
   private drawn: CarPose[] = [];
 
@@ -158,12 +164,18 @@ export class RaceView {
     return this.rig.camera;
   }
 
-  /** Простая графика: меньше частиц и без пыли за машинами. */
-  setSimple(simple: boolean): void {
-    this.simple = simple;
-    this.particles.budget = simple ? 110 : 320;
-    this.drive.dust = !simple;
-    this.shells.simple = simple;
+  /**
+   * Первыми уходят обломки, свечение, пыль и лишний дым. Вспышки попаданий,
+   * контур щита, прицел и полосы брони остаются всегда.
+   */
+  setDetail(detail: Detail): void {
+    this.detail = detail;
+    const full = detail === "full";
+    this.particles.budget = full ? 320 : 130;
+    this.particles.extras = full;
+    this.combat.shards = full;
+    this.drive.dust = full;
+    this.shells.simple = !full;
   }
 
   /** Собрать машины этого заезда. Рисунок на кузове есть только у игрока. */
@@ -184,13 +196,22 @@ export class RaceView {
   onEvents(events: readonly WorldEvent[]): void {
     this.combat.onEvents(events);
     this.race.sim.racers.forEach((r, i) => {
-      if (r.events.length > 0) this.drive.onEvents(this.drawn[i], r.events);
+      if (r.events.length === 0) return;
+      this.drive.onEvents(this.drawn[i], r.events);
+      for (const e of r.events) {
+        if (e.type !== "hurt") continue;
+        if (e.result === "breach") this.combat.breach(this.drawn[i], this.race.teams[i].color);
+        if (e.result !== "blocked") continue;
+        this.combat.guarded(this.drawn[i]);
+        this.shells.pop(i);
+      }
     });
   }
 
   /** Новый заезд: убрать дым и след прошлого, вернуть камеру на старт. */
   reset(): void {
     this.combat.clear();
+    this.shells.clear();
     this.particles.clear();
     this.skids.clear();
     this.drive.clear();
@@ -225,7 +246,7 @@ export class RaceView {
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
       // С простой графикой кадр не дышит, что бы ни стояло в настройках.
-      const speed = this.dynamic && !this.simple ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
+      const speed = this.dynamic && this.detail !== "simple" ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
       this.rig.rush(speed, fighter.nitro > 0, frameSeconds);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });

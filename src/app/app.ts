@@ -8,7 +8,7 @@ import type { PartId } from "../game/content/upgrades";
 import { isFront, type ModuleId } from "../game/content/weapons";
 import { LAPS, Match, type RaceLike } from "../game/match";
 import { type CameraMode, DISTANCE_RANGE, nextCamera, snapDistance } from "../game/render/camera";
-import type { RaceView } from "../game/render/raceView";
+import type { Detail, RaceView } from "../game/render/raceView";
 import { GameRenderer } from "../game/render/scene";
 import { buildWorld } from "../game/render/worlds";
 import { countShots, noShots } from "../game/shots";
@@ -124,8 +124,8 @@ export function startApp(root: HTMLElement): void {
   let cameraOpen = false;
   let linkCode: string | null = null;
   let linkChoice: (LinkChoice & { code: string }) | null = null;
-  /** Автоматика уже упростила графику. */
-  let slow = false;
+  /** До чего автоматика уже упростила графику. */
+  let eased: Detail = "full";
 
   const carsNow = ({ sim }: RaceLike) => sim.racers.map((r) => cloneCar(r.car));
   /** Что едет на экране. */
@@ -712,7 +712,7 @@ export function startApp(root: HTMLElement): void {
     },
     nextQuality(): void {
       settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + 1) % QUALITIES.length];
-      slow = false;
+      eased = "full";
       watch.reset();
       refresh();
     },
@@ -736,7 +736,8 @@ export function startApp(root: HTMLElement): void {
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
 
-  const simpleNow = (): boolean => settings.quality === "simple" || (settings.quality === "auto" && slow);
+  const detailNow = (): Detail => (settings.quality === "auto" ? eased : settings.quality);
+  const simpleNow = (): boolean => detailNow() === "simple";
 
   /** Ближе или дальше в виде сзади. Записываем, когда игрок остановился. */
   let zoomTimer = 0;
@@ -794,7 +795,7 @@ export function startApp(root: HTMLElement): void {
       front: tried && isFront(tried) ? tried : front,
       trap: tried && !isFront(tried) ? tried : rear,
     });
-    renderer.setSimple(simpleNow());
+    renderer.setDetail(detailNow());
     const { right, bottom } = menu.insets(session.place);
     renderer.setInsets(right, bottom);
     saveSettings(settings);
@@ -995,9 +996,11 @@ export function startApp(root: HTMLElement): void {
       const summary = results.open || duelResults.open || duoSheet.open;
       hud.show(!summary && !session.tall);
       input.active = calm && !summary;
-      if (session.running && settings.quality === "auto" && !slow && watch.tick(seconds)) {
-        slow = true;
-        hud.say("Графіку спрощено");
+      if (session.running && settings.quality === "auto" && !simpleNow() && watch.tick(seconds)) {
+        // Сначала уходят обломки и свечение, и только если не помогло, падает разрешение.
+        eased = eased === "full" ? "lean" : "simple";
+        watch.reset();
+        hud.say(eased === "lean" ? "Менше ефектів" : "Графіку спрощено");
         refresh();
       }
       if (fps.tick(seconds) && settings.debug) hud.slow(race, fps, renderer.renderer.info.render.calls);

@@ -31,6 +31,8 @@ export interface Particle {
   fall?: number;
   /** Сколько жизни уходит на появление, 0–1. */
   rise?: number;
+  /** Украшение: на слабом устройстве такие не рисуются. */
+  extra?: boolean;
 }
 
 const tint = new THREE.Color();
@@ -44,6 +46,8 @@ export class Particles {
   readonly mesh: THREE.InstancedMesh;
   /** Сколько частиц живёт одновременно, не больше предела буфера. */
   budget: number;
+  /** Рисовать ли украшения. */
+  extras = true;
   private readonly place: THREE.InstancedBufferAttribute;
   private readonly tone: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
@@ -124,6 +128,7 @@ export class Particles {
   }
 
   spawn(p: Particle): void {
+    if (p.extra && !this.extras) return;
     while (this.list.length >= this.budget) this.list.shift();
     this.list.push({
       vx: 0,
@@ -135,6 +140,7 @@ export class Particles {
       drag: 2,
       fall: 0,
       rise: 0.08,
+      extra: false,
       ...p,
       age: 0,
       spin: this.random() * Math.PI * 2,

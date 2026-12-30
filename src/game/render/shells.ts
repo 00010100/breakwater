@@ -4,10 +4,14 @@ import * as THREE from "three";
 const SIZE = { x: 1.8, y: 2.2, z: 3 };
 /** Последние столько секунд щит мигает: скоро погаснет. */
 const FADING = 0.6;
+/** Щит принял удар: оболочка вспыхивает, раздувается и гаснет. */
+const POP = { seconds: 0.28, grow: 0.45 };
 
 /** Голубые оболочки щитов: светлый край и соты. Все машины одним вызовом. */
 export class Shells {
   readonly mesh: THREE.InstancedMesh;
+  /** Сколько секунд назад лопнул щит каждой машины. */
+  private readonly popped: number[];
   private readonly power: THREE.InstancedBufferAttribute;
   private readonly time = { value: 0 };
   /** Без сот и свечения: остаётся контур. */
@@ -19,6 +23,7 @@ export class Shells {
   private readonly size = new THREE.Vector3();
 
   constructor(cars: number) {
+    this.popped = Array.from({ length: cars }, () => Infinity);
     const dome = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
     this.power = new THREE.InstancedBufferAttribute(new Float32Array(cars), 1).setUsage(THREE.DynamicDrawUsage);
     dome.setAttribute("aPower", this.power);
@@ -80,19 +85,32 @@ export class Shells {
     this.plain.value = on ? 1 : 0;
   }
 
+  /** Щит машины погасил удар. */
+  pop(car: number): void {
+    this.popped[car] = 0;
+  }
+
+  clear(): void {
+    this.popped.fill(Infinity);
+  }
+
   /** cars — где машины нарисованы и сколько секунд ещё держится щит каждой. */
   update(cars: readonly { x: number; y: number; heading: number; shield: number }[], frameSeconds: number): void {
     this.time.value += frameSeconds;
     let used = 0;
-    for (const { x, y, heading, shield } of cars) {
-      if (shield <= 0) continue;
-      const blink = shield < FADING ? 0.55 + 0.45 * Math.cos(shield * 32) : 1;
+    cars.forEach(({ x, y, heading, shield }, i) => {
+      if (used >= this.power.count) return;
+      this.popped[i] += frameSeconds;
+      const gone = this.popped[i] / POP.seconds;
+      if (shield <= 0 && !(gone < 1)) return;
+      const blink = shield <= 0 ? 1.6 * (1 - gone) : shield < FADING ? 0.55 + 0.45 * Math.cos(shield * 32) : 1;
+      const k = shield <= 0 ? 1 + POP.grow * gone : 1;
       this.at.set(x, 0, -y);
-      this.size.set(SIZE.x, SIZE.y, SIZE.z);
+      this.size.set(SIZE.x * k, SIZE.y * k, SIZE.z * k);
       this.mesh.setMatrixAt(used, this.matrix.compose(this.at, this.turn.setFromAxisAngle(this.up, -heading), this.size));
       this.power.setX(used, blink);
       used += 1;
-    }
+    });
     this.mesh.visible = used > 0;
     this.mesh.count = used;
     this.mesh.instanceMatrix.needsUpdate = true;

@@ -9,7 +9,7 @@ const SLIDE = { from: 1.6, full: 5 };
 /** Сила следа, который тянется за колёсами из масла. */
 const OILY = 0.9;
 /** Пламя нитро из двух труб: клубов в секунду и сдвиг труб от середины, метры. */
-const NITRO = { rate: 46, pipe: 0.55 };
+const NITRO = { rate: 60, pipe: 0.55 };
 /** Замедление, с которого колёса чертят прямо, м/с². */
 const LOCK = 11;
 
@@ -63,7 +63,9 @@ export class DriveEffects {
       due -= 1;
       const pipe = at(p.random() < 0.5 ? -NITRO.pipe : NITRO.pipe, tail - 0.2 - p.random() * 0.5);
       p.spawn({ ...pipe, h: 0.55, vx: vx * 0.72, vy: vy * 0.72, life: 0.16 + p.random() * 0.14, from: 0.85, to: 0.25, sprite: SPRITE.dot, color: 0xd9ffb8, fade: 0x35d42a, alpha: 1, glow: 1, rise: 0 });
-      if (p.random() < 0.4) p.spawn({ ...pipe, h: 0.12, vx: vx * 0.3, vy: vy * 0.3, life: 0.4, from: 1.4, to: 2.6, sprite: SPRITE.dot, color: 0x46e03a, alpha: 0.32, glow: 1, flat: true, rise: 0 });
+      // За пламенем остаётся след: его видно и с другого конца прямой.
+      if (p.random() < 0.6) p.spawn({ ...pipe, h: 0.5, vx: vx * 0.12, vy: vy * 0.12, vh: 0.4, life: 0.55 + p.random() * 0.25, from: 0.7, to: 1.5, sprite: SPRITE.smoke, color: 0xb6ff8a, fade: 0x1f8f2a, alpha: 0.6, glow: 0.8, rise: 0 });
+      if (p.random() < 0.4) p.spawn({ ...pipe, h: 0.12, vx: vx * 0.3, vy: vy * 0.3, life: 0.4, from: 1.4, to: 2.6, sprite: SPRITE.dot, color: 0x46e03a, alpha: 0.32, glow: 1, flat: true, rise: 0, extra: true });
     }
     this.burn[i] = due;
   }

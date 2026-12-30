@@ -47,6 +47,8 @@ export class CombatMesh {
   readonly group = new THREE.Group();
   /** Камера стоит низко за машиной игрока. */
   rear = false;
+  /** Летят ли обломки. */
+  shards = true;
   private readonly rockets: Batch;
   private readonly oil: Batch;
   private readonly mines: Batch;
@@ -61,7 +63,7 @@ export class CombatMesh {
   private readonly particles: Particles;
   /** Под какую машину сделаны уголки: для остальных они растягиваются. */
   private readonly markerFor = SHERSHEN;
-  private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number }[] = [];
+  private chunks: { x: number; y: number; h: number; vx: number; vy: number; vh: number; age: number; spin: number; size: number; color: number }[] = [];
   private clock = 0;
   /** Где стоит камера. */
   private readonly eye = new THREE.Vector3();
@@ -151,7 +153,7 @@ export class CombatMesh {
     for (let i = 0; i < 6; i++) {
       const a = p.random() * Math.PI * 2;
       const v = 1.5 + p.random() * 3;
-      p.spawn({ x, y, h: ROCKET_HEIGHT, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.6, life: 0.6 + p.random() * 0.4, from: 0.6, to: 1.9, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.55, drag: 3 });
+      p.spawn({ x, y, h: ROCKET_HEIGHT, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vh: 0.6, life: 0.6 + p.random() * 0.4, from: 0.6, to: 1.9, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.55, drag: 3, extra: true });
     }
   }
 
@@ -160,7 +162,7 @@ export class CombatMesh {
     const { particles: p } = this;
     const muzzle = { x: x + Math.sin(heading) * 1.1, y: y + Math.cos(heading) * 1.1 };
     p.spawn({ ...muzzle, h: ROCKET_HEIGHT, life: 0.1, from: 3.4, to: 1.4, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
-    p.spawn({ ...muzzle, h: 0.1, life: 0.12, from: 7, to: 4, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.6, glow: 1, flat: true, rise: 0 });
+    p.spawn({ ...muzzle, h: 0.1, life: 0.12, from: 7, to: 4, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.6, glow: 1, flat: true, rise: 0, extra: true });
     for (const end of ends) {
       const run = Math.hypot(end.x - muzzle.x, end.y - muzzle.y);
       const ux = (end.x - muzzle.x) / (run || 1);
@@ -172,12 +174,12 @@ export class CombatMesh {
       if (end.hit) {
         this.sparks(end.x, end.y, 0.9, 7, 8);
         p.spawn({ x: end.x, y: end.y, h: 1, life: 0.12, from: 2.2, to: 0.8, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
-      } else p.spawn({ x: end.x, y: end.y, h: 0.2, vh: 0.8, life: 0.5, from: 0.5, to: 1.6, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.4 });
+      } else p.spawn({ x: end.x, y: end.y, h: 0.2, vh: 0.8, life: 0.5, from: 0.5, to: 1.6, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.4, extra: true });
     }
     for (let i = 0; i < 5; i++) {
       const a = heading + (p.random() - 0.5) * 0.9;
       const v = 4 + p.random() * 5;
-      p.spawn({ ...muzzle, h: ROCKET_HEIGHT, vx: Math.sin(a) * v, vy: Math.cos(a) * v, vh: 0.5, life: 0.5 + p.random() * 0.4, from: 0.7, to: 2.2, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.5, drag: 3.5 });
+      p.spawn({ ...muzzle, h: ROCKET_HEIGHT, vx: Math.sin(a) * v, vy: Math.cos(a) * v, vh: 0.5, life: 0.5 + p.random() * 0.4, from: 0.7, to: 2.2, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.5, drag: 3.5, extra: true });
     }
   }
 
@@ -200,7 +202,7 @@ export class CombatMesh {
     }
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      p.spawn({ x: x + Math.sin(a) * 1.6, y: y + Math.cos(a) * 1.6, h: 0.4, vx: Math.sin(a) * 17, vy: Math.cos(a) * 17, life: 0.34, from: 1.1, to: 2, sprite: SPRITE.smoke, color: 0xd9c9b0, alpha: 0.5, drag: 2.5, rise: 0 });
+      p.spawn({ x: x + Math.sin(a) * 1.6, y: y + Math.cos(a) * 1.6, h: 0.4, vx: Math.sin(a) * 17, vy: Math.cos(a) * 17, life: 0.34, from: 1.1, to: 2, sprite: SPRITE.smoke, color: 0xd9c9b0, alpha: 0.5, drag: 2.5, rise: 0, extra: true });
     }
   }
 
@@ -222,8 +224,8 @@ export class CombatMesh {
       const s = v * (0.35 + 0.65 * p.random());
       return { vx: Math.cos(a) * s, vy: Math.sin(a) * s };
     };
-    p.spawn({ x, y, h: 0.05, life: big ? 9 : 5, from: radius * 1.5, to: radius * 1.6, sprite: SPRITE.dot, color: 0x08080a, alpha: 0.75, flat: true, rise: 0 });
-    p.spawn({ x, y, h: 0.1, life: 0.3, from: radius * 1.2, to: radius * 4.2, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.8, glow: 1, flat: true, rise: 0 });
+    p.spawn({ x, y, h: 0.05, life: big ? 9 : 5, from: radius * 1.5, to: radius * 1.6, sprite: SPRITE.dot, color: 0x08080a, alpha: 0.75, flat: true, rise: 0, extra: true });
+    p.spawn({ x, y, h: 0.1, life: 0.3, from: radius * 1.2, to: radius * 4.2, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.8, glow: 1, flat: true, rise: 0, extra: true });
     p.spawn({ x, y, h: 0.12, life: 0.34, from: radius * 0.7, to: radius * 2.3, sprite: SPRITE.ring, color: COLORS.flash, fade: COLORS.fire, alpha: 0.95, glow: 0.7, flat: true, rise: 0 });
     for (let i = 0; i < (big ? 9 : 5); i++) {
       p.spawn({ x, y, h: 0.7 + p.random(), ...around(5 * k), vh: 1.5 + p.random() * 2, life: 1.1 + p.random() * 0.9, from: 1.2 * k, to: 4 * k, sprite: SPRITE.smoke, color: 0x3a3532, fade: 0x7d7771, alpha: 0.78, drag: 2.6, rise: 0.25 });
@@ -233,8 +235,30 @@ export class CombatMesh {
     }
     p.spawn({ x, y, h: 1.2, life: 0.14, from: 5.4 * k, to: 3 * k, sprite: SPRITE.flash, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
     this.sparks(x, y, 0.7, big ? 14 : 8, 13 * k);
-    for (let i = 0; i < (big ? 7 : 3) && this.chunks.length < 24; i++) {
-      this.chunks.push({ x, y, h: 0.6, ...around(9 * k), vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.16 + p.random() * 0.24 });
+  }
+
+  /** Пробой: белая вспышка на кузове, красное кольцо и куски обшивки. Столкновений у них нет. */
+  breach({ x, y, vx, vy }: { x: number; y: number; vx: number; vy: number }, color: number): void {
+    const { particles: p } = this;
+    const along = { vx: vx * 0.8, vy: vy * 0.8, drag: 1 };
+    p.spawn({ x, y, h: 1.3, ...along, life: 0.2, from: 7.5, to: 3.5, sprite: SPRITE.flash, color: 0xffffff, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
+    p.spawn({ x, y, h: 0.12, ...along, life: 0.45, from: 2.5, to: 12, sprite: SPRITE.ring, color: 0xffd0c4, fade: COLORS.danger, alpha: 1, glow: 0.7, flat: true, rise: 0 });
+    this.sparks(x, y, 1, 16, 16);
+    if (!this.shards) return;
+    for (let i = 0; i < 9 && this.chunks.length < 24; i++) {
+      const a = p.random() * Math.PI * 2;
+      const v = 4 + p.random() * 6;
+      this.chunks.push({ x, y, h: 1, vx: vx * 0.6 + Math.sin(a) * v, vy: vy * 0.6 + Math.cos(a) * v, vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.2 + p.random() * 0.3, color: i % 3 === 0 ? 0x3a3d42 : color });
+    }
+  }
+
+  /** Щит погасил удар: голубое кольцо и искры от оболочки. */
+  guarded({ x, y, vx, vy }: { x: number; y: number; vx: number; vy: number }): void {
+    const { particles: p } = this;
+    p.spawn({ x, y, h: 0.12, vx: vx * 0.9, vy: vy * 0.9, life: 0.4, from: 4, to: 10, sprite: SPRITE.ring, color: 0xe4f7ff, fade: ITEM_TINT.shield, alpha: 1, glow: 0.9, flat: true, rise: 0 });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      p.spawn({ x: x + Math.sin(a) * 1.8, y: y + Math.cos(a) * 2.6, h: 0.5 + p.random() * 1.4, vx: vx * 0.9 + Math.sin(a) * 5, vy: vy * 0.9 + Math.cos(a) * 5, vh: 1 + p.random() * 2, life: 0.3 + p.random() * 0.25, from: 0.5, to: 0.12, sprite: SPRITE.dot, color: 0xe4f7ff, fade: ITEM_TINT.shield, alpha: 1, glow: 1, drag: 2, rise: 0 });
     }
   }
 
@@ -284,7 +308,7 @@ export class CombatMesh {
         c.vy *= 0.6;
       }
       const k = c.size * Math.min(1, (1.4 - c.age) * 3);
-      if (k > 0) this.debris.add(c.x, c.y, c.h, c.spin + c.age * 11, k, k, k, 0x3a3d42);
+      if (k > 0) this.debris.add(c.x, c.y, c.h, c.spin + c.age * 11, k, k, k, c.color);
     }
     this.chunks = this.chunks.filter((c) => c.age < 1.4);
   }
@@ -325,7 +349,7 @@ export class CombatMesh {
       const at = (d: number) => ({ x: x - s * d, y: y - c * d, h: ROCKET_HEIGHT });
       p.spawn({ ...at(1.1), life: 0.05, from: 1.5, to: 1.1, sprite: SPRITE.dot, color: COLORS.flash, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
       p.spawn({ ...at(1.5), life: 0.07, from: 1.2 + p.random() * 0.5, to: 0.5, sprite: SPRITE.smoke, color: 0xffb64a, fade: COLORS.ember, alpha: 1, glow: 0.9, rise: 0 });
-      p.spawn({ ...at(1), h: 0.09, life: 0.05, from: 5.5, to: 5, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.35, glow: 1, flat: true, rise: 0 });
+      p.spawn({ ...at(1), h: 0.09, life: 0.05, from: 5.5, to: 5, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.35, glow: 1, flat: true, rise: 0, extra: true });
       // Клубы ложатся через равные метры, какой бы ни была частота кадров.
       const last = this.trails.get(r.id);
       const from = last ?? { x, y };
