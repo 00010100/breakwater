@@ -1,4 +1,4 @@
-import type { CarDef } from "../../game/content/cars";
+import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../../game/content/cars";
 import { type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
 import type { IconName } from "./icons";
@@ -20,6 +20,14 @@ export const ALT: Record<ModuleId, { name: string; text: string }> = {
   shotgun: { name: "Купчаста", text: "18 м вузьким пучком" },
   oil: { name: "Широка", text: "пляма 4,8 м, але лише 3 с" },
   mine: { name: "Швидкий звід", text: "0,25 с, але чекає 6 с" },
+};
+
+/** Характер машины одной строкой. */
+export const CAR_TEXT: Record<CarId, string> = {
+  [SHERSHEN.id]: "Легка в поворотах, усього потроху",
+  [SKAT.id]: "Найшвидша на довгих прямих",
+  [BUKSYR.id]: "Ґрунтом їде майже як дорогою",
+  [KASHALOT.id]: "Рве з місця, але довго гальмує",
 };
 
 export const PART_NAME: Record<PartId, string> = { engine: "Двигун", tyres: "Шини", hull: "Кузов" };

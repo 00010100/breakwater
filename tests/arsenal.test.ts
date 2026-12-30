@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { BUKSYR, CARS, SHERSHEN, SKAT } from "../src/game/content/cars";
+import { BUKSYR, CARS, KASHALOT, SHERSHEN, SKAT } from "../src/game/content/cars";
 import { loadoutOf, tuneCar, tuneFront, tuneTrap } from "../src/game/content/upgrades";
 import { COMBAT, ROCKET, SHOTGUN, TRAPS } from "../src/game/content/weapons";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
@@ -55,8 +55,8 @@ describe("дробовик", () => {
 describe("броня по машинам", () => {
   const rockets = (armour: number) => Math.ceil(armour / ROCKET.damage);
 
-  it("«Скат» пробивают две ракеты, «Шершень» три, «Буксир» четыре", () => {
-    expect([SKAT, SHERSHEN, BUKSYR].map((c) => rockets(c.armour))).toEqual([2, 3, 4]);
+  it("«Скат» пробивают две ракеты, «Шершень» и «Кашалот» три, «Буксир» четыре", () => {
+    expect([SKAT, SHERSHEN, KASHALOT, BUKSYR].map((c) => rockets(c.armour))).toEqual([2, 3, 3, 4]);
   });
 
   it("полный кузов добавляет 16 брони и ни одну машину не делает неуязвимой", () => {

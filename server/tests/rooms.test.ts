@@ -78,6 +78,20 @@ describe("комната на двоих", () => {
     room.dispose();
   });
 
+  it("на «Кашалоте» против «Шершня» доезжают оба", () => {
+    const table = open();
+    const { room, a, b } = table;
+    const big: DuoCar = { ...CAR, car: "kashalot", front: "shotgun" };
+    room.ready(0, true, big, 0);
+    room.ready(1, true, CAR, 0);
+    expect(b.room.start!.players[0]).toMatchObject({ car: "kashalot", front: "shotgun" });
+    for (const seat of [0, 1]) room.loaded(seat, a.room.start!.n, 0);
+    const finished = () => a.said.filter((m) => m.t === "news").flatMap((m) => m.cars.slice(0, 2).flat()).filter((e) => e.type === "finish").length;
+    run(room, 0, 400, () => finished() === 2);
+    expect(finished()).toBe(2);
+    room.dispose();
+  });
+
   it("не ждёт вечно того, у кого трасса не собралась", () => {
     const { room, a } = open();
     room.ready(0, true, CAR, 0);

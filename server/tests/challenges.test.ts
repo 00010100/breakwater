@@ -85,6 +85,17 @@ withDb("вызовы на сервере", () => {
     expect(author.duels.challenge!.ghost).toMatchObject({ name: friend.name, time: fast.time });
   });
 
+  it("вызов на «Кашалоте»: друг едет на такой же машине", async () => {
+    const [author, friend] = [await player(), await player()];
+    const mine = ride({ ...BASE, car: "kashalot" }, 0.7);
+    const { id } = (await author.duels.create(mine)).challenge;
+    await friend.duels.open(id);
+    const seen = friend.duels.challenge!;
+    expect(seen).toMatchObject({ car: "kashalot", open: true, table: [{ time: mine.time }] });
+    const better = ride(seen, 0.9, seen.ghost);
+    expect(await friend.duels.attempt(id, better)).toMatchObject({ time: better.time, improved: true });
+  });
+
   it("время считает сервер: приписанное, чужое и оборванное не проходит", async () => {
     const [author, cheat] = [await player(), await player()];
     const { id } = (await author.duels.create(slow)).challenge;

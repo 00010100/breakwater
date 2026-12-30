@@ -160,6 +160,21 @@ withDb("профиль на сервере", () => {
     expect(await earned(d)).toEqual({ n: 1, sum: -900 });
   });
 
+  it("профиль, записанный до «Кашалота»: машина в нём есть, и гонка на ней засчитывается", async () => {
+    const d = await device();
+    await db.query("update profiles set data = data #- '{cars,kashalot}' where account_id = $1", [d.desk.account!.id]);
+    await d.sync.refresh();
+    expect(d.sync.act({ type: "chooseCar", car: "kashalot" })).toBe(true);
+    await d.sync.refresh();
+    expect(d.errors.filter(Boolean)).toEqual([]);
+    expect((await call(d, "GET", "/api/me")).json().profile.data).toMatchObject({ credits: 0, car: "kashalot" });
+    const ticket = await d.sync.ticket("quarry");
+    const { place, tape } = ride(ticket, d.sync.profile.spec);
+    await waitOut(ticket.id);
+    const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: toBase64(tape) });
+    expect(r.json()).toMatchObject({ place, reward: REWARDS[place - 1] });
+  });
+
   it("игра показывает покупки сразу и сходится с сервером", async () => {
     const d = await device();
     await gift(d, 1500);

@@ -192,13 +192,18 @@ export class GarageView {
     this.spin = 0;
   }
 
+  /** Сколько метров должно поместиться в кадр с машиной, которая сейчас на подиуме. */
+  private frame({ half }: Shot): THREE.Vector2 {
+    return new THREE.Vector2(...half).multiplyScalar(shapeOf(this.dressed.car).room ?? 1);
+  }
+
   /** Сразу встать в нужный ракурс, без перелёта. */
   snap(): void {
     const s = SHOTS[this.shot];
     this.yaw = s.yaw;
     this.dragged = 0;
     this.look.set(...s.look);
-    this.half.set(...s.half);
+    this.half.copy(this.frame(s));
     this.pitch = s.pitch;
     this.shadowsDirty = true;
   }
@@ -222,7 +227,7 @@ export class GarageView {
     if (Math.abs(turn) > 0.0005) this.shadowsDirty = true;
     this.yaw += turn * k;
     this.look.lerp(new THREE.Vector3(...s.look), k);
-    this.half.lerp(new THREE.Vector2(...s.half), k);
+    this.half.lerp(this.frame(s), k);
     this.pitch += (s.pitch - this.pitch) * k;
     // Инерция после отпускания пальца.
     if (Math.abs(this.spin) > 0.0004) {

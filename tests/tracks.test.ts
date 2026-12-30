@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
-import { CARS, type CarDef } from "../src/game/content/cars";
+import { CARS, type CarDef, KASHALOT } from "../src/game/content/cars";
 import { validateTrack } from "../src/game/content/validate";
-import { loadoutOf } from "../src/game/content/upgrades";
+import { loadoutOf, sprintSeconds } from "../src/game/content/upgrades";
 import { LAPS, Match } from "../src/game/match";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { offPavement, locate } from "../src/game/sim/track";
@@ -63,6 +63,15 @@ describe("баланс машин", () => {
     const best = table.map((row) => row.indexOf(Math.min(...row)));
     expect(new Set(best).size).toBeGreaterThan(1);
     for (const row of table) expect(Math.max(...row) / Math.min(...row)).toBeLessThan(1.05);
+  });
+
+  it("«Кашалот» быстрее всех с места, но дольше всех тормозит и ни на одной трассе не первый", () => {
+    const others = CARS.filter((c) => c !== KASHALOT);
+    for (const c of others) {
+      expect(sprintSeconds(KASHALOT)).toBeLessThan(sprintSeconds(c));
+      expect(KASHALOT.brakeDecel).toBeLessThan(c.brakeDecel);
+    }
+    for (const kit of TRACK_KITS) expect(median(kit, KASHALOT)).toBeGreaterThan(Math.min(...others.map((c) => median(kit, c))));
   });
 
   it("круг укладывается в 28–45 с", () => {

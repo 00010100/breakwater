@@ -1,5 +1,5 @@
 import { type CarDef, type CarId, CARS, carOf } from "../game/content/cars";
-import { MINE_AFTER_RACES, PRICES, REWARDS, stepPrice } from "../game/content/economy";
+import { MINE_AFTER_RACES, PRICES, REWARDS, STARTER_CARS, stepPrice } from "../game/content/economy";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS, paintOf } from "../game/content/paints";
 import { PLAYER, RIVALS } from "../game/content/rivals";
 import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
@@ -42,7 +42,7 @@ export interface ProfileData {
   /** Законченные гонки. */
   races: number;
   car: CarId;
-  /** Купленные машины и их детали. */
+  /** Свои машины и их детали. */
   cars: Record<CarId, CarLevels>;
   front: FrontId;
   rear: TrapId;
@@ -66,12 +66,14 @@ export type Offer =
   | { kind: "module"; module: ModuleId; price: number }
   | { kind: "car"; car: CarId; price: number };
 
+const stock = (ids: readonly CarId[]): Record<CarId, CarLevels> => Object.fromEntries(ids.map((id) => [id, { ...STOCK }]));
+
 const starter = (): ProfileData => ({
   version: PROFILE_VERSION,
   credits: 0,
   races: 0,
-  car: CARS[0].id,
-  cars: { [CARS[0].id]: { ...STOCK } },
+  car: STARTER_CARS[0],
+  cars: stock(STARTER_CARS),
   front: "rocket",
   rear: "oil",
   modules: { rocket: { level: 1, alt: false }, oil: { level: 1, alt: false } },
@@ -88,7 +90,7 @@ const starter = (): ProfileData => ({
 const everything = (): ProfileData => ({
   ...starter(),
   races: MINE_AFTER_RACES,
-  cars: Object.fromEntries(CARS.map((c) => [c.id, { ...STOCK }])),
+  cars: stock(CARS.map((c) => c.id)),
   modules: Object.fromEntries(MODULE_IDS.map((id) => [id, { level: 1, alt: false }])),
   liveries: LIVERIES.map((l) => l.id),
 });

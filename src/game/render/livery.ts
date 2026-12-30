@@ -9,9 +9,9 @@ import { clamp01, fbm, hexRgb, mix, mixRgb, noise, Picture, type RGB, smoothstep
 // ливрее краска в картинке белая, цвет команды умножается на неё из вершин.
 // В ливрее портовой команды цветов несколько, поэтому они сразу в картинке.
 
-/** Какая часть машины попадает в картинку, метры. */
+/** Какая часть машины попадает в картинку, метры. Длинная машина задаёт свою длину сама. */
 const X = 1.05;
-const Z = 2.2;
+const REACH = 2.2;
 const Y0 = 0.2;
 const Y1 = 1.8;
 
@@ -63,7 +63,7 @@ function anchor(x: number, y: number): number {
 
 /** calm — для гонки: издалека мелкие полосы сливаются, остаются только крупные. */
 export function buildLivery(size = 1024, calm = false, { car, design, color }: LiveryStyle = FACTORY): Livery {
-  const { seams } = shapeOf(car);
+  const { seams, reach: Z = REACH } = shapeOf(car);
   const team = design === "port";
   const base: RGB = team ? hexRgb(color) : [1, 1, 1];
   const pic = new Picture(size);

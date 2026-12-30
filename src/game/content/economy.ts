@@ -1,3 +1,4 @@
+import { type CarId, KASHALOT, SHERSHEN } from "./cars";
 import type { Level } from "./upgrades";
 
 // Награды и цены. Одна валюта, топлива и ремонта нет. Стартовые гипотезы для тестов.
@@ -13,6 +14,9 @@ export const PRICES = {
   second: 200,
   third: 450,
 } as const;
+
+/** Эти машины есть у каждого сразу, первую игрок видит при первом запуске. */
+export const STARTER_CARS: readonly CarId[] = [SHERSHEN.id, KASHALOT.id];
 
 /** Мина открывается бесплатно после стольких законченных гонок. */
 export const MINE_AFTER_RACES = 2;

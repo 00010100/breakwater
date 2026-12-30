@@ -93,7 +93,35 @@ export const BUKSYR: CarDef = {
   dirt: { speed: 0.86, grip: 0.93 },
 };
 
-export const CARS: readonly CarDef[] = [SHERSHEN, SKAT, BUKSYR];
+/**
+ * Большой внедорожник «Кашалот»: 114 км/ч, 0–80 км/ч за 3,0 с. Полный привод рвёт с места
+ * быстрее всех и хорошо держит грунт. Плата за две тонны: тормозит дольше,
+ * в поворот входит нехотя и скользит раньше, а попасть в такой борт проще.
+ */
+export const KASHALOT: CarDef = {
+  ...SHERSHEN,
+  id: "kashalot",
+  name: "Кашалот",
+  length: 4.9,
+  width: 2.1,
+  mass: 2100,
+  maxSpeed: 114 / 3.6,
+  engineAccel: 9.2,
+  brakeDecel: 13.5,
+  wheelBase: 3,
+  steerIn: 4.8,
+  steerOut: 7.5,
+  grip: 13,
+  slideGrip: 10.8,
+  turnIn: 1.15,
+  brakeTurnIn: 1.4,
+  cornerDrag: 0.33,
+  yawAccel: 11,
+  armour: 115,
+  dirt: { speed: 0.8, grip: 0.9 },
+};
+
+export const CARS: readonly CarDef[] = [SHERSHEN, SKAT, BUKSYR, KASHALOT];
 export type CarId = string;
 
 export const carOf = (id: CarId): CarDef => CARS.find((c) => c.id === id) ?? SHERSHEN;

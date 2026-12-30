@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Profile, repairProfile } from "../src/app/profile";
-import { BUKSYR, CARS, SHERSHEN, SKAT } from "../src/game/content/cars";
-import { MINE_AFTER_RACES, PRICES, REWARDS } from "../src/game/content/economy";
+import { BUKSYR, CARS, KASHALOT, SHERSHEN, SKAT } from "../src/game/content/cars";
+import { MINE_AFTER_RACES, PRICES, REWARDS, STARTER_CARS } from "../src/game/content/economy";
 import { MODULE_IDS } from "../src/game/content/weapons";
 import { CUP_POINTS, CUP_TRACKS, cupTable } from "../src/game/cup";
 import { memoryStore } from "./helpers";
@@ -61,6 +61,20 @@ describe("награды и цены", () => {
     expect(p.data.car).toBe(BUKSYR.id);
   });
 
+  it("«Кашалот» есть сразу: покупать его не нужно, а детали стоят как обычно", () => {
+    const p = rich(1000);
+    expect(p.data.car).toBe(SHERSHEN.id);
+    expect(p.ownsCar(KASHALOT.id)).toBe(true);
+    expect(p.buyCar(KASHALOT.id)).toBe(false);
+    expect(p.chooseCar(KASHALOT.id)).toBe(true);
+    expect(p.data.credits).toBe(1000);
+    expect(p.upgradePart("engine")).toBe(true);
+    expect(p.data.credits).toBe(1000 - PRICES.second);
+    p.reset();
+    expect(Object.keys(p.data.cars)).toEqual(STARTER_CARS);
+    expect(p.data.car).toBe(SHERSHEN.id);
+  });
+
   it("мина открывается сама после второй гонки, купить её нельзя", () => {
     const p = rich(5000);
     expect(p.buyModule("mine")).toBe(false);
@@ -98,6 +112,15 @@ describe("сохранение", () => {
     expect(p.data).toMatchObject({ rear: "mine", paint: "green", credits: 0, car: "shershen" });
     store.data.delete("breakwater.settings");
     expect(new Profile(store).data).toEqual(p.data);
+  });
+
+  it("запись, сделанная до «Кашалота»: он появляется сам, остальное не меняется", () => {
+    const old = { version: 1, credits: 340, races: 9, car: "skat", cars: { shershen: { engine: 2, tyres: 1, hull: 1 }, skat: { engine: 1, tyres: 3, hull: 1 } }, cupsWon: 1 };
+    const p = new Profile(memoryStore({ [KEY]: JSON.stringify(old) }));
+    expect(p.data).toMatchObject({ credits: 340, races: 9, car: "skat", cupsWon: 1 });
+    expect(p.data.cars).toEqual({ ...old.cars, kashalot: { engine: 1, tyres: 1, hull: 1 } });
+    expect(p.chooseCar(KASHALOT.id)).toBe(true);
+    expect(p.setup.car).toEqual(KASHALOT);
   });
 
   it("испорченная запись не ломает игру и откладывается в сторону", () => {
@@ -141,7 +164,7 @@ describe("сохранение", () => {
       cup: null,
       best: { "dry-dock": 39.5 },
     });
-    expect(Object.keys(fixed.cars)).toEqual(["shershen", "skat"]);
+    expect(Object.keys(fixed.cars)).toEqual([...STARTER_CARS, "skat"]);
   });
 
   it("хранилище не работает: игра идёт, покупки живут до перезагрузки", () => {

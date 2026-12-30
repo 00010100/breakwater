@@ -10,7 +10,7 @@ import { cssColor } from "./format";
 import { fillPurse, fillStart, type Mode, purse, startButton } from "./home";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
-import { ALT, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
+import { ALT, CAR_TEXT, MODULE_NAME, MODULE_TEXT, moduleEffect, PART_ICON, PART_NAME, partEffect, roman } from "./words";
 
 export type GarageTab = "weapons" | "car" | "look";
 const TAB_NAME: Record<GarageTab, string> = { weapons: "Зброя", car: "Авто", look: "Вигляд" };
@@ -225,7 +225,7 @@ export class GarageDeck {
     const { chassis } = this;
     setText(chassis.name, def.name);
     setText(chassis.facts, `${Math.round(def.maxSpeed * 3.6)} км/год · броня ${def.armour}`);
-    setText(chassis.state, own ? "Твоя машина" : def.dirt.speed > 0.8 ? "Ґрунтом їде майже як дорогою" : "Найшвидша на довгих прямих");
+    setText(chassis.state, CAR_TEXT[viewed]);
     chassis.price.set(own ? null : PRICES.car, profile.canPay(PRICES.car), `Купити: ${def.name}`);
     const levels = profile.levels(viewed);
     for (const [id, { effect, pips, price }] of this.parts) {
