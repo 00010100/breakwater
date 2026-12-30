@@ -125,7 +125,9 @@ export class PortMaterials {
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
           {
-            vec2 hit = vPlace.xz - uView.xz * (vPlace.y / uView.y);
+            // С перспективой у каждой точки свой луч. Луч выше горизонта земли не достаёт.
+            vec3 ray = isOrthographic ? uView : normalize(vPlace - cameraPosition);
+            vec2 hit = vPlace.xz - ray.xz * (vPlace.y / min(ray.y, -0.01));
             vec2 ahead = uFocus.zw - uFocus.xy;
             float t = clamp(dot(hit - uFocus.xy, ahead) / max(dot(ahead, ahead), 0.01), 0.0, 1.0);
             float d = length(hit - uFocus.xy - ahead * t);

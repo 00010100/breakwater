@@ -1,17 +1,28 @@
 import { type Vec2 } from "../sim/spline";
 import { MAIN, pathOf, type Track } from "../sim/track";
 
-/** Сколько дороги впереди машины усредняет камера, метры. Центр кадра вдвое ближе. */
-const WINDOW = 28;
-const WINDOW_POINTS = 8;
-/** Участок, по которому считается медленный поворот: метры позади и впереди машины. */
-const TURN_FROM = -40;
-const TURN_TO = 110;
-const TURN_POINTS = 16;
-/** Мягкость пружин, 1/с. Меньше — спокойнее. */
-const TRAVEL_RATE = 3.5;
-const SWITCH_RATE = 2.2;
-const AZIMUTH_RATE = 2.6;
+/** Отрезок дороги от машины, метры: минус — позади, плюс — впереди. */
+type Stretch = readonly [from: number, to: number];
+
+/** Как кадр едет по дороге. */
+export interface Ride {
+  /** Участок, который кадр держит в центре. */
+  centre: Stretch;
+  /** Участок, по которому считается направление: чем длиннее, тем медленнее поворот. */
+  heading: Stretch;
+  /** Мягкость пружин, 1/с, меньше — спокойнее: поворот, переход на другую ветку, ход вдоль дороги и вбок. */
+  turnRate: number;
+  switchRate: number;
+  travelRate: number;
+  sideRate: number;
+}
+
+/** Так едут спокойные виды: S-поворот в направлении почти не виден. */
+export const CALM_RIDE: Ride = { centre: [0, 28], heading: [-40, 110], turnRate: 2.6, switchRate: 2.2, travelRate: 3.5, sideRate: 2.4 };
+
+const CENTRE_POINTS = 8;
+/** Через столько метров берём направление дороги. */
+const HEADING_STEP = 10;
 
 /** Где машина на трассе и как быстро едет вдоль неё. */
 export interface RoadSubject {
@@ -20,6 +31,8 @@ export interface RoadSubject {
   path: string;
   /** Метры по этому пути. */
   s: number;
+  /** Сдвиг вправо от середины дороги, метры. */
+  offset: number;
   /** Скорость вдоль дороги, м/с. */
   along: number;
 }
@@ -56,31 +69,32 @@ function roadAt(track: Track, id: string, s: number) {
   return pathOf(track, id).at(s);
 }
 
-/** Середина дороги впереди: мелкие изгибы и сдвиги машины поперёк в неё не попадают. */
-function centreAhead(track: Track, id: string, s: number): Vec2 {
+/** Середина участка дороги: мелкие изгибы и сдвиги машины поперёк в неё не попадают. */
+function centreOf(track: Track, id: string, s: number, [from, to]: Stretch): Vec2 {
   let x = 0;
   let y = 0;
-  for (let i = 0; i < WINDOW_POINTS; i++) {
-    const p = roadAt(track, id, s + ((i + 0.5) * WINDOW) / WINDOW_POINTS);
-    x += p.x / WINDOW_POINTS;
-    y += p.y / WINDOW_POINTS;
+  for (let i = 0; i < CENTRE_POINTS; i++) {
+    const p = roadAt(track, id, s + from + ((i + 0.5) * (to - from)) / CENTRE_POINTS);
+    x += p.x / CENTRE_POINTS;
+    y += p.y / CENTRE_POINTS;
   }
   return { x, y };
 }
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Среднее направление длинного участка: S-поворот в нём почти не виден. */
-function headingAround(track: Track, id: string, s: number): number {
+/** Среднее направление участка дороги. */
+function headingOf(track: Track, id: string, s: number, [from, to]: Stretch): number {
+  const steps = Math.round((to - from) / HEADING_STEP);
   let angle = 0;
   let sum = 0;
-  for (let i = 0; i < TURN_POINTS; i++) {
-    const p = roadAt(track, id, s + TURN_FROM + ((TURN_TO - TURN_FROM) * i) / (TURN_POINTS - 1));
+  for (let i = 0; i <= steps; i++) {
+    const p = roadAt(track, id, s + from + ((to - from) * i) / steps);
     const next = Math.atan2(p.tx, p.ty);
     angle = i === 0 ? next : angle + wrapAngle(next - angle);
     sum += angle;
   }
-  return sum / TURN_POINTS;
+  return sum / (steps + 1);
 }
 
 /**
@@ -91,21 +105,35 @@ export class RoadFollow {
   readonly focus: Vec2 = { x: 0, y: 0 };
   /** Среднее направление дороги, радианы. */
   heading = 0;
+  /** Сглаженный сдвиг машины вправо от середины дороги, метры. */
+  side = 0;
+  private readonly ride: Ride;
   private path = MAIN;
   private s = 0;
   private along = 0;
   /** Отставание кадра от машины вдоль дороги, метры. */
-  private readonly travel = new Spring(TRAVEL_RATE);
+  private readonly travel: Spring;
   /** Разница между ветками, пока кадр переходит с одной на другую. */
-  private readonly switchX = new Spring(SWITCH_RATE);
-  private readonly switchY = new Spring(SWITCH_RATE);
-  private readonly turn = new Spring(AZIMUTH_RATE);
+  private readonly switchX: Spring;
+  private readonly switchY: Spring;
+  private readonly turn: Spring;
+  private readonly sideways: Spring;
+
+  constructor(ride: Ride) {
+    this.ride = ride;
+    this.turn = new Spring(ride.turnRate);
+    this.switchX = new Spring(ride.switchRate);
+    this.switchY = new Spring(ride.switchRate);
+    this.travel = new Spring(ride.travelRate);
+    this.sideways = new Spring(ride.sideRate);
+  }
 
   snap(car: RoadSubject): void {
-    for (const spring of [this.travel, this.switchX, this.switchY, this.turn]) spring.settle();
+    for (const spring of [this.travel, this.switchX, this.switchY, this.turn, this.sideways]) spring.settle();
     Object.assign(this, { path: car.path, s: car.s, along: car.along });
-    this.heading = headingAround(car.track, car.path, car.s);
-    Object.assign(this.focus, centreAhead(car.track, car.path, car.s));
+    this.heading = headingOf(car.track, car.path, car.s, this.ride.heading);
+    this.side = car.offset;
+    Object.assign(this.focus, centreOf(car.track, car.path, car.s, this.ride.centre));
   }
 
   update(car: RoadSubject, seconds: number): void {
@@ -126,24 +154,29 @@ export class RoadFollow {
     if (car.path !== this.path) this.changePath(car, this.s + moved + travel.value, car.s + travel.value);
     Object.assign(this, { path: car.path, s: car.s, along: car.along });
 
-    const centre = centreAhead(track, car.path, car.s + travel.value);
+    const centre = centreOf(track, car.path, car.s + travel.value, this.ride.centre);
     this.focus.x = centre.x + this.switchX.value;
     this.focus.y = centre.y + this.switchY.value;
 
     // Пружина держит разницу между кадром и дорогой, а сама дорога уже сглажена.
-    const target = headingAround(track, car.path, car.s + travel.value);
+    const target = headingOf(track, car.path, car.s + travel.value, this.ride.heading);
     this.turn.value = wrapAngle(this.heading - target);
     this.turn.relax(seconds);
     this.heading = target + this.turn.value;
+
+    this.sideways.value = this.side - car.offset;
+    this.sideways.relax(seconds);
+    this.side = car.offset + this.sideways.value;
   }
 
   /** Развилка: кадр остаётся на месте, сохраняет скорость и плавно переезжает на новую ветку. */
   private changePath(car: RoadSubject, from: number, to: number): void {
     const { track, along } = car;
-    const old = centreAhead(track, this.path, from);
-    const next = centreAhead(track, car.path, to);
-    const oldStep = centreAhead(track, this.path, from + 1);
-    const nextStep = centreAhead(track, car.path, to + 1);
+    const { centre } = this.ride;
+    const old = centreOf(track, this.path, from, centre);
+    const next = centreOf(track, car.path, to, centre);
+    const oldStep = centreOf(track, this.path, from + 1, centre);
+    const nextStep = centreOf(track, car.path, to + 1, centre);
     this.switchX.value += old.x - next.x;
     this.switchY.value += old.y - next.y;
     this.switchX.speed += (oldStep.x - old.x - nextStep.x + next.x) * along;

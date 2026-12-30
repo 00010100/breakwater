@@ -8,7 +8,7 @@ import type { Model } from "./shapes";
 
 /** Видимый угол передних колёс при полном руле. */
 const WHEEL_ANGLE = 0.45;
-const GHOST_OPACITY = 0.42;
+export const GHOST_OPACITY = 0.42;
 /** Мигание контура под защитой, раз в секунду. */
 const BLINK_RATE = 7;
 /** Крен и клевок кузова: радиан на м/с² и предел. */

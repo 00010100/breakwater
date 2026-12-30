@@ -5,12 +5,13 @@ import type { RaceLike } from "../match";
 import type { CarState, WorldEvent } from "../sim/types";
 import type { Track } from "../sim/track";
 import { type CameraMode, CameraRig } from "./camera";
-import { CarFleet, type CarLook, type CarPose } from "./carFleet";
+import { CarFleet, type CarLook, type CarPose, GHOST_OPACITY } from "./carFleet";
 import { CombatMesh } from "./combatMesh";
 import { DebugOverlay } from "./debug";
 import { DriveEffects } from "./driveEffects";
 import type { PortMaterials } from "./materials";
 import { Particles, SkidMarks } from "./particles";
+import { Sky } from "./sky";
 import { cameraSubject } from "./subject";
 import type { World } from "./world";
 
@@ -33,6 +34,9 @@ export interface GhostCar {
 /** Ближе этого к игроку призрака не видно, а с такого расстояния видно целиком, метры. */
 const GHOST_FADE = [2, 6] as const;
 
+/** Вид сзади: соперник между камерой и машиной игрока тает, метры от камеры. */
+const REAR_FADE = [3, 7] as const;
+
 /** Поправка к месту машины на экране: сетевая гонка прячет в ней рывки. */
 export interface Nudge {
   x: number;
@@ -50,6 +54,7 @@ export class RaceView {
   /** Окружение неподвижно: карта теней считается один раз и после потери контекста. */
   shadowsDirty = true;
   private readonly rig: CameraRig;
+  private readonly sky = new Sky();
   private readonly materials: PortMaterials;
   private readonly sun = new THREE.DirectionalLight(0xffe9c4, 3.1);
   private readonly cars: CarFleet;
@@ -104,11 +109,21 @@ export class RaceView {
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 620 });
     sun.shadow.camera.updateProjectionMatrix();
     this.shadowsDirty = true;
+    this.sky.setTheme(track.def.theme);
+    this.showSky();
   }
 
   setCameraMode(mode: CameraMode): void {
     this.rig.mode = mode;
+    this.showSky();
     this.snapCamera();
+  }
+
+  private showSky(): void {
+    const { horizon } = this.rig;
+    this.scene.background = horizon ? this.sky.texture : null;
+    this.scene.fog = horizon ? this.sky.fog : null;
+    this.combat.rear = horizon;
   }
 
   resize(aspect: number): void {
@@ -185,14 +200,26 @@ export class RaceView {
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
     const me = this.drawn[sim.racers.indexOf(player)];
-    this.cars.update(this.ghost ? [...this.drawn, ghostPose(this.ghost, me)] : this.drawn, frameSeconds);
+    const poses = this.rig.horizon ? this.drawn.map((p) => (p === me ? p : this.beforeLens(p))) : this.drawn;
+    this.cars.update(this.ghost ? [...poses, ghostPose(this.ghost, me)] : poses, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
     this.combat.update(sim, player, this.drawn, alpha, frameSeconds);
     this.particles.update(frameSeconds);
     this.world?.update(player.race.strips, frameSeconds);
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
-    uniforms.focus.value.set(me.x, -me.y, me.x + player.car.vx * 0.45, -(me.y + player.car.vy * 0.45));
+    const lead = this.rig.clearSeconds;
+    uniforms.focus.value.set(me.x, -me.y, me.x + player.car.vx * lead, -(me.y + player.car.vy * lead));
+  }
+
+  /** Соперник у самой камеры закрыл бы машину игрока и дорогу. */
+  private beforeLens(car: CarPose): CarPose {
+    const { x, z } = this.rig.camera.position;
+    const [near, far] = REAR_FADE;
+    const part = (Math.hypot(car.x - x, car.y + z) - near) / (far - near);
+    if (part >= 1) return car;
+    const shown = Math.max(0, part) / GHOST_OPACITY;
+    return { ...car, ghost: true, shown: car.ghost ? Math.min(1, shown) : shown };
   }
 
   snapCamera(): void {

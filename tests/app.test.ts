@@ -98,10 +98,10 @@ describe("настройки", () => {
   };
   afterEach(() => vi.unstubAllGlobals());
 
-  it("запись прошлого этапа читается, камера становится спокойной", () => {
+  it("запись прошлого этапа читается, камера становится новой основной", () => {
     store('{"camera":"track","steering":"drag","debug":false,"trap":"mine","sound":false}');
     expect(loadSettings()).toEqual({
-      camera: "calm",
+      camera: "iso",
       steering: "drag",
       debug: false,
       sound: false,
@@ -110,6 +110,15 @@ describe("настройки", () => {
       free: false,
       server: false,
     });
+  });
+
+  it("новый основной вид включается один раз и у тех, кто раньше выбрал камеру", () => {
+    store('{"camera":"calm","races":7}');
+    const settings = loadSettings();
+    expect(settings).toMatchObject({ camera: "iso", races: 7 });
+    // Дальше выбор игрока не трогаем.
+    saveSettings({ ...settings, camera: "calm" });
+    expect(loadSettings().camera).toBe("calm");
   });
 
   it("испорченная запись не ломает запуск", () => {

@@ -24,8 +24,10 @@ const COLORS = {
 };
 
 const ROCKET_HEIGHT = 1.5;
-/** Как далеко от середины машины стоит клин предупреждения. */
-const WEDGE_FROM = 3.4;
+/** Клин предупреждения: метры от середины машины, высота и размер. */
+const WEDGE = { from: 3.4, height: 0.12, size: 1 };
+/** Камера низко за машиной: клин на дороге остался бы под нижним краем кадра. */
+const REAR_WEDGE = { from: 2.7, height: 0.9, size: 0.55 };
 /** Прямоугольник на дороге с картинкой лужи. */
 function puddle(width: number, length: number): THREE.BufferGeometry {
   return new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2);
@@ -37,6 +39,8 @@ const TRAIL_STEP = 0.75;
 /** Всё оружие на трассе: ракеты, ловушки, взрывы, прицел и предупреждение. */
 export class CombatMesh {
   readonly group = new THREE.Group();
+  /** Камера стоит низко за машиной игрока. */
+  rear = false;
   private readonly rockets: Batch;
   private readonly oil: Batch;
   private readonly mines: Batch;
@@ -327,14 +331,15 @@ export class CombatMesh {
     cars: readonly { x: number; y: number }[],
   ): void {
     const me = cars[sim.racers.indexOf(player)];
+    const { from, height, size } = this.rear ? REAR_WEDGE : WEDGE;
     for (const t of threatsTo(sim, player)) {
       const heading = Math.atan2(t.x - me.x, t.y - me.y);
       const beat = 0.5 + 0.5 * Math.sin(this.clock * (t.flying ? 40 : 14));
-      const k = (t.flying ? 2.6 : 2) + 0.35 * beat;
+      const k = ((t.flying ? 2.6 : 2) + 0.35 * beat) * size;
       this.wedges.add(
-        me.x + Math.sin(heading) * WEDGE_FROM,
-        me.y + Math.cos(heading) * WEDGE_FROM,
-        0.12,
+        me.x + Math.sin(heading) * from,
+        me.y + Math.cos(heading) * from,
+        height,
         heading,
         k,
         1,

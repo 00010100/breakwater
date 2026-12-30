@@ -1,13 +1,16 @@
 import * as THREE from "three";
-import { RoadFollow, type RoadSubject } from "./roadFollow";
+import { CALM_RIDE, type Ride, RoadFollow, type RoadSubject } from "./roadFollow";
+import type { Track } from "../sim/track";
 
 /**
- * Виды по порядку переключения, от самого спокойного к самому подвижному.
- * calm, far, top — мир не вращается совсем, отличаются масштаб и наклон.
+ * Виды по порядку переключения.
+ * iso — диагональ с одного угла: мир не вращается, машина крупно, трассы видно немного.
+ * chase — низко и близко за машиной, виден горизонт, поворачивается вместе с дорогой.
+ * calm, far, top — мир не вращается, отличаются масштаб и наклон.
  * slow — поворачивается медленно, по среднему направлению длинного участка.
  * turn — вид первых этапов: быстро поворачивается за каждым изгибом трассы.
  */
-export const CAMERA_MODES = ["calm", "far", "top", "slow", "turn"] as const;
+export const CAMERA_MODES = ["iso", "chase", "calm", "far", "top", "slow", "turn"] as const;
 export type CameraMode = (typeof CAMERA_MODES)[number];
 
 export const nextCamera = (mode: CameraMode): CameraMode =>
@@ -20,7 +23,8 @@ interface View {
   pitch: number;
 }
 
-const VIEWS: Record<CameraMode, View> = {
+const VIEWS: Record<Exclude<CameraMode, "chase">, View> = {
+  iso: { height: 28, pitch: 37 },
   calm: { height: 52, pitch: 48 },
   far: { height: 68, pitch: 52 },
   top: { height: 56, pitch: 66 },
@@ -28,8 +32,30 @@ const VIEWS: Record<CameraMode, View> = {
   turn: { height: 40, pitch: 48 },
 };
 
+/** Вид chase: камера с перспективой низко за машиной. */
+const CHASE = {
+  /** Угол обзора по высоте, градусы. */
+  fov: 52,
+  /** Высота камеры, метры. */
+  height: 4.4,
+  /** Наклон вниз, градусы. Не меняется, поэтому горизонт стоит на месте. */
+  pitch: 8.5,
+  /** Какую долю бокового сдвига машины повторяет камера. */
+  side: 0.85,
+};
+const CHASE_SLOPE = Math.tan(THREE.MathUtils.degToRad(CHASE.pitch));
+/**
+ * И сама камера, и точка взгляда едут над дорогой: борта, краны и контейнеры
+ * на ней не стоят, поэтому камера никогда не окажется внутри них. Вблизи
+ * пружины жёстче: после удара машина не должна уйти за край кадра.
+ */
+const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-12.5, -6.5], switchRate: 4, travelRate: 10, sideRate: 6 };
+const CHASE_LOOK: Ride = { ...CHASE_EYE, centre: [2, 20] };
+
 /** Сдвиг камеры вбок: она стоит сзади и правее машины, а не строго за ней. */
 const SIDE_ANGLE = THREE.MathUtils.degToRad(22);
+/** Вид iso: старт уходит по экрану вправо вверх. */
+const ISO_ANGLE = Math.PI / 4;
 /** Вид turn: упреждение по скорости в секундах и на сколько машина ниже центра, доля кадра. */
 const LOOKAHEAD_SECONDS = 0.3;
 const CAR_BELOW_CENTER = 0.11;
@@ -37,6 +63,8 @@ const CAR_BELOW_CENTER = 0.11;
 const FOLLOW_RATE = 6;
 const TURN_RATE = 3;
 const DISTANCE = 120;
+/** Дальше этого в виде chase ничего не рисуется: всё уже растворилось в дымке, метры. */
+export const CHASE_FAR = 420;
 
 export interface CameraSubject extends RoadSubject {
   x: number;
@@ -50,23 +78,44 @@ export interface CameraSubject extends RoadSubject {
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
- * Ортокамера 3/4. Работает в координатах симуляции (x/y, метры),
- * в мир Three.js переводит только в самом конце.
+ * Камера заезда: вид сзади с перспективой, остальные без неё. Работает в координатах
+ * симуляции (x/y, метры), в мир Three.js переводит только в самом конце.
  */
 export class CameraRig {
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+  private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
+  private readonly deep = new THREE.PerspectiveCamera(CHASE.fov, 1, 0.5, CHASE_FAR);
   private view: CameraMode;
   private aspect = 1;
-  private readonly road = new RoadFollow();
+  private readonly road = new RoadFollow(CALM_RIDE);
+  private readonly eye = new RoadFollow(CHASE_EYE);
+  private readonly look = new RoadFollow(CHASE_LOOK);
   /** Куда смотрит камера по земле. */
   private azimuth = -SIDE_ANGLE;
   private readonly focus = new THREE.Vector2();
   private readonly wanted = new THREE.Vector2();
   private readonly target = new THREE.Vector3();
+  private readonly step = new THREE.Vector3();
 
   constructor(mode: CameraMode = CAMERA_MODES[0]) {
     this.view = mode;
     this.setAspect(this.aspect);
+  }
+
+  get camera(): THREE.OrthographicCamera | THREE.PerspectiveCamera {
+    return this.view === "chase" ? this.deep : this.flat;
+  }
+
+  /**
+   * На сколько секунд вперёд от машины кран и склад становятся сквозными.
+   * Под низким углом они закрывают дорогу дальше.
+   */
+  get clearSeconds(): number {
+    return this.view === "iso" ? 0.9 : 0.45;
+  }
+
+  /** В кадре виден горизонт: нужны небо и дымка. */
+  get horizon(): boolean {
+    return this.view === "chase";
   }
 
   get mode(): CameraMode {
@@ -81,11 +130,14 @@ export class CameraRig {
 
   setAspect(aspect: number): void {
     this.aspect = aspect;
-    const half = VIEWS[this.view].height / 2;
-    this.camera.top = half;
-    this.camera.bottom = -half;
-    this.camera.left = -half * aspect;
-    this.camera.right = half * aspect;
+    this.deep.aspect = aspect;
+    if (this.view !== "chase") {
+      const half = VIEWS[this.view].height / 2;
+      this.flat.top = half;
+      this.flat.bottom = -half;
+      this.flat.left = -half * aspect;
+      this.flat.right = half * aspect;
+    }
     this.camera.updateProjectionMatrix();
   }
 
@@ -95,11 +147,15 @@ export class CameraRig {
       this.azimuth = car.trackHeading - SIDE_ANGLE;
       this.aim(car);
       this.focus.copy(this.wanted);
+      this.place();
+    } else if (this.view === "chase") {
+      this.eye.snap(car);
+      this.look.snap(car);
+      this.chase();
     } else {
       this.road.snap(car);
-      this.ride();
+      this.ride(car.track);
     }
-    this.place();
   }
 
   update(car: CameraSubject, frameSeconds: number): void {
@@ -108,17 +164,45 @@ export class CameraRig {
       this.azimuth += turn * (1 - Math.exp(-TURN_RATE * frameSeconds));
       this.aim(car);
       this.focus.lerp(this.wanted, 1 - Math.exp(-FOLLOW_RATE * frameSeconds));
+      this.place();
+    } else if (this.view === "chase") {
+      this.eye.update(car, frameSeconds);
+      this.look.update(car, frameSeconds);
+      this.chase();
     } else {
       this.road.update(car, frameSeconds);
-      this.ride();
+      this.ride(car.track);
+    }
+  }
+
+  /** Кадр едет по дороге, а не за машиной: занос и удары его не трогают. */
+  private ride(track: Track): void {
+    const { focus, heading } = this.road;
+    this.focus.set(focus.x, focus.y);
+    if (this.view === "iso") {
+      const start = track.main.at(0);
+      this.azimuth = Math.atan2(start.tx, start.ty) - ISO_ANGLE;
+    } else {
+      this.azimuth = (this.view === "slow" ? heading : 0) - SIDE_ANGLE;
     }
     this.place();
   }
 
-  /** Спокойные виды: кадр едет по дороге, а не за машиной. */
-  private ride(): void {
-    this.azimuth = (this.view === "slow" ? this.road.heading : 0) - SIDE_ANGLE;
-    this.focus.set(this.road.focus.x, this.road.focus.y);
+  /** Камера и точка взгляда едут по дороге друг за другом, отсюда и плавный поворот. */
+  private chase(): void {
+    const from = this.eye.focus;
+    const to = this.look.focus;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const tx = (to.x - from.x) / length;
+    const ty = (to.y - from.y) / length;
+    const side = this.eye.side * CHASE.side;
+    this.focus.set(from.x + ty * side, from.y - tx * side);
+    const { deep, focus } = this;
+    // Сим x/y → мир x/-z.
+    deep.position.set(focus.x, CHASE.height, -focus.y);
+    this.target.copy(deep.position).add(this.step.set(tx, -CHASE_SLOPE, -ty));
+    deep.lookAt(this.target);
+    deep.updateMatrixWorld();
   }
 
   private aim(car: CameraSubject): void {
@@ -132,16 +216,17 @@ export class CameraRig {
   }
 
   private place(): void {
+    if (this.view === "chase") return;
     const pitch = THREE.MathUtils.degToRad(VIEWS[this.view].pitch);
     const back = Math.cos(pitch) * DISTANCE;
     // Сим x/y → мир x/-z.
     this.target.set(this.focus.x, 0, -this.focus.y);
-    this.camera.position.set(
+    this.flat.position.set(
       this.focus.x - Math.sin(this.azimuth) * back,
       Math.sin(pitch) * DISTANCE,
       -(this.focus.y - Math.cos(this.azimuth) * back),
     );
-    this.camera.lookAt(this.target);
-    this.camera.updateMatrixWorld();
+    this.flat.lookAt(this.target);
+    this.flat.updateMatrixWorld();
   }
 }

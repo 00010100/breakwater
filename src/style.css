@@ -881,7 +881,8 @@ button:focus-visible {
   width: 116px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  /* В виде сзади под цифрами светлое небо. */
+  text-shadow: 0 0 2px #000, 0 1px 5px rgba(0, 0, 0, 0.9);
 }
 
 .corner .time {

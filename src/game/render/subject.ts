@@ -29,5 +29,6 @@ export function cameraSubject(
     on = track.main;
   }
   const p = on.at(ahead);
-  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, along };
+  const offset = (x - here.x) * here.ty - (y - here.y) * here.tx;
+  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, offset, along };
 }

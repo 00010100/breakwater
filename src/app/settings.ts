@@ -19,6 +19,11 @@ export interface Settings {
 export type Quality = "auto" | "simple" | "full";
 
 const KEY = "breakwater.settings";
+/**
+ * Номер набора камер. Увеличить, когда основным становится новый вид:
+ * тогда он один раз включится и у тех, кто уже выбирал камеру.
+ */
+const CAMERA_SET = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
   steering: "buttons",
@@ -33,10 +38,10 @@ const DEFAULTS: Settings = {
 /** Настройки живут в браузере. Если хранилище недоступно, работают до перезагрузки. */
 export function loadSettings(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings> & { cameraSet?: number };
+    const camera = saved.cameraSet === CAMERA_SET ? saved.camera : undefined;
     return {
-      // Прежние «track» и «fixed» сюда не входят: у всех, кто играл раньше, включится спокойный вид.
-      camera: CAMERA_MODES.find((mode) => mode === saved.camera) ?? DEFAULTS.camera,
+      camera: CAMERA_MODES.find((mode) => mode === camera) ?? DEFAULTS.camera,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
       debug: saved.debug === true,
       sound: saved.sound !== false,
@@ -52,7 +57,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    localStorage.setItem(KEY, JSON.stringify({ ...settings, cameraSet: CAMERA_SET }));
   } catch {
     // Приватный режим или запрет хранилища: просто не запоминаем.
   }

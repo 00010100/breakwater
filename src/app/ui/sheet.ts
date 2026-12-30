@@ -6,6 +6,8 @@ import { button, el, icon, setText, sure } from "./dom";
 import { ICONS } from "./icons";
 
 export const CAMERA_NAME: Record<CameraMode, string> = {
+  iso: "Ізометрія",
+  chase: "За машиною",
   calm: "Спокійна",
   far: "Здалеку",
   top: "Зверху",
