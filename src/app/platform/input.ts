@@ -1,4 +1,5 @@
 import type { Commands } from "../../game/sim/types";
+import { type Action, actionOf, type KeyMap, PRESETS } from "./keymap";
 
 /**
  * buttons — в левой половине экрана: левее середины между кнопками влево, правее вправо.
@@ -8,6 +9,14 @@ export type SteeringMode = "buttons" | "drag";
 
 /** Сдвиг пальца для полного руля, CSS px. */
 const DRAG_RANGE = 60;
+/** Эти действия длятся, пока клавиша нажата. Остальные срабатывают один раз. */
+const HELD: ReadonlySet<Action> = new Set<Action>(["left", "right", "brake"]);
+/** Чем отвечает одно нажатие. */
+const PRESS: Partial<Record<Action, "fire" | "trap" | "reset">> = { front: "fire", rear: "trap", reset: "reset" };
+
+/** Нажатие вместе с Ctrl, Alt или Cmd — команда браузера или системы, а не игры. */
+export const chord = (e: KeyboardEvent): boolean => e.ctrlKey || e.altKey || e.metaKey;
+
 /** Касание не дальше этого от середины кнопки оружия считается нажатием на неё, CSS px. */
 const WEAPON_REACH = 54;
 
@@ -36,15 +45,17 @@ interface Pointer {
 
 /**
  * Ввод браузера → буфер команд.
- * ПК: A/D или стрелки — руль, S или ↓ — тормоз, пробел — атака, Shift или E —
- * ловушка, R — вернуться на трассу.
+ * ПК: клавиши берутся из раскладки, которую выбрал игрок (keymap.ts).
  * Телефон: левая половина экрана — руль, правая — две кнопки оружия и тормоз.
  * Мимо кнопок оружия в правой половине всегда тормоз.
  * Каждый палец отслеживается по своему pointerId.
  */
 export class BrowserInput {
   mode: SteeringMode;
-  private readonly keys = new Set<string>();
+  /** Действующая раскладка. */
+  keymap: KeyMap = PRESETS.arrows;
+  private listening = true;
+  private readonly held = new Set<Action>();
   private readonly pointers = new Map<number, Pointer>();
   /** Что сделать в следующем такте: одно нажатие — одно действие. */
   private readonly requested = { reset: false, fire: false, trap: false };
@@ -68,19 +79,34 @@ export class BrowserInput {
     target.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
+  /** Заезд слушает игрока. В меню и на паузе команды не копятся, а нажатое отпускается. */
+  get active(): boolean {
+    return this.listening;
+  }
+
+  set active(on: boolean) {
+    if (this.listening && !on) this.clear();
+    this.listening = on;
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (typing(e)) return;
-    if (!e.repeat) {
-      if (e.code === "KeyR") this.requestReset();
-      if (e.code === "Space") this.requested.fire = true;
-      if (e.code.startsWith("Shift") || e.code === "KeyE") this.requested.trap = true;
-    }
-    this.keys.add(e.code);
-    if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
+    if (!this.listening || typing(e) || chord(e)) return;
+    const action = actionOf(this.keymap, e.code);
+    if (!action) return;
+    // Пробел не прокручивает страницу и не нажимает кнопку, на которой остался фокус.
+    e.preventDefault();
+    if (HELD.has(action)) this.held.add(action);
+    const once = PRESS[action];
+    if (once && !e.repeat) this.requested[once] = true;
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.code);
+    // Пока держат Cmd, браузер не сообщает, что другие клавиши отпустили.
+    if (e.key === "Meta") return this.held.clear();
+    const action = actionOf(this.keymap, e.code);
+    if (!action) return;
+    this.held.delete(action);
+    if (this.listening && !typing(e)) e.preventDefault();
   };
 
   /** Положение по ширине экрана, 0–1. */
@@ -114,6 +140,7 @@ export class BrowserInput {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    if (!this.listening) return;
     const u = this.across(e.clientX);
     const weapon = u >= 0.5 ? this.weaponAt(e) : null;
     if (weapon) this.requested[weapon] = true;
@@ -146,7 +173,7 @@ export class BrowserInput {
 
   /** Сброс ввода: blur, пауза, возврат из фона, смена режима руля. */
   clear = () => {
-    this.keys.clear();
+    this.held.clear();
     this.pointers.clear();
     Object.assign(this.requested, { reset: false, fire: false, trap: false });
   };
@@ -158,11 +185,11 @@ export class BrowserInput {
 
   /** Заполняет команды текущего такта. */
   read(out: Commands): void {
-    const k = this.keys;
+    const { held } = this;
     let steer = 0;
-    if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
-    if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
-    let brake = k.has("KeyS") || k.has("ArrowDown");
+    if (held.has("left")) steer -= 1;
+    if (held.has("right")) steer += 1;
+    let brake = held.has("brake");
     for (const p of this.pointers.values()) {
       if (p.zone === "left") steer -= 1;
       else if (p.zone === "right") steer += 1;

@@ -1,9 +1,14 @@
 import { CAMERA_MODES, type CameraMode } from "../game/render/camera";
 import type { SteeringMode } from "./platform/input";
+import { DEFAULT_KEYS, type KeySettings, repairKeys } from "./platform/keymap";
 
 export interface Settings {
   camera: CameraMode;
   steering: SteeringMode;
+  /** Раскладка клавиш этого устройства. */
+  keys: KeySettings;
+  /** Клавиши с прошлого раза стали другими, и игрок об этом ещё не знает. */
+  keysNews: boolean;
   debug: boolean;
   sound: boolean;
   /** auto упрощает графику сама, если кадров мало. */
@@ -27,6 +32,8 @@ const CAMERA_SET = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
   steering: "buttons",
+  keys: DEFAULT_KEYS,
+  keysNews: false,
   debug: false,
   sound: true,
   quality: "auto",
@@ -40,13 +47,17 @@ export function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings> & { cameraSet?: number };
     const camera = saved.cameraSet === CAMERA_SET ? saved.camera : undefined;
+    const races = Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0;
     return {
       camera: CAMERA_MODES.find((mode) => mode === camera) ?? DEFAULTS.camera,
       steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
+      keys: repairKeys(saved.keys),
+      // До версии 0.2 раскладка не хранилась, а пробел стрелял.
+      keysNews: saved.keys === undefined ? races > 0 : saved.keysNews === true,
       debug: saved.debug === true,
       sound: saved.sound !== false,
       quality: saved.quality === "simple" || saved.quality === "full" ? saved.quality : DEFAULTS.quality,
-      races: Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0,
+      races,
       free: saved.free === true,
       server: saved.server === true,
     };

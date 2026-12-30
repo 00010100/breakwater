@@ -26,17 +26,20 @@ import { Duels } from "./online/duels";
 import { Duo } from "./online/duo";
 import { duoOptions, type Invite, inviteFrom, inviteLink, withInvite } from "./online/invite";
 import { ServerSync } from "./online/sync";
-import { BrowserInput, typing } from "./platform/input";
+import { BrowserInput, chord, typing } from "./platform/input";
+import { actionOf, chooseScheme, DEFAULT_KEYS, type KeySettings, mapOf, PAUSE_KEY, type SchemeId } from "./platform/keymap";
 import { browserStore } from "./platform/storage";
 import { telegramLaunch } from "./platform/telegram";
 import { Profile } from "./profile";
 import { FrameWatch } from "./quality";
 import { RaceBook } from "./raceBook";
+import type { SteeringMode } from "./platform/input";
 import { type Place, Session } from "./session";
 import { loadSettings, type Quality, saveSettings } from "./settings";
 import { TrackShelf } from "./tracks";
 import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet } from "./ui/account";
+import { ControlsSheet } from "./ui/controls";
 import { type DuelOutcome, DuelResults } from "./ui/duel";
 import { DuoSheet } from "./ui/duo";
 import { carBeside, type GarageTab } from "./ui/garage";
@@ -46,6 +49,7 @@ import { Menu, type MenuActions } from "./ui/menu";
 import { Notice } from "./ui/notice";
 import { Results } from "./ui/results";
 import { CAMERA_NAME, Sheet } from "./ui/sheet";
+import { MODULE_NAME } from "./ui/words";
 
 const QUALITIES: readonly Quality[] = ["auto", "simple", "full"];
 const NO_TRACK = "Не вдалося завантажити трасу. Перевір інтернет і спробуй ще раз.";
@@ -62,6 +66,9 @@ const DUO_CLOSED: Record<DuoRefusal | "track", string> = {
 };
 /** Столько первых заездов идут с подсказкой по кнопкам. */
 const TEACH_RACES = 2;
+
+/** Мышь значит компьютер: на нём есть клавиатура. */
+const withMouse = typeof window.matchMedia !== "function" || window.matchMedia("(any-pointer: fine)").matches;
 
 /** Запуск игры: меню, гараж и заезды на одном canvas. Вызывать после загрузки физики. */
 export function startApp(root: HTMLElement): void {
@@ -104,6 +111,8 @@ export function startApp(root: HTMLElement): void {
   /** Настройки открыты из меню. */
   let settingsOpen = false;
   let accountOpen = false;
+  /** Раскладка открыта поверх настроек или паузы. */
+  let controlsOpen = false;
   let linkCode: string | null = null;
   let linkChoice: (LinkChoice & { code: string }) | null = null;
   /** Автоматика уже упростила графику. */
@@ -157,7 +166,10 @@ export function startApp(root: HTMLElement): void {
     session.go(place);
     settingsOpen = false;
     accountOpen = false;
+    controlsOpen = false;
     root.dataset.place = place;
+    // Кнопка старта больше не должна ловить пробел и Enter.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     menu.show(place);
     hud.show(place === "race");
     viewed = profile.data.car;
@@ -620,6 +632,7 @@ export function startApp(root: HTMLElement): void {
       refresh();
     },
     resume(): void {
+      controlsOpen = false;
       session.unpause(live());
       input.clear();
       loop.reset();
@@ -630,10 +643,23 @@ export function startApp(root: HTMLElement): void {
       audio.setMuted(!settings.sound);
       refresh();
     },
-    toggleSteering(): void {
-      settings.steering = settings.steering === "buttons" ? "drag" : "buttons";
-      input.clear();
-      input.mode = settings.steering;
+    controls(): void {
+      controlsOpen = true;
+      refresh();
+    },
+    closeControls(): void {
+      controlsOpen = false;
+      settings.keysNews = false;
+      refresh();
+    },
+    setKeys(keys: KeySettings): void {
+      settings.keys = keys;
+      refresh();
+    },
+    chooseScheme: (scheme: SchemeId) => actions.setKeys(chooseScheme(settings.keys, scheme)),
+    resetKeys: () => actions.setKeys(DEFAULT_KEYS),
+    chooseSteering(mode: SteeringMode): void {
+      settings.steering = mode;
       refresh();
     },
     nextCamera(): void {
@@ -662,6 +688,7 @@ export function startApp(root: HTMLElement): void {
   const menu = new Menu(root, LAPS, shelf, actions);
   const sheet = new Sheet(root, actions);
   const accountSheet = new AccountSheet(root, account);
+  const controls = new ControlsSheet(root, settings.keys, !withMouse, actions);
   const duoSheet = new DuoSheet(root, actions);
   const notice = new Notice(root);
   const input = new BrowserInput(renderer.renderer.domElement, settings.steering, hud.weaponPads, hud.steerPads);
@@ -670,7 +697,14 @@ export function startApp(root: HTMLElement): void {
   function refresh(): void {
     menu.sync(profile, viewed, mode, duels.challenge);
     hud.sync(settings);
-    sheet.sync(settings, online() ? (desk.account?.name ?? "") : "Гість");
+    const { front: ahead, rear: behind } = (riding()?.player.fighter ?? profile.setup).loadout;
+    sheet.sync(settings, online() ? (desk.account?.name ?? "") : "Гість", [MODULE_NAME[ahead.kind].toLowerCase(), MODULE_NAME[behind.kind].toLowerCase()]);
+    controls.sync(settings);
+    // О новых клавишах рассказываем один раз и только тому, у кого есть клавиатура.
+    const news = settings.keysNews && withMouse && session.place === "home" && !loading && !duo.room;
+    controls.show(news || (controlsOpen && (settingsOpen || session.paused)), news && !controlsOpen);
+    input.keymap = mapOf(settings.keys);
+    input.mode = settings.steering;
     sheet.show(session, settingsOpen, duo.race !== null);
     if (duo.room) keepInvite({ kind: "room", id: duo.room.code });
     accountSheet.sync({
@@ -745,18 +779,21 @@ export function startApp(root: HTMLElement): void {
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.repeat || typing(e)) return;
+    if (e.repeat || typing(e) || chord(e)) return;
     if (loading) return;
     const { place } = session;
-    if (e.code === "KeyM") actions.toggleSound();
+    if (controls.open && e.code === PAUSE_KEY) return actions.closeControls();
+    // Клавиша, которую игрок отдал машине, больше ничего не делает.
+    const action = place === "race" ? actionOf(mapOf(settings.keys), e.code) : null;
+    if (e.code === "KeyM" && !action) actions.toggleSound();
     if (place === "race") {
-      if (e.code === "Escape") {
+      if (e.code === PAUSE_KEY) {
         if (session.paused) actions.resume();
         else actions.pause();
       }
-      if (e.code === "KeyC") actions.nextCamera();
-      if (e.code === "KeyF") actions.toggleDebug();
-      if (e.code === "KeyT") actions.restart();
+      if (action === "camera") actions.nextCamera();
+      if (e.code === "KeyF" && !action) actions.toggleDebug();
+      if (e.code === "KeyT" && !action) actions.restart();
       if (e.code === "Enter") {
         if (session.paused) actions.resume();
         else if (duo.race) duoSheet.confirm();
@@ -770,7 +807,7 @@ export function startApp(root: HTMLElement): void {
       else if (settingsOpen) actions.close();
       else if (place === "garage") actions.home();
     }
-    if (settingsOpen || accountOpen) return;
+    if (settingsOpen || accountOpen || controls.open) return;
     if (duo.room) {
       if (e.code === "Enter") duoSheet.confirm();
       return;
@@ -865,7 +902,9 @@ export function startApp(root: HTMLElement): void {
         book.watch(match);
         results.frame(match, book.outcome, seconds, calm);
       }
-      hud.show(!results.open && !duelResults.open && !duoSheet.open && !session.tall);
+      const summary = results.open || duelResults.open || duoSheet.open;
+      hud.show(!summary && !session.tall);
+      input.active = calm && !summary;
       if (session.running && settings.quality === "auto" && !slow && watch.tick(seconds)) {
         slow = true;
         hud.say("Графіку спрощено");
@@ -873,6 +912,7 @@ export function startApp(root: HTMLElement): void {
       }
       if (fps.tick(seconds) && settings.debug) hud.slow(race, fps, renderer.renderer.info.render.calls);
     } else {
+      input.active = false;
       results.hide();
       duelResults.hide();
       duoSheet.frame(duo, seconds, !loading && !settingsOpen && !accountOpen, false);

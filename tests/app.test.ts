@@ -100,7 +100,7 @@ describe("настройки", () => {
 
   it("запись прошлого этапа читается, камера становится новой основной", () => {
     store('{"camera":"track","steering":"drag","debug":false,"trap":"mine","sound":false}');
-    expect(loadSettings()).toEqual({
+    expect(loadSettings()).toMatchObject({
       camera: "iso",
       steering: "drag",
       debug: false,

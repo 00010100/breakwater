@@ -1,7 +1,8 @@
 import { CAMERA_MODES, type CameraMode } from "../../game/render/camera";
-import type { SteeringMode } from "../platform/input";
+import { mapOf, SCHEMES } from "../platform/keymap";
 import type { Place, Session } from "../session";
 import type { Quality, Settings } from "../settings";
+import { keyHints } from "./controls";
 import { button, el, icon, setText, sure } from "./dom";
 import { ICONS } from "./icons";
 
@@ -14,7 +15,6 @@ export const CAMERA_NAME: Record<CameraMode, string> = {
   slow: "Плавний поворот",
   turn: "Швидкий поворот",
 };
-const STEERING: Record<SteeringMode, string> = { buttons: "Кнопки", drag: "Слайд" };
 const QUALITY: Record<Quality, string> = { auto: "Авто", simple: "Проста", full: "Повна" };
 
 export interface SheetActions {
@@ -24,7 +24,8 @@ export interface SheetActions {
   /** Закрыть настройки, открытые из меню. */
   close(): void;
   toggleSound(): void;
-  toggleSteering(): void;
+  /** Клавиши и руль на телефоне. */
+  controls(): void;
   nextCamera(): void;
   nextQuality(): void;
   toggleDebug(): void;
@@ -44,8 +45,10 @@ export class Sheet {
   private readonly quit: HTMLButtonElement;
   private readonly done: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly rows: Record<"account" | "sound" | "steering" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
+  private readonly rows: Record<"account" | "sound" | "controls" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
+  /** Клавиши под рукой, пока стоим на паузе. */
+  private readonly hints: HTMLElement;
 
   constructor(parent: HTMLElement, actions: SheetActions) {
     this.root = el("div", "sheet", parent);
@@ -66,7 +69,7 @@ export class Sheet {
     this.rows = {
       account: row("Профіль", actions.account),
       sound: row("Звук", actions.toggleSound),
-      steering: row("Кермо на телефоні", actions.toggleSteering),
+      controls: row("Керування", actions.controls),
       camera: row("Камера", actions.nextCamera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
@@ -75,6 +78,7 @@ export class Sheet {
     };
     this.rows.free.parentElement!.title = "Усе відкрито і безкоштовно. Звичайний прогрес зберігається окремо.";
     setText(this.rows.wipe, "Скинути");
+    this.hints = el("div", "text hints", card);
     this.done = button("go", card, "Готово", actions.close);
 
     this.turn = el("div", "sheet turn", parent);
@@ -86,12 +90,13 @@ export class Sheet {
     button("second", ask, "У гараж", actions.garage);
   }
 
-  /** who — чей сейчас прогресс. */
-  sync(s: Settings, who: string): void {
+  /** who — чей сейчас прогресс. armed — что стоит на машине. */
+  sync(s: Settings, who: string, armed: readonly [string, string]): void {
+    setText(this.hints, keyHints(mapOf(s.keys), ...armed).map(([keys, text]) => `${keys.join(" ")} ${text}`).join(" · "));
     setText(this.rows.account, who);
     setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
-    setText(this.rows.steering, STEERING[s.steering]);
+    setText(this.rows.controls, SCHEMES.find((q) => q.id === s.keys.scheme)!.name);
     setText(this.rows.camera, `${CAMERA_NAME[s.camera]} ${CAMERA_MODES.indexOf(s.camera) + 1}/${CAMERA_MODES.length}`);
     setText(this.rows.quality, QUALITY[s.quality]);
     setText(this.rows.debug, s.debug ? "Так" : "Ні");
@@ -103,6 +108,7 @@ export class Sheet {
     const paused = session.paused && !session.turnScreen;
     this.root.classList.toggle("on", paused || (settings && place !== "race"));
     this.moves.classList.toggle("on", paused);
+    this.hints.classList.toggle("on", paused);
     this.list.classList.toggle("wide", !paused);
     this.done.classList.toggle("on", !paused);
     // Посреди заезда профиль не меняется.

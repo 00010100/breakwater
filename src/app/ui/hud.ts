@@ -5,8 +5,10 @@ import { gapSeconds } from "../../game/sim/standings";
 import type { Cause, SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
+import { type KeyMap, mapOf } from "../platform/keymap";
 import type { Settings } from "../settings";
 import type { Rival } from "../trialRide";
+import { keyHints } from "./controls";
 import { button, el, icon, setText } from "./dom";
 import { cssColor, formatGap, formatTime } from "./format";
 import { ICONS } from "./icons";
@@ -31,13 +33,6 @@ const KEYS_SECONDS = 9;
 /** Мини-карта обновляется 15 раз в секунду: чаще глаз не заметит. */
 const MAP_STEP = 1 / 15;
 
-const KEYS: readonly [string, string][] = [
-  ["A D", "кермо"],
-  ["S", "гальмо"],
-  ["Пробіл", "ракета"],
-  ["Shift", "пастка"],
-];
-
 interface Row {
   row: HTMLElement;
   dot: HTMLElement;
@@ -60,8 +55,9 @@ export class Hud {
   private readonly lights: HTMLElement;
   private readonly stats: HTMLElement;
   private readonly keys: HTMLElement;
-  /** Подписи под клавишами оружия: что стоит спереди и сзади. */
-  private readonly weaponKeys: { front: HTMLElement; rear: HTMLElement };
+  private keymap!: KeyMap;
+  /** Что стоит спереди и сзади: этими словами подписаны клавиши. */
+  private armed: readonly [string, string] = ["", ""];
   private readonly pads: HTMLElement;
   private readonly steer: SteerPads;
   private readonly map: MiniMap;
@@ -107,13 +103,6 @@ export class Hud {
     this.lights = el("div", "lights", root);
 
     this.keys = el("div", "keys", root);
-    const names = KEYS.map(([key, name]) => {
-      const item = el("span", "item", this.keys);
-      for (const k of key.split(" ")) el("kbd", "", item, k);
-      return el("span", "", item, name);
-    });
-    this.weaponKeys = { front: names[2], rear: names[3] };
-    el("span", "item soft", this.keys, "газ автоматичний");
 
     this.stats = el("div", "stats", root);
     this.pads = el("div", "pads", root);
@@ -164,7 +153,24 @@ export class Hud {
 
   sync(s: Settings): void {
     this.pads.dataset.mode = s.steering;
+    const map = mapOf(s.keys);
+    if (map !== this.keymap) {
+      this.keymap = map;
+      this.weapons.showKeys(map);
+      this.drawKeys();
+    }
     this.stats.classList.toggle("on", s.debug);
+  }
+
+  /** Подсказка первых заездов. Клавиши в ней те, что действуют сейчас. */
+  private drawKeys(): void {
+    this.keys.textContent = "";
+    for (const [keys, text] of keyHints(this.keymap, ...this.armed)) {
+      const item = el("span", "item", this.keys);
+      for (const k of keys) el("kbd", "", item, k);
+      el("span", "", item, text);
+    }
+    el("span", "item soft", this.keys, "газ автоматичний");
   }
 
   onEvents(events: readonly SimEvent[]): void {
@@ -193,8 +199,8 @@ export class Hud {
     this.noteLeft = 0;
     this.note.className = "note";
     this.sinceMap = MAP_STEP;
-    setText(this.weaponKeys.front, MODULE_NAME[front.kind].toLowerCase());
-    setText(this.weaponKeys.rear, MODULE_NAME[rear.kind].toLowerCase());
+    this.armed = [MODULE_NAME[front.kind].toLowerCase(), MODULE_NAME[rear.kind].toLowerCase()];
+    this.drawKeys();
     this.weapons.reset();
   }
 

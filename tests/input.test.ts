@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserInput } from "../src/app/platform/input";
+import { PRESETS } from "../src/app/platform/keymap";
 import { createCommands } from "../src/game/sim/types";
 
 /** Экран телефона 667 × 375: canvas на весь экран, кнопки там же, где в style.css. */
@@ -51,16 +52,63 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("клавиатура", () => {
-  it("пробел стреляет, Shift и E сбрасывают ловушку, одно нажатие — один раз", () => {
-    expect(key("keydown", "Space").defaultPrevented).toBe(true);
-    expect(read()).toMatchObject({ fire: true, trap: false });
-    key("keydown", "Space", true);
-    expect(read().fire).toBe(false);
-    for (const code of ["ShiftLeft", "ShiftRight", "KeyE"]) {
-      key("keydown", code);
-      expect(read()).toMatchObject({ fire: false, trap: true });
-      expect(read().trap).toBe(false);
+  it("руль и тормоз держатся, оружие срабатывает один раз по нажатию", () => {
+    for (const map of Object.values(PRESETS)) {
+      input.keymap = map;
+      key("keydown", map.left);
+      key("keydown", map.brake);
+      key("keydown", map.front);
+      expect(read()).toMatchObject({ steer: -1, brake: true, fire: true, trap: false });
+      key("keydown", map.front, true);
+      key("keydown", map.rear);
+      expect(read()).toMatchObject({ steer: -1, brake: true, fire: false, trap: true });
+      key("keyup", map.left);
+      key("keyup", map.brake);
+      expect(read()).toMatchObject({ steer: 0, brake: false, fire: false, trap: false });
     }
+  });
+
+  it("пробел держит тормоз: ни выстрела, ни прокрутки страницы", () => {
+    expect(key("keydown", "Space").defaultPrevented).toBe(true);
+    for (let i = 0; i < 40; i++) {
+      expect(key("keydown", "Space", true).defaultPrevented).toBe(true);
+      expect(read()).toMatchObject({ brake: true, fire: false, trap: false });
+    }
+    // Отпускание тоже наше: кнопка под фокусом иначе нажалась бы.
+    expect(key("keyup", "Space").defaultPrevented).toBe(true);
+    expect(read().brake).toBe(false);
+  });
+
+  it("клавиши чужой раскладки и системные сочетания игра не трогает", () => {
+    expect(key("keydown", "KeyA").defaultPrevented).toBe(false);
+    expect(read().steer).toBe(0);
+    for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
+      const e = Object.assign(new Event("keydown", { cancelable: true }), { code: "KeyR", repeat: false, [mod]: true });
+      page.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(read()).toMatchObject({ steer: 0, brake: false, fire: false });
+  });
+
+  it("пауза, потеря фокуса и меню отпускают всё, что было нажато", () => {
+    const hold = () => {
+      key("keydown", "ArrowRight");
+      key("keydown", "Space");
+      key("keydown", "KeyQ");
+    };
+    hold();
+    page.dispatchEvent(new Event("blur"));
+    expect(read()).toMatchObject({ steer: 0, brake: false, fire: false });
+    hold();
+    input.active = false;
+    // В меню клавиши ничего не копят, страница получает их как обычно.
+    expect(key("keydown", "KeyE").defaultPrevented).toBe(false);
+    input.active = true;
+    expect(read()).toMatchObject({ steer: 0, brake: false, fire: false, trap: false });
+    // Клавишу так и не отпускали: система повторяет нажатие, и тормоз снова работает.
+    key("keydown", "Space", true);
+    key("keydown", "KeyQ", true);
+    expect(read()).toMatchObject({ brake: true, fire: false });
   });
 });
 
@@ -114,8 +162,16 @@ describe("касания", () => {
     expect(read()).toMatchObject({ brake: true, fire: false });
   });
 
+  it("палец, который отняла система, руль и тормоз не держит", () => {
+    touch("pointerdown", 1, 60, 300);
+    touch("pointerdown", 2, ...middle(BRAKE));
+    touch("pointercancel", 1, 60, 300);
+    touch("pointercancel", 2, ...middle(BRAKE));
+    expect(read()).toMatchObject({ steer: 0, brake: false });
+  });
+
   it("сброс ввода отменяет и нажатое оружие", () => {
-    key("keydown", "Space");
+    key("keydown", "KeyQ");
     input.clear();
     expect(read().fire).toBe(false);
   });

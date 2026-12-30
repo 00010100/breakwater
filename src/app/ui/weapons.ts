@@ -2,7 +2,8 @@ import type { RaceLike } from "../../game/match";
 import { COMBAT } from "../../game/content/weapons";
 import type { Slot } from "../../game/sim/types";
 import type { WeaponPads } from "../platform/input";
-import { el } from "./dom";
+import { type KeyMap, keyName } from "../platform/keymap";
+import { el, setText } from "./dom";
 import { ICONS } from "./icons";
 import { MODULE_NAME } from "./words";
 
@@ -14,6 +15,7 @@ const SHAKE_SECONDS = 0.25;
 interface Pad {
   root: HTMLElement;
   icon: HTMLElement;
+  key: HTMLElement;
   label: HTMLElement;
   drawn: { kind: string; state: string; cool: string };
   shake: number;
@@ -38,15 +40,21 @@ export class WeaponHud {
     const row = el("div", "cells", this.panel);
     this.cells = Array.from({ length: COMBAT.energy.max }, () => el("div", "fill", el("div", "cell", row)));
 
-    const pad = (name: string, key: string): Pad => {
+    const pad = (name: string): Pad => {
       const node = el("div", `weapon ${name}`, root);
       const icon = el("i", "icon", node);
-      el("kbd", "", node, key);
+      const key = el("kbd", "", node);
       const label = el("span", "label", node);
-      return { root: node, icon, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
+      return { root: node, icon, key, label, drawn: { kind: "", state: "", cool: "" }, shake: 0 };
     };
-    this.slots = { front: pad("front", "Пробіл"), rear: pad("rear", "Shift") };
+    this.slots = { front: pad("front"), rear: pad("rear") };
     this.pads = { fire: this.slots.front.root, trap: this.slots.rear.root, brake };
+  }
+
+  /** Подписать кнопки клавишами действующей раскладки. */
+  showKeys(map: KeyMap): void {
+    setText(this.slots.front.key, keyName(map.front));
+    setText(this.slots.rear.key, keyName(map.rear));
   }
 
   /** Кнопку нажали, но модуль не готов. */

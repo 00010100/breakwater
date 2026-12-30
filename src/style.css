@@ -332,10 +332,6 @@ button:focus-visible {
   gap: 4px;
 }
 
-.choices.off {
-  display: none;
-}
-
 .choice-item {
   flex: 1 1 0;
   height: 34px;
@@ -1334,6 +1330,81 @@ kbd {
   display: flex;
 }
 
+/* Раскладка клавиш. */
+.controls .panel {
+  width: 620px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.head .choices {
+  flex: 0 1 260px;
+}
+
+.binding {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.binding.on {
+  display: flex;
+}
+
+.option.bind:disabled {
+  opacity: 0.6;
+}
+
+.option.bind.waiting {
+  outline: 2px solid var(--yellow);
+}
+
+.option.bind.waiting kbd {
+  background: var(--yellow);
+}
+
+.tip {
+  min-height: 18px;
+}
+
+.clash {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.clash.on {
+  display: flex;
+}
+
+.clash .text {
+  flex: 1 1 0;
+}
+
+.clash .second {
+  flex: none;
+  height: 36px;
+}
+
+.controls .row .go {
+  flex: 1 1 0;
+  height: 46px;
+  font-size: 22px;
+}
+
+.hints {
+  display: none;
+}
+
+.hints.on {
+  display: block;
+}
+
 .turn .panel {
   align-items: center;
   width: 380px;
@@ -1676,6 +1747,7 @@ kbd {
 .link-box.off,
 .link-code.off,
 .text.off,
+.choices.off,
 .choice.off,
 .go.off {
   display: none;
@@ -1744,6 +1816,7 @@ kbd {
   }
 
   .weapon kbd,
+  .hints.on,
   .teach .keys {
     display: none;
   }
@@ -2060,6 +2133,22 @@ kbd {
 
   .option {
     height: 36px;
+  }
+
+  .controls .options {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .controls .option {
+    height: 32px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 14px;
+  }
+
+  .controls .row .go,
+  .controls .row .second {
+    height: 40px;
   }
 
   .results .line {
