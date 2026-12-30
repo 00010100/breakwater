@@ -30,19 +30,28 @@ import type { Judge } from "./judge";
 import { Limiter } from "./limiter";
 import { act, readProfile } from "./profiles";
 import { finishRace, startRace } from "./races";
+import type { Rooms } from "./rooms";
 import { openSockets } from "./socket";
 import { checkInitData } from "./telegram";
+import { serveGame } from "./web";
 
 export interface Services {
   db: Db;
   judge: Judge;
   botToken: string;
+  /** Папка собранной игры. Нет — сервер отвечает только на /api и /ws. */
+  webDir?: string;
+  /** Адреса прокси, которым можно верить. Нет — адрес игрока берём из соединения. */
+  trustProxy?: string;
 }
 
 declare module "fastify" {
   interface FastifyRequest {
     /** Кто спрашивает. Есть у всех запросов, кроме входа и проверки связи. */
     account: Account;
+  }
+  interface FastifyInstance {
+    rooms: Rooms;
   }
 }
 
@@ -64,8 +73,8 @@ export const INPUTS = { type: "string", minLength: 4, maxLength: 90_000, pattern
 export type Guard = (request: FastifyRequest) => Promise<void>;
 
 export function buildApp(services: Services): FastifyInstance {
-  const { db, judge, botToken } = services;
-  const app = Fastify({ bodyLimit: BODY_LIMIT });
+  const { db, judge, botToken, webDir, trustProxy } = services;
+  const app = Fastify({ bodyLimit: BODY_LIMIT, trustProxy: trustProxy || false });
   const signIns = new Limiter(60);
   const runs = new Limiter(20);
 
@@ -77,15 +86,18 @@ export function buildApp(services: Services): FastifyInstance {
     return reply.code(status).send({ error: reason });
   });
   app.setNotFoundHandler((_, reply) => reply.code(404).send({ error: "not-found" satisfies Refusal }));
-  // Ответы личные и меняются: ни браузер, ни прокси их не хранит.
-  app.addHook("onSend", async (_, reply: FastifyReply) => void reply.header("cache-control", "no-store"));
+  // Ответы личные и меняются: ни браузер, ни прокси их не хранит. Файлы игры говорят о себе сами.
+  app.addHook("onSend", async (_, reply: FastifyReply) => {
+    if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
+  });
 
   app.get("/api/health", async (): Promise<Health> => {
     await db.query("select 1");
     return { telegram: botToken !== "", sim: SIM_VERSION };
   });
 
-  openSockets(app, db);
+  app.decorate("rooms", openSockets(app, db));
+  if (webDir) serveGame(app, webDir);
 
   // ─── Вход ─────────────────────────────────────────────────────────────
 

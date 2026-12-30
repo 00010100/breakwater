@@ -4,6 +4,10 @@ export interface Config {
   port: number;
   /** Пустая строка — входа через Telegram нет. */
   botToken: string;
+  /** Папка собранной игры. Пустая строка — страницу отдаёт кто-то другой, на своём компьютере это vite. */
+  webDir: string;
+  /** Адреса прокси через запятую: только от них сервер принимает адрес игрока в X-Forwarded-For. */
+  trustProxy: string;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -14,5 +18,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST || "127.0.0.1",
     port,
     botToken: (env.TELEGRAM_BOT_TOKEN ?? "").trim(),
+    webDir: env.WEB_DIR ?? "",
+    trustProxy: env.TRUST_PROXY ?? "",
   };
 }

@@ -175,6 +175,61 @@ describe("комната на двоих", () => {
     two.room.dispose();
   });
 
+  it("при обновлении сервера лобби закрывается сразу, а начатая гонка доезжает", async () => {
+    const rooms = new Rooms();
+    const table = () => {
+      const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;
+      const [a, b] = [new Ear(), new Ear()];
+      room.enter(guest("Оля"), null, a, 0);
+      room.enter(guest("Іван"), null, b, 0);
+      return { room, a, b };
+    };
+    const [waiting, riding] = [table(), table()];
+    go(riding, 0);
+    let gone = false;
+    void rooms.drain(0).then(() => (gone = true));
+    expect(waiting.a.said.at(-1)).toEqual({ t: "no", reason: "old-rules" });
+    expect(waiting.b.hung).toBe(true);
+    expect(rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)).toBeNull();
+
+    let now = 0;
+    const until = (stop: () => boolean, seconds: number) => {
+      const end = now + seconds * 1000;
+      while (now < end && !stop()) rooms.update((now += 100));
+      return stop();
+    };
+    const { a, room } = riding;
+    const finished = () => a.said.filter((m) => m.t === "news").flatMap((m) => m.cars.slice(0, 2).flat()).filter((e) => e.type === "finish").length;
+    expect(until(() => a.hung, 30)).toBe(false);
+    expect(until(() => finished() === 2, 400)).toBe(true);
+    // Итоги можно успеть прочитать.
+    expect(until(() => a.hung, 15)).toBe(false);
+    expect(gone).toBe(false);
+    expect(until(() => a.hung, 10)).toBe(true);
+    expect(a.said.at(-1)).toEqual({ t: "no", reason: "old-rules" });
+    expect(rooms.find(room.code)).toBeNull();
+    await Promise.resolve();
+    expect(gone).toBe(true);
+  });
+
+  it("при обновлении сервера реванша и ушедших игроков не ждём", async () => {
+    const empty = new Rooms();
+    await empty.drain();
+    const rooms = new Rooms();
+    const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;
+    const [a, b] = [new Ear(), new Ear()];
+    room.enter(guest("Оля"), null, a, 0);
+    room.enter(guest("Іван"), null, b, 0);
+    go({ room, a, b }, 0);
+    const gone = rooms.drain(0);
+    room.lose(0, a, 100);
+    rooms.update(200);
+    expect(b.hung).toBe(false);
+    room.lose(1, b, 300);
+    rooms.update(400);
+    await gone;
+  });
+
   it("пустые комнаты закрываются, а часы без комнат стоят", () => {
     const rooms = new Rooms();
     const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;

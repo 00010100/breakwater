@@ -30,18 +30,28 @@ try {
 await loadPhysics();
 await Promise.all(TRACKS.map((t) => kitOf(t.id)));
 const judge = new WorkerJudge(new URL("./worker.js", import.meta.url));
-const app = buildApp({ db, judge, botToken: config.botToken });
+const app = buildApp({ db, judge, ...config });
 await app.listen({ host: config.host, port: config.port });
 console.log(`Сервер Breakwater: http://${config.host}:${config.port}, вход через Telegram ${config.botToken ? "включён" : "выключен"}`);
 
 let closing = false;
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, async () => {
-    if (closing) process.exit(1);
-    closing = true;
-    await app.close();
-    await judge.close();
-    await db.end();
-    process.exit(0);
-  });
+async function close(): Promise<void> {
+  if (closing) process.exit(1);
+  closing = true;
+  await app.close();
+  await judge.close();
+  await db.end();
+  process.exit(0);
 }
+process.on("SIGINT", close);
+
+// При выкладке Dokku сначала ставит новый сервер, потом просит старый закончить.
+// Новые игроки уже идут на новый, а начатые гонки доезжают здесь. Второй сигнал
+// значит, что ждать больше нельзя.
+let leaving = false;
+process.on("SIGTERM", async () => {
+  if (leaving) return close();
+  leaving = true;
+  await app.rooms.drain();
+  if (!closing) await close();
+});

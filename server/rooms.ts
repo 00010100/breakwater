@@ -39,6 +39,8 @@ const LOBBY_GONE_MS = 30_000;
 const EMPTY_MS = 120_000;
 /** После финиша обоих ещё столько секунд показываем, как доезжают боты. */
 const AFTER_SECONDS = 30;
+/** Столько итоги остаются на экране, когда сервер обновляется, мс. */
+const RESULTS_MS = 20_000;
 /** Дольше гонка не идёт, секунды. */
 const RACE_LIMIT_SECONDS = 420;
 /** Сервер проспал больше этого — лишнее время пропускаем, а не догоняем, мс. */
@@ -62,6 +64,8 @@ export class Room {
   private nextAt = 0;
   /** Сколько тактов прошло после финиша обоих. */
   private after = 0;
+  /** Когда финишировали оба, мс. */
+  private settledAt = 0;
 
   constructor(code: string, track: TrackId, kit: Kit, now: number) {
     this.code = code;
@@ -179,6 +183,19 @@ export class Room {
     return now - this.aliveAt > EMPTY_MS;
   }
 
+  /** Гонка собирается, идёт или только что кончилась. Реванш будет уже на новом сервере, его не ждём. */
+  busy(now: number): boolean {
+    if (this.phase === "lobby" || this.empty) return false;
+    if (!this.live?.settled) return true;
+    return now - this.settledAt < RESULTS_MS && !this.seats.some((s) => s?.ready);
+  }
+
+  /** Закрыть комнату и сказать игрокам почему. */
+  close(reason: DuoRefusal): void {
+    for (const s of this.seats) s?.line?.say({ t: "no", reason });
+    this.dispose();
+  }
+
   /** Всё, что идёт по часам. */
   update(now: number): void {
     if (this.phase === "lobby" || this.live?.settled) {
@@ -214,6 +231,7 @@ export class Room {
     if (!live.settled) return;
     this.after += 1;
     if (this.after > 1) return;
+    this.settledAt = now;
     this.reopen();
     this.prepare(now);
     this.tell();
@@ -245,10 +263,12 @@ export class Room {
 export class Rooms {
   private readonly rooms = new Map<string, Room>();
   private timer: NodeJS.Timeout | null = null;
+  /** Сервер уходит: кого позвать, когда закроется последняя комната. */
+  private drained: (() => void) | null = null;
 
-  /** Новая комната. null — сервер занят. */
+  /** Новая комната. null — сервер занят или уходит. */
   open(track: TrackId, kit: Kit, now = performance.now()): Room | null {
-    if (this.rooms.size >= MAX_ROOMS) return null;
+    if (this.drained || this.rooms.size >= MAX_ROOMS) return null;
     let code: string;
     do code = randomCode(CODE_LENGTH);
     while (this.rooms.has(code));
@@ -266,11 +286,22 @@ export class Rooms {
   update(now: number): void {
     for (const [code, room] of this.rooms) {
       room.update(now);
-      if (!room.expired(now)) continue;
-      room.dispose();
+      if (this.drained && !room.busy(now)) room.close("old-rules");
+      else if (room.expired(now)) room.dispose();
+      else continue;
       this.rooms.delete(code);
     }
-    if (this.rooms.size === 0) this.rest();
+    if (this.rooms.size > 0) return;
+    this.rest();
+    this.drained?.();
+  }
+
+  /** Сервер обновляется: новых комнат нет, начатые гонки доезжают. Готово, когда комнат не осталось. */
+  drain(now = performance.now()): Promise<void> {
+    return new Promise((done) => {
+      this.drained = done;
+      this.update(now);
+    });
   }
 
   /** Комнат нет: часы стоят и процессор не тратят. */
