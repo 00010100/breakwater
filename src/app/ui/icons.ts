@@ -43,6 +43,8 @@ export const ICONS = {
   brake: svg(
     '<path fill-rule="evenodd" d="M16 4a12 12 0 1 0 0 24 12 12 0 0 0 0-24zm0 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/><g fill="#16181c"><circle cx="16" cy="7.600" r="1.100"/><circle cx="23.300" cy="11.800" r="1.100"/><circle cx="23.300" cy="20.200" r="1.100"/><circle cx="16" cy="24.400" r="1.100"/><circle cx="8.700" cy="20.200" r="1.100"/><circle cx="8.700" cy="11.800" r="1.100"/></g><circle cx="16" cy="16" r="2.400"/>',
   ),
+  /** Финишировал: клетчатый флаг. */
+  flag: svg('<path d="M5 3h3v26H5zM8 4h5v5H8zM18 4h5v5h-5zM13 9h5v5h-5zM23 9h5v5h-5zM8 14h5v5H8zM18 14h5v5h-5z"/>'),
   pause: svg('<path d="M8 5h6v22H8zM18 5h6v22h-6z"/>'),
   back: svg('<path d="M20.500 4L8.500 16l12 12 3.500-3.500L15.500 16 24 7.500z"/>'),
   next: svg('<path d="M11.500 4l12 12-12 12L8 24.500l8.500-8.500L8 7.500z"/>'),

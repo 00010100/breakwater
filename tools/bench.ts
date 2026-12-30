@@ -39,7 +39,7 @@ export function soloLaps({ track, routes }: Kit, def: CarDef, pace: number, line
 }
 
 /** Водитель на клавишах: руль только до упора или прямо, нажатия доходят с задержкой. */
-function onKeys(seconds: number): (c: Commands) => Commands {
+export function onKeys(seconds: number): (c: Commands) => Commands {
   const queue: Commands[] = [];
   const delay = Math.round(seconds * 60);
   return (c) => {

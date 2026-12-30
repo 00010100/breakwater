@@ -47,7 +47,7 @@ describe("20 гонок с оружием", () => {
       race.step();
       if (sim.countdown > 0) continue;
       racers.forEach((r, i) => {
-        const slow = speedOf(r) < 3 && r.race.time > 1.5;
+        const slow = speedOf(r) < 3 && r.race.time > 1.5 && r.race.finish === null;
         still[i] = slow ? still[i] + SIM_DT : 0;
         longest = Math.max(longest, still[i]);
         for (const e of r.events) {

@@ -2,7 +2,7 @@ import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
 import { type BotSkill, botOf, type TeamDef } from "../src/game/content/rivals";
 import type { Simulation } from "../src/game/sim/sim";
-import { type Commands, createCommands } from "../src/game/sim/types";
+import { type Commands, createCommands, noPresses, type Presses } from "../src/game/sim/types";
 import { buildDuo, DUO_BOTS, type DuoNews, type DuoStart, HUMANS } from "../src/online/duo";
 import type { Kit } from "../src/online/replay";
 import { type Driven, NO_MARGIN, StateWriter, writeHead } from "../src/online/wire";
@@ -22,13 +22,17 @@ interface Pilot {
   /** Сколько тактов подряд нажатий нет. */
   silent: number;
   /** Опоздавшие выстрел, ловушка, предмет и возврат: выполняются на ближайшем такте, а не пропадают. */
-  owed: Pick<Commands, "fire" | "trap" | "boost" | "reset">;
+  owed: Presses;
   margin: number;
   substitute: Bot;
   auto: boolean;
 }
 
-const nothingOwed = () => ({ fire: false, trap: false, boost: false, reset: false });
+/** Все одноразовые нажатия: что из них пришло хотя бы раз. */
+const PRESSES = Object.keys(noPresses()) as (keyof Presses)[];
+function addPresses(to: Presses, more: Presses): void {
+  for (const key of PRESSES) to[key] ||= more[key];
+}
 
 /** Живая гонка на сервере: физика, боты и нажатия двух игроков. Не знает ни про сеть, ни про часы. */
 export class LiveRace {
@@ -50,7 +54,7 @@ export class LiveRace {
       queue: new Map(),
       last: createCommands(),
       silent: 0,
-      owed: nothingOwed(),
+      owed: noPresses(),
       margin: NO_MARGIN,
       substitute: new Bot(routes, SUBSTITUTE, random),
       auto: false,
@@ -66,10 +70,9 @@ export class LiveRace {
       if (at > tick + AHEAD_TICKS) return;
       if (at > tick) pilot.queue.set(at, c);
       else {
-        const { owed } = pilot;
-        pilot.owed = { fire: owed.fire || c.fire, trap: owed.trap || c.trap, boost: owed.boost || c.boost, reset: owed.reset || c.reset };
+        addPresses(pilot.owed, c);
         // Руль опоздал, но игрок на связи: лучше такой, чем автопилот.
-        pilot.last = { ...c, fire: false, trap: false, boost: false, reset: false };
+        pilot.last = { ...c, ...noPresses() };
         pilot.silent = 0;
       }
     });
@@ -82,7 +85,10 @@ export class LiveRace {
     const { sim, commands } = this;
     this.pilots.forEach((pilot, i) => this.steer(pilot, i));
     if (sim.countdown === 0) {
-      this.bots.forEach((bot, i) => bot.drive(sim.racers[HUMANS + i], sim.racers, commands[HUMANS + i], sim.arsenal));
+      this.bots.forEach((bot, i) => {
+        const racer = sim.racers[HUMANS + i];
+        if (racer.race.finish === null) bot.drive(racer, sim.racers, commands[HUMANS + i], sim.arsenal);
+      });
     }
     sim.step(commands);
     const cars = sim.racers.map((r) => r.events);
@@ -98,19 +104,15 @@ export class LiveRace {
     const pressed = pilot.queue.get(tick);
     pilot.queue.delete(tick);
     pilot.silent = pressed ? 0 : pilot.silent + 1;
-    if (pressed) pilot.last = { ...pressed, fire: false, trap: false, boost: false, reset: false };
-    pilot.auto = sim.countdown === 0 && (racer.race.finish !== null || pilot.silent > SILENT_TICKS);
+    if (pressed) pilot.last = { ...pressed, ...noPresses() };
+    pilot.auto = sim.countdown === 0 && racer.race.finish === null && pilot.silent > SILENT_TICKS;
     if (pilot.auto) {
       pilot.substitute.drive(racer, sim.racers, out, sim.arsenal);
       return;
     }
-    const { owed } = pilot;
     Object.assign(out, pressed ?? pilot.last);
-    out.fire ||= owed.fire;
-    out.trap ||= owed.trap;
-    out.boost ||= owed.boost;
-    out.reset ||= owed.reset;
-    if (sim.countdown === 0) pilot.owed = nothingOwed();
+    addPresses(out, pilot.owed);
+    if (sim.countdown === 0) pilot.owed = noPresses();
   }
 
   /** Снимок для каждого игрока. Состояние у всех одно, запас нажатий у каждого свой. */

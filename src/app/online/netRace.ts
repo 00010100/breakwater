@@ -4,7 +4,7 @@ import type { Nudge } from "../../game/render/raceView";
 import { SIM_DT, type Simulation } from "../../game/sim/sim";
 import type { Racer } from "../../game/sim/racer";
 import type { Track } from "../../game/sim/track";
-import { type Commands, createCommands, type SimEvent, type WorldEvent } from "../../game/sim/types";
+import { type Commands, createCommands, noPresses, type SimEvent, type WorldEvent } from "../../game/sim/types";
 import { buildDuo, type DuoNews, type DuoStart, SNAPSHOT_TICKS } from "../../online/duo";
 import { roundSteer } from "../../online/inputs";
 import { type Driven, NO_MARGIN, packInputs, readHead, StateReader } from "../../online/wire";
@@ -184,7 +184,7 @@ export class NetRace implements RaceLike {
     this.commands.forEach((out, i) => {
       const own = i === this.seat && this.player.race.finish === null ? this.mine.get(tick) : undefined;
       const { steer, brake } = this.driven[i];
-      Object.assign(out, own ?? { steer, brake, fire: false, trap: false, boost: false, reset: false });
+      Object.assign(out, own ?? { steer, brake, ...noPresses() });
     });
   }
 

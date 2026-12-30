@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { CarId } from "../content/cars";
 import type { LiveryId } from "../content/paints";
 import type { RaceLike } from "../match";
+import { FADE_SECONDS } from "../sim/racer";
 import type { CarState, WorldEvent } from "../sim/types";
 import type { Track } from "../sim/track";
 import { type CameraMode, CameraRig } from "./camera";
@@ -230,7 +231,8 @@ export class RaceView {
       const x = lerp(a.x, b.x, alpha) + (off?.x ?? 0);
       const y = lerp(a.y, b.y, alpha) + (off?.y ?? 0);
       const heading = lerpAngle(a.heading, b.heading, alpha) + (off?.heading ?? 0);
-      const { fighter } = racer;
+      const { fighter, race } = racer;
+      const left = race.finish === null ? 0 : Math.max(1e-3, race.time - race.finish);
       Object.assign(this.drawn[i], {
         x,
         y,
@@ -238,10 +240,12 @@ export class RaceView {
         steer: lerp(a.steer, b.steer, alpha),
         vx: lerp(a.vx, b.vx, alpha),
         vy: lerp(a.vy, b.vy, alpha),
-        ghost: racer.ghost,
-        immune: fighter.immune,
+        ghost: racer.ghost || left > 0,
+        // После финиша машина секунду тает и исчезает.
+        shown: Math.min(1, 2 * (1 - left / FADE_SECONDS)),
+        immune: left > 0 ? 0 : fighter.immune,
         breached: fighter.breach > 0,
-        shield: fighter.shield,
+        shield: left > 0 ? 0 : fighter.shield,
       });
       if (racer !== player) return;
       this.debug.update(b, x, y, heading);
@@ -272,7 +276,7 @@ export class RaceView {
     const part = (Math.hypot(car.x - x, car.y + z) - near) / (far - near);
     if (part >= 1) return car;
     const shown = Math.max(0, part) / GHOST_OPACITY;
-    return { ...car, ghost: true, shown: car.ghost ? Math.min(1, shown) : shown };
+    return { ...car, ghost: true, shown: (car.shown ?? 1) * (car.ghost ? Math.min(1, shown) : shown) };
   }
 
   /** Точка над крышей машины на экране, доли ширины и высоты. null — машина за кадром. */

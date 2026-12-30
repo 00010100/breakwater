@@ -84,13 +84,13 @@ describe("снимок заезда", () => {
 
 describe("нажатия по сети", () => {
   it("доходят без потерь, а мусор отбрасывается", () => {
-    const c = { steer: -5 / 127, brake: true, reset: false, fire: true, trap: false, boost: false };
+    const c = { steer: -5 / 127, brake: true, reset: false, fire: true, trap: false, boost: false, dump: true };
     expect(unpackInputs(packInputs(700, [c, createCommands()]))).toMatchObject({ first: 700, commands: [c, createCommands()] });
     const odd = new StateWriter();
     odd.byte(1);
     odd.num(1.5);
     const huge = packInputs(1, Array.from({ length: MAX_BATCH + 1 }, createCommands));
-    for (const bad of [[], [1], [2, 0, 0, 0, 0], [1, 0, 0, 0, 0, 128, 0], [1, 0, 0, 0, 0, 0, 99], [1, 0, 0, 0, 0, 1]]) expect(unpackInputs(Uint8Array.from(bad)), String(bad)).toBeNull();
+    for (const bad of [[], [1], [2, 0, 0, 0, 0], [1, 0, 0, 0, 0, 128, 0], [1, 0, 0, 0, 0, 0, 200], [1, 0, 0, 0, 0, 1]]) expect(unpackInputs(Uint8Array.from(bad)), String(bad)).toBeNull();
     expect(unpackInputs(odd.done())).toBeNull();
     expect(unpackInputs(huge)).toBeNull();
   });

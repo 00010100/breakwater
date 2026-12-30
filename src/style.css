@@ -870,7 +870,7 @@ button:focus-visible {
 }
 
 .standing .table {
-  width: 146px;
+  width: 172px;
   margin-top: 6px;
   padding: 6px 10px;
   background: rgba(24, 26, 31, 0.7);
@@ -901,6 +901,28 @@ button:focus-visible {
 
 .standing .line.me {
   color: var(--yellow);
+}
+
+/* Финишировал: флаг и время вместо отрыва. */
+.standing .flag {
+  display: none;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+}
+
+.standing .line.done .flag {
+  display: block;
+}
+
+.standing .line.done .gap {
+  margin-left: 0;
+  color: var(--text);
+}
+
+.standing .line.done:not(.me) .name {
+  color: var(--muted);
 }
 
 .corner {
@@ -1574,6 +1596,18 @@ kbd {
   flex: none;
 }
 
+.moves .second.off,
+.stakes {
+  display: none;
+}
+
+/* Чем обернётся досрочное завершение: видно раньше, чем нажмут кнопку. */
+.stakes.on {
+  display: block;
+  padding: 8px 12px;
+  background: var(--tile);
+}
+
 .moves .go {
   font-size: 24px;
 }
@@ -1770,7 +1804,7 @@ kbd {
 }
 
 .results .panel {
-  width: 460px;
+  width: 500px;
 }
 
 .results .headline {
@@ -1801,7 +1835,7 @@ kbd {
 
 .results .line span {
   flex: none;
-  width: 96px;
+  width: 80px;
   text-align: right;
 }
 
@@ -1832,11 +1866,11 @@ kbd {
 
 /* Таблица кубка рядом с таблицей гонки. */
 .results.with-cup .panel {
-  width: 640px;
+  width: 680px;
 }
 
 .results .final {
-  flex: 1.5 1 0;
+  flex: 1.8 1 0;
 }
 
 .results .standings {
@@ -1850,7 +1884,7 @@ kbd {
 }
 
 .results.with-cup .line span:nth-of-type(n + 3) {
-  width: 72px;
+  width: 66px;
 }
 
 .results .line.head {

@@ -38,10 +38,10 @@ export class TrialRide {
   private readonly terms: TrialTerms;
   private readonly paint: PaintId;
 
-  constructor({ track, routes }: TrackKit, terms: TrialTerms, paint: PaintId, ghost: GhostData | null) {
+  constructor({ track }: TrackKit, terms: TrialTerms, paint: PaintId, ghost: GhostData | null) {
     this.terms = terms;
     this.paint = paint;
-    this.race = new Trial(track, tuneCar(carOf(terms.car), terms.levels), routes);
+    this.race = new Trial(track, tuneCar(carOf(terms.car), terms.levels));
     this.race.choosePaint(paint);
     this.ghost = ghost && new Ghost(fromBase64(ghost.points));
     // Призрак того же цвета, что и игрок, берёт соседний: на карте их не спутать.

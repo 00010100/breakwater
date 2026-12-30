@@ -14,6 +14,7 @@ import { Simulation } from "../src/game/sim/sim";
 import { layTrap } from "../src/game/sim/traps";
 import { createCommands, landed } from "../src/game/sim/types";
 import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
+import { steer } from "./steering";
 
 // Замеры боевой гонки: npm run measure -- раздел раздел
 // Без разделов считает всё подряд, это пара минут.
@@ -426,6 +427,6 @@ function wins(): void {
   table(["Трасса", "Уровень", ...players.map(([name]) => name)], rows);
 }
 
-const SECTIONS = { still, losses, wall, reference, tempo, levels, oil, rockets, items, wins };
+const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, rockets, items, wins };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

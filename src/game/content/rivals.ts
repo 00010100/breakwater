@@ -129,7 +129,7 @@ export const RIVALS: readonly RivalDef[] = [
     car: "shershen",
     // Технарь: дробовик для ближнего боя, мина тому, кто висит сзади.
     fight: { front: "shotgun", trap: "mine", aim: 0.55, straightOnly: false, reserve: 0, tail: 0.8 },
-    pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.76], quarry: [0.66, 0.74, 0.8] },
+    pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.78], quarry: [0.66, 0.74, 0.8] },
   },
 ];
 
@@ -143,5 +143,5 @@ export function botOf(rival: RivalDef, id: LevelId, track: TrackId): { skill: Bo
   };
 }
 
-/** Кто ведёт машину игрока после финиша. */
+/** Ровный водитель без ошибок: за рулём в замерах и проверках. */
 export const AUTOPILOT: BotSkill = { pace: 0.75, line: 0.8, reaction: 0.2, mistakes: 0, longWay: 0 };

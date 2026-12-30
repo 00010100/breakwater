@@ -50,6 +50,53 @@ describe("машина", () => {
     expect(brake.slip).toBeGreaterThan(gas.slip * 1.5);
   });
 
+  it("руль отвечает быстрее версии 0.2, а перекладка проходит через ноль без остановки", () => {
+    const sim = newSim();
+    for (let i = 0; i < 240; i++) sim.step(cmd());
+    const until = (steer: number, done: () => boolean): number => {
+      let ticks = 0;
+      while (!done() && ticks < 60) {
+        sim.step(cmd(steer));
+        ticks += 1;
+      }
+      return ticks / 60;
+    };
+    // Было 0,167 с до 90 % команды и 0,117 с обратно в ноль.
+    expect(until(1, () => sim.car.steer >= 0.9)).toBeLessThanOrEqual(0.167 * 0.8 + 1e-3);
+    until(1, () => sim.car.steer === 1);
+    const turned = sim.car.yawRate;
+    expect(turned).toBeGreaterThan(0.5);
+    // Руль не задерживается в нуле, и кузов тоже.
+    const steers: number[] = [];
+    until(-1, () => {
+      steers.push(sim.car.steer);
+      return sim.car.steer <= -0.9;
+    });
+    expect(steers.every((v, i) => i === 0 || v < steers[i - 1])).toBe(true);
+    until(-1, () => sim.car.yawRate < -0.9 * turned);
+    until(0, () => false);
+    expect(Math.abs(sim.car.steer)).toBe(0);
+    expect(Math.abs(localVelocity(sim.car).lateral)).toBeLessThan(0.1);
+  });
+
+  it("одни и те же нажатия при 30, 60 и 120 FPS ведут машину одинаково", () => {
+    const ends = [30, 60, 120].map((fps) => {
+      const sim = newSim();
+      let steer = 0;
+      const loop = new FixedStepLoop(() => sim.step(cmd(steer)));
+      for (let frame = 0; frame < 5 * fps; frame++) {
+        // Две секунды прямо, потом по четверти секунды в каждую сторону.
+        const beat = Math.floor((frame * 30) / fps) - 60;
+        steer = beat < 0 || beat >= 32 ? 0 : beat % 16 < 8 ? 1 : -1;
+        loop.advance(1 / fps + (frame === 0 ? 1e-9 : 0));
+      }
+      return { ...sim.car, time: sim.time };
+    });
+    expect(ends[0].x).not.toBe(0);
+    expect(ends[1]).toEqual(ends[0]);
+    expect(ends[2]).toEqual(ends[0]);
+  });
+
   it("после бокового удара возвращает контроль меньше чем за секунду", () => {
     const sim = newSim();
     for (let i = 0; i < 150; i++) sim.step(cmd());

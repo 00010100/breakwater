@@ -11,7 +11,7 @@ import { RaceRules } from "./race";
 import type { Vec2 } from "./spline";
 import type { StateIO } from "./state";
 import { itemAt, locate, MAIN, offPavement, pathOf, type Track, type TrackLocation } from "./track";
-import type { CarState, Commands, Denial, HitResult, RaceState, SimEvent } from "./types";
+import { type CarState, type Commands, createCommands, type Denial, type HitResult, type RaceState, type SimEvent } from "./types";
 
 /** Сколько секунд машина может стоять с нажатым газом до возврата на трассу. */
 const STUCK_SECONDS = 2;
@@ -33,6 +33,12 @@ const GHOST = 0x0004;
 export const WALL_GROUPS = (BORDER << 16) | BORDER | CAR | GHOST;
 const CAR_GROUPS = (CAR << 16) | BORDER | CAR;
 const GHOST_GROUPS = (GHOST << 16) | BORDER;
+/** Финишировала: ни с чем не сталкивается. */
+const NO_GROUPS = 0;
+/** Столько секунд после финиша полупрозрачная машина ещё катится, потом её нет. */
+export const FADE_SECONDS = 1;
+/** Руки сняты с руля. */
+const COASTING = createCommands();
 
 /** Участник заезда: чем управляет и откуда стартует. */
 export interface RacerEntry {
@@ -127,9 +133,20 @@ export class Racer {
     return this.rules.state;
   }
 
-  /** Оружие уже разрешено. Прозрачная после возврата машина в бою не участвует. */
+  /** Машина в гонке и не прозрачна: в неё можно попасть, её можно толкнуть, она наезжает на ловушки. */
+  get solid(): boolean {
+    return !this.ghost && this.race.finish === null;
+  }
+
+  /** Финишировала и уже растаяла: её нет ни на трассе, ни на карте. */
+  get gone(): boolean {
+    const { finish, time } = this.race;
+    return finish !== null && time - finish >= FADE_SECONDS;
+  }
+
+  /** Оружие уже разрешено. */
   get canFight(): boolean {
-    return !this.ghost && this.race.time >= COMBAT.lockSeconds;
+    return this.solid && this.race.time >= COMBAT.lockSeconds;
   }
 
   /** Почему предмет сейчас не сработает. null — сработает. */
@@ -170,7 +187,12 @@ export class Racer {
   private setGhost(on: boolean): void {
     if (on === this.ghost) return;
     this.ghost = on;
-    this.shape.setCollisionGroups(on ? GHOST_GROUPS : CAR_GROUPS);
+    this.regroup();
+  }
+
+  /** С чем машина сейчас сталкивается. */
+  private regroup(): void {
+    this.shape.setCollisionGroups(this.race.finish !== null ? NO_GROUPS : this.ghost ? GHOST_GROUPS : CAR_GROUPS);
   }
 
   /** Толчок сбоку, м/с. Плюс — вправо. Для отладки и тестов бокового удара. */
@@ -228,6 +250,11 @@ export class Racer {
 
   /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
   applyCommands(cmd: Commands, dt: number): void {
+    if (this.race.finish !== null) {
+      // Время и место записаны, машина докатывается сама и никому не мешает.
+      if (this.gone) this.body.setLinvel({ x: 0, y: 0 }, true);
+      cmd = COASTING;
+    }
     if (cmd.reset) this.returnToTrack();
     this.from.x = this.car.x;
     this.from.y = this.car.y;
@@ -271,9 +298,11 @@ export class Racer {
 
   /** Конец такта: ворота и правила, потом заряды и таймеры боя. */
   finishStep(cmd: Commands, dt: number, others: readonly Racer[]): void {
+    if (this.race.finish !== null) return this.rules.wait(dt);
     this.updateContacts(dt);
     this.findRoad();
     this.rules.update(this.from, this.car, this.location, dt, this.events);
+    if (this.race.finish !== null) this.leave();
     this.pickUp();
     this.updateWrongWay(dt);
     this.updateSafePoint();
@@ -281,6 +310,15 @@ export class Racer {
     this.updateGhost(dt, others);
     this.distance = this.rules.distance(this.location.progress);
     this.fighter.settle(dt, this.events);
+  }
+
+  /** Финиш: с этого такта машина не участвует ни в столкновениях, ни в бою. */
+  private leave(): void {
+    this.setGhost(false);
+    this.regroup();
+    this.car.touchingWall = false;
+    this.car.scrape = 0;
+    this.wrongWay = false;
   }
 
   /** Предметы на трассе. С занятым слотом машина проезжает мимо, и предмет остаётся лежать. */
@@ -333,7 +371,8 @@ export class Racer {
     if (!io.reading) return;
 
     if (!paths[path]) throw new RangeError("В снимке другая трасса");
-    this.setGhost(ghost);
+    this.ghost = ghost;
+    this.regroup();
     body.setTranslation({ x: car.x, y: car.y }, true);
     body.setRotation(-car.heading, true);
     body.setLinvel({ x: car.vx, y: car.vy }, true);
@@ -413,7 +452,7 @@ export class Racer {
     if (this.ghostTime > 0) return;
     const { x, y } = this.car;
     const near = others.some(
-      (o) => o !== this && hypot(o.car.x - x, o.car.y - y) < GHOST_CLEARANCE,
+      (o) => o !== this && o.race.finish === null && hypot(o.car.x - x, o.car.y - y) < GHOST_CLEARANCE,
     );
     if (!near) this.setGhost(false);
   }

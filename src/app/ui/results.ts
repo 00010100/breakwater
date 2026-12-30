@@ -2,7 +2,8 @@ import type { Match } from "../../game/match";
 import type { Shots } from "../../game/shots";
 import { CUP_WON, type Outcome } from "../raceBook";
 import { button, el, icon, setText } from "./dom";
-import { cssColor, formatGap, formatTime } from "./format";
+import { FINAL_HEAD, finalRows } from "./finals";
+import { cssColor } from "./format";
 import { ICONS } from "./icons";
 import { shotsText } from "./words";
 
@@ -70,8 +71,8 @@ export class Results {
   }
 
   frame(match: Match, outcome: Outcome | null, shots: Shots, frameSeconds: number, visible: boolean): void {
-    const { sim, player, teams } = match;
-    const done = visible && player.race.finish !== null && outcome !== null;
+    const { player, teams } = match;
+    const done = visible && outcome !== null && (player.race.finish !== null || outcome.retired);
     this.shownFor = done ? this.shownFor + frameSeconds : 0;
     this.root.classList.toggle("on", done);
     for (const b of this.buttons) b.disabled = this.shownFor < GUARD_SECONDS;
@@ -82,29 +83,14 @@ export class Results {
 
     setText(this.shots, shotsText(player.fighter.loadout.front.kind, shots));
     // Таблица меняется, только когда финиширует ещё одна машина.
-    const leader = sim.order[0].race.finish!;
-    const rows = sim.order.map((racer, i) => {
-      const { finish, best } = racer.race;
-      const team = teams[sim.racers.indexOf(racer)];
-      return {
-        me: racer === player,
-        color: cssColor(team.color),
-        // Кто ещё едет, места пока не получил.
-        cells: [
-          finish === null ? "–" : `${i + 1}`,
-          team.name,
-          finish === null ? "ще їде" : i === 0 ? formatTime(finish) : formatGap(finish - leader),
-          best === null ? "–" : formatTime(best),
-        ],
-      };
-    });
+    const rows = finalRows(match, outcome.retired);
     const key = JSON.stringify([rows, outcome]);
     if (key === this.drawn) return;
     this.drawn = key;
 
-    const place = sim.placeOf(player);
+    const place = match.sim.placeOf(player);
     const { cup } = outcome;
-    setText(this.title, cup?.verdict || (place === 1 ? "Перемога!" : `${place} місце`));
+    setText(this.title, cup?.verdict || (outcome.retired ? "Не фінішував" : place === 1 ? "Перемога!" : `${place} місце`));
     this.root.classList.toggle("won", place === 1 || cup?.verdict === CUP_WON);
     this.root.classList.toggle("with-cup", cup !== null);
     this.table.textContent = "";
@@ -114,7 +100,7 @@ export class Results {
       if (color) dot.style.background = color;
       for (const text of cells) el("span", "", row, text);
     };
-    line(this.table, "line head", ["", "", "Час", "Краще коло"]);
+    line(this.table, "line head", FINAL_HEAD);
     for (const r of rows) line(this.table, r.me ? "line me" : "line", r.cells, r.color);
 
     this.cup.textContent = "";

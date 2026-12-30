@@ -76,7 +76,7 @@ export class DriveEffects {
     skids.tick(dt);
     if (dt <= 0) return;
     poses.forEach((c, i) => {
-      const { car, location, dirt, def, fighter } = sim.racers[i];
+      const { car, location, dirt, def, fighter, race } = sim.racers[i];
       const { wheel: tyre } = shapeOf(def.id);
       const s = Math.sin(c.heading);
       const k = Math.cos(c.heading);
@@ -109,7 +109,7 @@ export class DriveEffects {
       }
       this.smoke[i] = due;
 
-      this.flame(i, fighter.nitro > 0 ? dt : 0, c, -def.length / 2, wheel);
+      this.flame(i, fighter.nitro > 0 && race.finish === null ? dt : 0, c, -def.length / 2, wheel);
 
       // Борт с той стороны, куда машина сдвинута от середины дороги.
       if (car.touchingWall && forward > 5 && p.random() < dt * 40) {

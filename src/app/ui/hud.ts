@@ -53,6 +53,7 @@ const MAP_STEP = 1 / 15;
 
 interface Row {
   row: HTMLElement;
+  flag: HTMLElement;
   dot: HTMLElement;
   name: HTMLElement;
   gap: HTMLElement;
@@ -114,6 +115,7 @@ export class Hud {
         row,
         dot: el("i", "dot", row),
         name: el("span", "name", row),
+        flag: icon(ICONS.flag, row, "flag"),
         gap: el("span", "gap", row),
       };
     });
@@ -285,8 +287,10 @@ export class Hud {
     this.sinceMap += frameSeconds;
     if (this.sinceMap >= MAP_STEP) {
       this.sinceMap = 0;
-      const cars = sim.racers.map((r, i) => ({ x: r.car.x, y: r.car.y, color: cssColor(match.teams[i].color), me: r === player }));
-      if (this.rival && ghostAt) cars.push({ ...ghostAt, color: cssColor(this.rival.color), me: false });
+      const cars = sim.racers
+        .map((r, i) => ({ x: r.car.x, y: r.car.y, color: cssColor(match.teams[i].color), me: r === player, gone: r.gone }))
+        .filter((c) => !c.gone);
+      if (this.rival && ghostAt) cars.push({ ...ghostAt, color: cssColor(this.rival.color), me: false, gone: false });
       this.map.setCars(cars);
     }
 
@@ -320,8 +324,9 @@ export class Hud {
     this.fill(this.rows[1 - mine], rival.name, rival.color, i < 1 ? "" : formatGap(-behind), false);
   }
 
-  private fill({ row, dot, name, gap }: Row, title: string, tint: number, text: string, me: boolean): void {
+  private fill({ row, dot, name, gap }: Row, title: string, tint: number, text: string, me: boolean, finished = false): void {
     row.classList.toggle("me", me);
+    row.classList.toggle("done", finished);
     const color = cssColor(tint);
     if (dot.dataset.color !== color) {
       dot.dataset.color = color;
@@ -331,13 +336,15 @@ export class Hud {
     setText(gap, text);
   }
 
-  /** Все машины по местам. Отрыв от игрока: минус — впереди него, плюс — позади. */
+  /** Все машины по местам. Отрыв от игрока: минус — впереди него, плюс — позади. У финишировавших — их время. */
   private showTable(match: RaceLike): void {
     const { sim, player, teams } = match;
     const mine = sim.order.indexOf(player);
     sim.order.forEach((racer, i) => {
       const team = teams[sim.racers.indexOf(racer)];
       const seconds = i < mine ? gapSeconds(racer, player) : gapSeconds(player, racer);
+      const { finish } = racer.race;
+      if (finish !== null) return this.fill(this.rows[i], team.name, team.color, formatTime(finish), racer === player, true);
       let gap = "";
       // Обогнали уже после последних ворот: точного отрыва ещё нет.
       if (racer !== player && seconds !== null) gap = seconds <= 0 ? "поруч" : formatGap(i < mine ? -seconds : seconds);

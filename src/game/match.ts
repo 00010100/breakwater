@@ -3,7 +3,7 @@ import { seeded } from "./ai/random";
 import { buildRoutes, type Route } from "./ai/route";
 import { type CarDef, carOf, SHERSHEN } from "./content/cars";
 import { assignPaints, type PaintId } from "./content/paints";
-import { AUTOPILOT, botOf, DEFAULT_LEVEL, type LevelId, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
+import { botOf, DEFAULT_LEVEL, type LevelId, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
 import { loadoutOf } from "./content/upgrades";
 import type { Loadout } from "./content/weapons";
 import type { Racer, RacerEntry } from "./sim/racer";
@@ -53,7 +53,6 @@ export class Match implements RaceLike {
   readonly routes: readonly Route[];
   private readonly commands: Commands[] = this.teams.map(createCommands);
   private bots: Bot[] = [];
-  private autopilot!: Bot;
   private seed: number;
   /** Что игрок возьмёт на следующий заезд. */
   private setup: Setup;
@@ -107,7 +106,6 @@ export class Match implements RaceLike {
       const { skill, fight } = botOf(r, this.level, id);
       return new Bot(this.routes, skill, random, fight);
     });
-    this.autopilot = new Bot(this.routes, AUTOPILOT, random);
     return [
       { id: PLAYER.id, def: this.setup.car, grid: grid[this.slot], loadout: this.setup.loadout },
       ...RIVALS.map((r, i) => ({
@@ -119,18 +117,28 @@ export class Match implements RaceLike {
     ];
   }
 
-  /** Один такт. После финиша машину игрока ведёт автопилот. */
+  /** Все соперники доехали, а игрок ещё нет: место уже известно, заезд можно закончить раньше. */
+  get last(): boolean {
+    const [me, ...rivals] = this.sim.racers;
+    return me.race.finish === null && rivals.every((r) => r.race.finish !== null);
+  }
+
+  /** Сколько метров осталось игроку. */
+  get toFinish(): number {
+    const { sim, player } = this;
+    return sim.laps * sim.track.main.length - player.distance;
+  }
+
+  /** Один такт. Кто финишировал, тем больше никто не управляет. */
   step(player: Commands): void {
     const { sim, commands } = this;
     if (sim.countdown === 0) {
-      const { racers } = sim;
-      const { arsenal } = sim;
-      this.bots.forEach((bot, i) => bot.drive(racers[i + 1], racers, commands[i + 1], arsenal));
-      if (this.player.race.finish !== null) {
-        this.autopilot.drive(this.player, racers, commands[0], arsenal);
-      }
+      const { racers, arsenal } = sim;
+      this.bots.forEach((bot, i) => {
+        if (racers[i + 1].race.finish === null) bot.drive(racers[i + 1], racers, commands[i + 1], arsenal);
+      });
     }
-    if (this.player.race.finish === null) Object.assign(commands[0], player);
+    Object.assign(commands[0], player);
     sim.step(commands);
   }
 

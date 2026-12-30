@@ -12,6 +12,8 @@ export interface SheetActions {
   resume(): void;
   restart(): void;
   garage(): void;
+  /** Закончить заезд, не доезжая: все соперники уже финишировали. */
+  retire(): void;
   /** Закрыть настройки, открытые из меню. */
   close(): void;
   toggleSound(): void;
@@ -33,6 +35,9 @@ export class Sheet {
   private readonly root: HTMLElement;
   private readonly title: HTMLElement;
   private readonly moves: HTMLElement;
+  private readonly resume: HTMLButtonElement;
+  private readonly retire: HTMLButtonElement;
+  private readonly stakes: HTMLElement;
   private readonly restart: HTMLButtonElement;
   private readonly quit: HTMLButtonElement;
   private readonly done: HTMLElement;
@@ -46,9 +51,11 @@ export class Sheet {
     this.root = el("div", "sheet", parent);
     const card = el("div", "panel", this.root);
     this.title = el("div", "headline", card);
+    this.stakes = el("div", "text stakes", card);
     const body = el("div", "columns", card);
     this.moves = el("div", "moves", body);
-    button("go", this.moves, "Продовжити", actions.resume);
+    this.resume = button("go", this.moves, "", actions.resume);
+    this.retire = button("second", this.moves, "Завершити заїзд", actions.retire);
     this.restart = button("second", this.moves, "Почати заново", actions.restart);
     this.quit = button("second", this.moves, "У гараж", actions.garage);
     const list = el("div", "options", body);
@@ -94,8 +101,11 @@ export class Sheet {
     setText(this.rows.debug, s.debug ? "Так" : "Ні");
   }
 
-  /** settings — настройки открыты из меню, а не паузой. shared — едем с другом, гонку не остановить. */
-  show(session: Session, settings: boolean, shared: boolean): void {
+  /**
+   * settings — настройки открыты из меню, а не паузой. shared — едем с другом, гонку не остановить.
+   * stakes — игрок остался на трассе один и может закончить заезд: что он при этом теряет.
+   */
+  show(session: Session, settings: boolean, shared: boolean, stakes: string | null = null): void {
     const place: Place = session.place;
     const paused = session.paused && !session.turnScreen;
     this.root.classList.toggle("on", paused || (settings && place !== "race"));
@@ -107,7 +117,11 @@ export class Sheet {
     for (const row of [this.rows.account, this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
     this.restart.classList.toggle("off", shared);
     setText(this.quit, shared ? "Вийти з гонки" : "У гараж");
-    setText(this.title, !paused ? "Налаштування" : shared ? "Гонка триває" : "Пауза");
+    setText(this.title, !paused ? "Налаштування" : shared ? "Гонка триває" : stakes ? "Усі суперники фінішували" : "Пауза");
+    setText(this.resume, stakes ? "Доїхати" : "Продовжити");
+    this.retire.classList.toggle("off", stakes === null);
+    this.stakes.classList.toggle("on", paused && stakes !== null);
+    setText(this.stakes, stakes ?? "");
     this.turn.classList.toggle("on", session.turnScreen);
   }
 }

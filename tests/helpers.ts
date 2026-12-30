@@ -6,9 +6,10 @@ import { SHERSHEN } from "../src/game/content/cars";
 import type { BotFight } from "../src/game/content/rivals";
 import { TERMINAL_07 } from "../src/game/content/terminal07";
 import { TRACKS } from "../src/game/content/tracks";
-import type { TrapId } from "../src/game/content/weapons";
+import { ROCKET, type TrapId } from "../src/game/content/weapons";
 import { loadoutOf } from "../src/game/content/upgrades";
 import { Match, STARTER } from "../src/game/match";
+import type { Rocket } from "../src/game/sim/arsenal";
 import type { Racer } from "../src/game/sim/racer";
 import { Simulation } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
@@ -183,3 +184,9 @@ export function drive(match: Match, seed: number, strong = true, until = () => m
     match.step(cmd);
   }
 }
+
+/** Ракета, которая уже летит: от носа машины вперёд. */
+export const flying = (owner: Racer, homing: Racer | null = null): Rocket => {
+  const { x, y, heading } = owner.car;
+  return { id: 900, def: ROCKET, owner, x, y, px: x, py: y, heading, homing, left: 50 };
+};

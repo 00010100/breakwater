@@ -6,7 +6,7 @@ import type { Duo } from "../online/duo";
 import { inviteLink } from "../online/invite";
 import type { NetRace } from "../online/netRace";
 import { button, el, setText } from "./dom";
-import { cssColor, formatGap, formatTime } from "./format";
+import { FINAL_HEAD, finalRows } from "./finals";
 import { LinkRow } from "./share";
 import { shotsText } from "./words";
 
@@ -89,7 +89,7 @@ export class DuoSheet {
     this.seats.classList.toggle("off", done);
     this.final.textContent = this.seats.textContent = "";
     if (done) {
-      cells(this.final, "line head", ["", "", "Час", "Краще коло"], "");
+      cells(this.final, "line head", FINAL_HEAD, "");
       for (const r of rows) cells(this.final, r.me ? "line me" : "line", r.cells, r.color);
     } else {
       room.seats.forEach((seat, i) => {
@@ -103,30 +103,6 @@ export class DuoSheet {
     this.link.set(alone ? inviteLink({ kind: "room", id: room.code }) : null);
     setText(this.go, this.isReady ? "Чекаємо…" : done ? "Реванш" : "Готовий");
   }
-}
-
-interface FinalRow {
-  me: boolean;
-  color: string;
-  cells: string[];
-}
-
-function finalRows({ sim, teams, player }: NetRace): FinalRow[] {
-  const leader = sim.order[0].race.finish ?? 0;
-  return sim.order.map((racer, i) => {
-    const { finish, best } = racer.race;
-    const team = teams[sim.racers.indexOf(racer)];
-    return {
-      me: racer === player,
-      color: cssColor(team.color),
-      cells: [
-        finish === null ? "–" : `${i + 1}`,
-        team.name,
-        finish === null ? "ще їде" : i === 0 ? formatTime(finish) : formatGap(finish - leader),
-        best === null ? "–" : formatTime(best),
-      ],
-    };
-  });
 }
 
 function cells(parent: HTMLElement, className: string, texts: readonly string[], color?: string): void {

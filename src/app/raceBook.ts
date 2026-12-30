@@ -1,4 +1,5 @@
 import { carOf } from "../game/content/cars";
+import { REWARDS } from "../game/content/economy";
 import { DEFAULT_LEVEL, type LevelId, PLAYER } from "../game/content/rivals";
 import { type TrackId, trackInfo } from "../game/content/tracks";
 import { CUP_TRACKS, type CupRow } from "../game/cup";
@@ -20,6 +21,8 @@ export interface Outcome {
   cup: { rows: readonly CupRow[]; race: number; races: number; verdict: string } | null;
   /** Надпись на главной кнопке. */
   onward: string;
+  /** Заезд закончен раньше финиша: последнее место, но ни времени, ни рекорда, ни награды. */
+  retired: boolean;
 }
 
 export const CUP_WON = "Кубок твій!";
@@ -60,13 +63,13 @@ export class RaceBook {
 
   /** Гонка кубка: её результат окончательный, переиграть после финиша нельзя. */
   get final(): boolean {
-    return this.outcome !== null && this.round !== null;
+    return this.outcome !== null && !this.outcome.retired && this.round !== null;
   }
 
   /** Вызывать после каждого кадра заезда. */
   watch({ sim, player }: Match): void {
     const { profile, round } = this;
-    if (player.race.finish === null || !profile) return;
+    if (player.race.finish === null || !profile || this.outcome?.retired) return;
     if (!this.outcome) {
       const { reward, mine } = this.unpaid
         ? { reward: 0, mine: false }
@@ -79,6 +82,7 @@ export class RaceBook {
         offer: offerText(profile, profile.offer),
         cup: null,
         onward: "Реванш",
+        retired: false,
       };
     }
     if (round === null) return;
@@ -101,6 +105,34 @@ export class RaceBook {
       cup: { rows, race: round + 1, races, verdict },
       onward: last ? "До меню" : `Далі: ${trackInfo(CUP_TRACKS[round + 1]).name}`,
     };
+  }
+
+  /**
+   * Соперники доехали, и игрок закончил заезд, не доезжая. В профиль ничего не
+   * идёт, как и у любой брошенной гонки: гонку кубка можно проехать заново.
+   */
+  retire(match: Match): void {
+    const { profile } = this;
+    if (!profile || this.outcome || !match.last) return;
+    this.outcome = {
+      reward: null,
+      why: "Гонку не закінчено",
+      credits: profile.data.credits,
+      news: "",
+      offer: offerText(profile, profile.offer),
+      cup: null,
+      onward: this.round === null ? "Реванш" : "Ще раз",
+      retired: true,
+    };
+  }
+
+  /** Чем обернётся досрочное завершение: говорим до того, как игрок решит. */
+  get stakes(): string {
+    const { profile, round } = this;
+    if (!profile || profile.free) return "Вільний вибір: нагород немає в будь-якому разі.";
+    const pay = this.unpaid ? "" : ` Доїдеш: 4 місце і +${REWARDS[3]} кредитів.`;
+    const cup = round === null ? "" : " Гонка кубка не зарахується, її можна проїхати ще раз.";
+    return `Завершиш зараз: 4 місце, DNF, без кредитів і рекорду.${pay}${cup}`;
   }
 
   /** Игрок ушёл с итогов: пройденный кубок закрывается, победа даёт ливрею. */

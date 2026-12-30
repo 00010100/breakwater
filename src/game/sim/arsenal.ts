@@ -140,7 +140,7 @@ export class Arsenal {
   /** Соперники не дальше radius от машины, между серединами. */
   private around(racer: Racer, radius: number): { victim: Racer; gap: number }[] {
     return this.racers
-      .filter((r) => r !== racer && !r.ghost)
+      .filter((r) => r !== racer && r.solid)
       .map((victim) => ({ victim, gap: hypot(victim.car.x - racer.car.x, victim.car.y - racer.car.y) }))
       .filter(({ gap }) => gap <= radius);
   }
@@ -172,7 +172,7 @@ export class Arsenal {
   /** Перехватчик доворачивает за целью, но не быстрее своего предела. Цель выбыла — летит прямо. */
   private guide(rocket: Rocket, dt: number): void {
     const { homing } = rocket;
-    if (!homing || homing.ghost) return;
+    if (!homing || !homing.solid) return;
     const { turn } = ITEMS.interceptor;
     const off = atan2(homing.car.x - rocket.x, homing.car.y - rocket.y) - rocket.heading;
     rocket.heading += clamp(atan2(sin(off), cos(off)), -turn * dt, turn * dt);
@@ -213,8 +213,13 @@ export class Arsenal {
   /** Проверяется весь отрезок за такт до первого препятствия. false — ракеты больше нет. */
   private fly(rocket: Rocket, dt: number, events: WorldEvent[]): boolean {
     const { def } = rocket;
-    this.guide(rocket, dt);
     const cause = rocket.homing ? "interceptor" : "rocket";
+    // Хозяин финишировал: его ракеты никому уже не вредят.
+    if (rocket.owner.race.finish !== null) {
+      events.push({ type: "blast", x: rocket.x, y: rocket.y, by: rocket.owner.id, cause, hit: false });
+      return false;
+    }
+    this.guide(rocket, dt);
     const run = Math.min(def.speed * dt, rocket.left);
     const from = { x: rocket.x, y: rocket.y };
     const to = {
@@ -224,7 +229,7 @@ export class Arsenal {
     let at = firstWall(this.track, from, to);
     let victim: Racer | null = null;
     for (const racer of this.racers) {
-      if (racer === rocket.owner || racer.ghost) continue;
+      if (racer === rocket.owner || !racer.solid) continue;
       const t = enterCar(racer, from, to, def.radius);
       if (t !== null && (at === null || t < at)) {
         at = t;
@@ -257,7 +262,7 @@ export class Arsenal {
     trap.age += dt;
     if (trap.age >= def.life) return false;
     if (!armed(trap)) return true;
-    const targets = this.racers.filter((r) => r.id !== owner && !r.ghost);
+    const targets = this.racers.filter((r) => r.id !== owner && r.solid);
     if (def.kind === "oil") {
       for (const r of targets) {
         const bit = 1 << this.racers.indexOf(r);
@@ -292,8 +297,8 @@ export class Arsenal {
   aim(): void {
     for (const racer of this.racers) {
       racer.aim =
-        racer.canFight && racer.race.finish === null ? pickTarget(this.track, racer, this.racers) : null;
-      racer.mark = racer.fighter.item === "interceptor" && racer.race.finish === null ? pickMark(this.track, racer, this.racers) : null;
+        racer.canFight ? pickTarget(this.track, racer, this.racers) : null;
+      racer.mark = racer.solid && racer.fighter.item === "interceptor" ? pickMark(this.track, racer, this.racers) : null;
     }
   }
 }
@@ -323,7 +328,7 @@ export function pelletsOf(
     let at = firstWall(track, { x, y }, to) ?? 1;
     let victim: Racer | null = null;
     for (const racer of racers) {
-      if (racer === shooter || racer.ghost) continue;
+      if (racer === shooter || !racer.solid) continue;
       const t = enterStill(racer, { x, y }, to, def.radius);
       if (t !== null && t < at) {
         at = t;
@@ -339,7 +344,7 @@ function pickClose(track: Track, shooter: Racer, def: ShotgunDef, racers: readon
   let best: Aim | null = null;
   const shots = pelletsOf(track, shooter, def, racers);
   for (const { victim, distance } of shots) {
-    if (!victim || victim.race.finish !== null || (best && distance >= best.distance)) continue;
+    if (!victim || (best && distance >= best.distance)) continue;
     const pellets = shots.filter((s) => s.victim === victim).length;
     best = { target: victim, heading: shooter.car.heading, distance, pellets };
   }
@@ -357,7 +362,7 @@ export function pickTarget(track: Track, shooter: Racer, racers: readonly Racer[
   const { speed, range, assist } = front;
   let best: Aim | null = null;
   for (const target of racers) {
-    if (target === shooter || target.ghost || target.race.finish !== null) continue;
+    if (target === shooter || !target.solid) continue;
     const dx = target.car.x - car.x;
     const dy = target.car.y - car.y;
     const { vx, vy } = target.car;
@@ -385,7 +390,7 @@ function pickMark(track: Track, shooter: Racer, racers: readonly Racer[]): Racer
   let best: Racer | null = null;
   let near: number = reach;
   for (const target of racers) {
-    if (target === shooter || target.ghost || target.race.finish !== null) continue;
+    if (target === shooter || !target.solid) continue;
     const dx = target.car.x - car.x;
     const dy = target.car.y - car.y;
     const gap = hypot(dx, dy);

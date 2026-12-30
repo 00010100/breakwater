@@ -64,9 +64,11 @@ export class MiniMap {
     while (this.dots.length < cars.length) {
       this.dots.push({ node: shape("circle", { r: 8, stroke: "#16181c", "stroke-width": 4 }, this.svg), at: "" });
     }
+    this.dots.slice(cars.length).forEach(({ node }) => (node.style.display = "none"));
     const order = [...cars].sort((a, b) => Number(a.me) - Number(b.me));
     order.forEach((car, i) => {
       const dot = this.dots[i];
+      dot.node.style.display = "";
       const at = `${car.x.toFixed(0)} ${(-car.y).toFixed(0)} ${car.color} ${car.me}`;
       if (dot.at === at) return;
       dot.at = at;

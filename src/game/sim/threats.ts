@@ -15,7 +15,7 @@ export interface Threat {
 /** Кто сзади готов выстрелить в машину и какие ракеты летят к ней. */
 export function threatsTo(sim: Simulation, me: Racer): Threat[] {
   const out: Threat[] = [];
-  if (me.ghost || me.race.finish !== null) return out;
+  if (!me.solid) return out;
   for (const r of sim.racers) {
     if (r.aim?.target !== me || r.fighter.denial("front") !== null) continue;
     out.push({ x: r.car.x, y: r.car.y, flying: false, homing: false });

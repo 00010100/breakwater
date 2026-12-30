@@ -6,9 +6,9 @@ import { type Commands, createCommands } from "../game/sim/types";
 // Одинаковые такты подряд пишутся один раз: байт руля, байт кнопок и сколько
 // тактов это держалось. Полторы минуты с клавиатуры — около килобайта.
 
-const FLAG = { brake: 1, reset: 2, fire: 4, trap: 8, boost: 16 } as const;
+const FLAG = { brake: 1, reset: 2, fire: 4, trap: 8, boost: 16, dump: 32 } as const;
 /** Все кнопки сразу: больше этого байт кнопок не бывает. */
-export const ALL_FLAGS = 31;
+export const ALL_FLAGS = 63;
 const STEER_STEPS = 127;
 /** Длиннее заездов не бывает: 10 минут. Дальше запись не читаем. */
 export const MAX_TICKS = 60 * 600;
@@ -19,7 +19,7 @@ export const roundSteer = (steer: number): number =>
   Math.round(Math.min(1, Math.max(-1, steer)) * STEER_STEPS) / STEER_STEPS + 0;
 
 export const packFlags = (c: Commands): number =>
-  (c.brake ? FLAG.brake : 0) | (c.reset ? FLAG.reset : 0) | (c.fire ? FLAG.fire : 0) | (c.trap ? FLAG.trap : 0) | (c.boost ? FLAG.boost : 0);
+  (c.brake ? FLAG.brake : 0) | (c.reset ? FLAG.reset : 0) | (c.fire ? FLAG.fire : 0) | (c.trap ? FLAG.trap : 0) | (c.boost ? FLAG.boost : 0) | (c.dump ? FLAG.dump : 0);
 
 export function unpackFlags(flags: number, out: Commands): void {
   out.brake = (flags & FLAG.brake) !== 0;
@@ -27,6 +27,7 @@ export function unpackFlags(flags: number, out: Commands): void {
   out.fire = (flags & FLAG.fire) !== 0;
   out.trap = (flags & FLAG.trap) !== 0;
   out.boost = (flags & FLAG.boost) !== 0;
+  out.dump = (flags & FLAG.dump) !== 0;
 }
 
 export const packSteer = (steer: number): number => Math.round(steer * STEER_STEPS);

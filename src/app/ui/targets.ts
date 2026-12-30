@@ -86,7 +86,7 @@ export class TargetBars {
         root.classList.toggle("low", part <= LOW);
       }
       const hit = bar.since < AFTER_HIT;
-      const at = racer !== player && (hit || player.aim?.target === racer || player.mark === racer) ? topOf(i) : null;
+      const at = racer !== player && racer.race.finish === null && (hit || player.aim?.target === racer || player.mark === racer) ? topOf(i) : null;
       root.classList.toggle("on", at !== null);
       root.classList.toggle("hit", hit);
       if (at) root.style.transform = `translate(${Math.round(at.x * innerWidth)}px, ${Math.round(Math.max(CEILING, at.y * innerHeight))}px) translate(-50%, -100%)`;

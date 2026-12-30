@@ -93,6 +93,7 @@ interface Goal {
 /** Что летает и лежит на трассе. */
 type Field = Pick<Arsenal, "traps" | "rockets">;
 const EMPTY: Field = { traps: [], rockets: [] };
+const IDLE = createCommands();
 
 /**
  * Соперник. Видит то же, что человек, и отдаёт те же команды: руль, тормоз,
@@ -145,12 +146,7 @@ export class Bot {
   }
 
   drive(self: Racer, all: readonly Racer[], out: Commands, field: Field = EMPTY): void {
-    out.steer = 0;
-    out.brake = false;
-    out.reset = false;
-    out.fire = false;
-    out.trap = false;
-    out.boost = false;
+    Object.assign(out, IDLE);
     this.tick += 1;
     if (this.tick <= this.launch) {
       out.brake = true;
@@ -216,7 +212,7 @@ export class Bot {
   private see(others: readonly Racer[], self: Racer, me: RoutePosition): Seen[] {
     const seen: Seen[] = [];
     for (const o of others) {
-      if (o === self || o.ghost) continue;
+      if (o === self || !o.solid) continue;
       const at = this.route.locate(o.location, o.car.x, o.car.y);
       if (!at) continue;
       const gap = this.route.ahead(me.r, at.r);
@@ -275,7 +271,7 @@ export class Bot {
       clear: this.clearAhead(self, me.r, speed),
       aimed: all.some((o) => o.aim?.target === self && o.fighter.denial("front") === null),
       struck: flying || hazards.some((h) => h.gap < TRAP_NEAR && Math.abs(h.offset - ahead) < h.reach),
-      nearest: Math.min(...all.filter((o) => o !== self && !o.ghost).map((o) => hypot(o.car.x - car.x, o.car.y - car.y))),
+      nearest: Math.min(...all.filter((o) => o !== self && o.solid).map((o) => hypot(o.car.x - car.x, o.car.y - car.y))),
       bending: Math.abs(this.route.center(me.r).curvature) > STRAIGHT,
       company: all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE),
     };
@@ -323,7 +319,7 @@ export class Bot {
   private chasers(self: Racer, me: RoutePosition, all: readonly Racer[]): Chaser[] {
     const out: Chaser[] = [];
     for (const o of all) {
-      if (o === self || o.ghost || o.race.finish !== null) continue;
+      if (o === self || !o.solid) continue;
       const at = this.route.locate(o.location, o.car.x, o.car.y);
       if (!at) continue;
       const behind = -this.route.ahead(me.r, at.r);

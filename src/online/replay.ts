@@ -29,8 +29,8 @@ export interface TrialRun {
 }
 
 /** null — по этим нажатиям машина до финиша не доехала. */
-export function replayTrial({ track, routes }: Kit, car: CarDef, inputs: Uint8Array): TrialRun | null {
-  const trial = new Trial(track, car, routes);
+export function replayTrial({ track }: Kit, car: CarDef, inputs: Uint8Array): TrialRun | null {
+  const trial = new Trial(track, car);
   const tape = new InputReader(inputs);
   const ghost = new GhostWriter();
   try {

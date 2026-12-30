@@ -18,7 +18,7 @@ beforeAll(loadPhysics);
 
 /** Проехать испытание автопилотом и записать нажатия. Руль плавный, как у пальца на экране. */
 function rideTrial(kit: (typeof TRACK_KITS)[number], car = SHERSHEN) {
-  const trial = new Trial(kit.track, car, kit.routes);
+  const trial = new Trial(kit.track, car);
   const bot = new Bot(kit.routes, AUTOPILOT, seeded(3));
   const tape = new InputTape();
   const cmd = createCommands();
@@ -38,7 +38,7 @@ describe("запись нажатий", () => {
     const tape = new InputTape();
     const sent = Array.from({ length: 4000 }, (_, i) => {
       const hold = i % 400 < 300;
-      return { steer: hold ? 1 : random() * 2.4 - 1.2, brake: i % 97 < 9, reset: i % 1013 === 0, fire: random() < 0.01, trap: random() < 0.01, boost: false };
+      return { steer: hold ? 1 : random() * 2.4 - 1.2, brake: i % 97 < 9, reset: i % 1013 === 0, fire: random() < 0.01, trap: random() < 0.01, boost: random() < 0.01, dump: random() < 0.002 };
     });
     for (const c of sent) tape.push(c);
     const reader = new InputReader(fromBase64(toBase64(tape.encode())));
@@ -60,7 +60,7 @@ describe("запись нажатий", () => {
     expect(read(0, 0)).toThrow();
     expect(read(0, 0, 0)).toThrow();
     expect(read(0x80, 0, 1)).toThrow();
-    expect(read(0, 32, 1)).toThrow();
+    expect(read(0, 64, 1)).toThrow();
     expect(read(0, 0, 0x80, 0x80, 0x80, 1)).toThrow();
     // Час одного и того же: столько заезд не длится.
     expect(read(0, 0, 0xff, 0xff, 0x7f)).toThrow();
@@ -99,7 +99,7 @@ describe("повтор испытания", () => {
     // src/online/rules.ts и запиши сюда новые числа.
     expect(SIM_VERSION).toBe(2);
     const ends = TRACK_KITS.map((kit, i) => {
-      const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i], kit.routes);
+      const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i]);
       const random = seeded(i);
       const cmd = createCommands();
       // Водитель без глаз: поворачивает и тормозит наугад, бьётся о стены и возвращается.

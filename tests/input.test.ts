@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ClickGuard } from "../src/app/platform/clickGuard";
 import { BrowserInput } from "../src/app/platform/input";
 import { PRESETS } from "../src/app/platform/keymap";
 import { createCommands } from "../src/game/sim/types";
@@ -114,6 +115,95 @@ describe("клавиатура", () => {
   });
 });
 
+describe("тормоз на двух клавишах", () => {
+  it("держит, пока нажата хотя бы одна, в обоих готовых раскладках", () => {
+    for (const map of Object.values(PRESETS)) {
+      input.keymap = map;
+      for (const [first, second] of [["KeyS", "Space"], ["Space", "KeyS"]]) {
+        key("keydown", first);
+        expect(read().brake).toBe(true);
+        key("keydown", second);
+        // Двойное нажатие — та же самая команда: усилие не удваивается.
+        expect(read().brake).toBe(true);
+        key("keyup", first);
+        expect(read().brake).toBe(true);
+        key("keyup", second);
+        expect(read().brake).toBe(false);
+      }
+    }
+  });
+
+  it("тормоз, руль и выстрел работают вместе", () => {
+    key("keydown", "KeyS");
+    key("keydown", "ArrowLeft");
+    key("keydown", "KeyQ");
+    expect(read()).toMatchObject({ steer: -1, brake: true, fire: true });
+  });
+
+  it("пауза, потеря фокуса и сворачивание отпускают обе", () => {
+    for (const lose of [() => page.dispatchEvent(new Event("blur")), () => (input.active = false), () => input.clear()]) {
+      key("keydown", "KeyS");
+      key("keydown", "Space");
+      lose();
+      input.active = true;
+      expect(read().brake).toBe(false);
+      // Отпускание, которое пришло уже после возврата, ничего не меняет.
+      key("keyup", "KeyS");
+      expect(read().brake).toBe(false);
+      key("keyup", "Space");
+    }
+  });
+
+  it("тормозит и назначенная своя клавиша, а S без назначения нет", () => {
+    input.keymap = { ...PRESETS.arrows, brake: "KeyB", brake2: "" };
+    key("keydown", "KeyS");
+    expect(read().brake).toBe(false);
+    key("keydown", "KeyB");
+    expect(read().brake).toBe(true);
+  });
+});
+
+describe("выброс предмета", () => {
+  const [x, y] = middle(BOOST);
+
+  it("свайп вниз на 36 пикселей выбрасывает и на отпускании не применяет", () => {
+    touch("pointerdown", 1, x, y);
+    touch("pointermove", 1, x, y + 35);
+    expect(read()).toMatchObject({ boost: false, dump: false });
+    touch("pointermove", 1, x + 4, y + 36);
+    expect(read()).toMatchObject({ boost: false, dump: true });
+    touch("pointermove", 1, x + 4, y + 90);
+    touch("pointerup", 1, x + 4, y + 90);
+    expect(read()).toMatchObject({ boost: false, dump: false, brake: false });
+  });
+
+  it("быстрый свайп без промежуточных точек тоже выбрасывает", () => {
+    touch("pointerdown", 1, x, y);
+    touch("pointerup", 1, x, y + 50);
+    expect(read()).toMatchObject({ boost: false, dump: true });
+  });
+
+  it("жест, который отняла система, ничего не делает", () => {
+    touch("pointerdown", 1, x, y);
+    touch("pointercancel", 1, x, y);
+    expect(read()).toMatchObject({ boost: false, dump: false });
+  });
+
+  it("клавиша X выбрасывает один раз за нажатие", () => {
+    key("keydown", "KeyX");
+    key("keydown", "KeyX", true);
+    expect(read().dump).toBe(true);
+    expect(read().dump).toBe(false);
+  });
+
+  it("отдельная кнопка выброса работает, когда её включили", () => {
+    const pads = { fire: element(FIRE), trap: element(TRAP), boost: element(BOOST), brake: element(BRAKE) };
+    input = new BrowserInput(canvas, "buttons", { ...pads, dump: element(box(10, 180, 44)) });
+    touch("pointerdown", 1, ...middle(box(10, 180, 44)));
+    expect(read()).toMatchObject({ dump: true, boost: false, brake: false });
+  });
+});
+
 describe("касания", () => {
   it("кнопки оружия срабатывают и рядом с краем, тормоз при этом не жмётся", () => {
     for (const [pad, name] of [
@@ -128,9 +218,15 @@ describe("касания", () => {
         [name === "fire" ? -45 : name === "trap" ? 45 : 0, 0],
       ]) {
         touch("pointerdown", 1, x + dx, y + dy);
+        // Предмет ждёт, пока палец отпустят: до этого его ещё можно выбросить.
+        if (name === "boost") {
+          expect(read()).toMatchObject({ boost: false, brake: false });
+          touch("pointerup", 1, x + dx, y + dy);
+        }
         const cmd = read();
         expect(cmd[name]).toBe(true);
         expect(cmd.brake).toBe(false);
+        expect(cmd.dump).toBe(false);
         expect(read()[name]).toBe(false);
         touch("pointerup", 1, x, y);
       }
@@ -217,5 +313,23 @@ describe("нарисованные кнопки руля", () => {
     touch("pointerdown", 3, ...middle(FIRE));
     expect(read()).toMatchObject({ steer: 1, brake: true, fire: true, trap: false });
     expect(read()).toMatchObject({ steer: 1, brake: true, fire: false });
+  });
+});
+
+describe("щелчок сквозь закрытую панель", () => {
+  it("второй щелчок сразу после закрытия ни до чего не доходит, следующий работает", () => {
+    let now = 1000;
+    const guard = new ClickGuard(page, () => now);
+    const seen: string[] = [];
+    page.addEventListener("click", () => seen.push("click"));
+    const click = () => page.dispatchEvent(new Event("click", { cancelable: true }));
+    click();
+    guard.hold();
+    now += 200;
+    click();
+    expect(seen).toHaveLength(1);
+    now += 200;
+    click();
+    expect(seen).toHaveLength(2);
   });
 });

@@ -4,6 +4,7 @@ import {
   ACTIONS,
   assign,
   bindable,
+  brakeKeys,
   conflictOf,
   type KeyMap,
   keyName,
@@ -39,10 +40,11 @@ export function keyHints(map: KeyMap, front: string, rear: string): Hint[] {
   const key = (a: Action) => keyName(map[a]);
   return [
     [[key("left"), key("right")], "кермо"],
-    [[key("brake")], "гальмо"],
+    [brakeKeys(map).map(keyName), "гальмо"],
     [[key("front")], front],
     [[key("rear")], rear],
-    [[key("boost")], "підсилювач"],
+    [[key("boost")], "предмет"],
+    [[key("dump")], "викинути"],
   ];
 }
 

@@ -5,7 +5,7 @@ import { COUNTDOWN_SECONDS, Match } from "../src/game/match";
 import { FixedStepLoop } from "../src/game/sim/loop";
 import { loadPhysics, Simulation } from "../src/game/sim/sim";
 import { createCommands } from "../src/game/sim/types";
-import { AutoRace, Battle, track } from "./helpers";
+import { AutoRace, Battle, flying, track } from "./helpers";
 
 beforeAll(loadPhysics);
 
@@ -52,20 +52,60 @@ describe("старт", () => {
 });
 
 describe("финиш", () => {
-  it("место игрока фиксируется сразу и больше не меняется, машина едет дальше", () => {
+  it("место игрока фиксируется сразу и больше не меняется, машина через секунду исчезает", () => {
     const race = new AutoRace(4);
     const { match } = race;
     race.run(() => match.player.race.finish !== null);
     const { finish } = match.player.race;
     const place = match.sim.placeOf(match.player);
     expect(match.player.events.some((e) => e.type === "finish")).toBe(true);
+    expect(match.player).toMatchObject({ solid: false, gone: false, canFight: false });
     for (let i = 0; i < 60 * 20; i++) {
       race.step();
       expect(match.sim.placeOf(match.player)).toBe(place);
     }
     expect(match.player.race.finish).toBe(finish);
     expect(match.player.race.laps).toHaveLength(3);
-    expect(Math.hypot(match.player.car.vx, match.player.car.vy)).toBeGreaterThan(8);
+    expect(match.player.gone).toBe(true);
+    expect(Math.hypot(match.player.car.vx, match.player.car.vy)).toBeLessThan(0.5);
+  });
+
+  it("финишировавшие не мешают последнему: ни столкновений, ни прицела, ни ракет", () => {
+    const match = new Match(track, 3);
+    const { sim, player } = match;
+    const [, first, second] = sim.racers;
+    const idle = createCommands();
+    while (sim.countdown > 0) match.step(idle);
+    for (let i = 0; i < 120; i++) match.step(idle);
+    // Соперник финишировал прямо перед носом у игрока.
+    first.race.finish = first.race.time;
+    sim.arsenal.rockets.push(flying(first));
+    match.step(idle);
+    expect(sim.arsenal.rockets.filter((r) => r.owner === first)).toEqual([]);
+    expect(sim.events).toContainEqual(expect.objectContaining({ type: "blast", by: first.id, hit: false }));
+    for (const r of sim.racers) {
+      expect(r.aim?.target).not.toBe(first);
+      expect(r.mark).not.toBe(first);
+    }
+    expect(player.solid && second.solid).toBe(true);
+    const time = first.race.finish;
+    for (let i = 0; i < 90; i++) match.step({ ...idle, fire: true, trap: true, boost: true });
+    expect(first.race.finish).toBe(time);
+    expect(first.gone).toBe(true);
+    expect(first.events).toEqual([]);
+  });
+
+  it("последний узнаёт, что остался один, и может доехать", () => {
+    const race = new AutoRace(7);
+    const { match } = race;
+    race.run(() => match.last || match.player.race.finish !== null, 200);
+    for (const r of match.sim.racers.slice(1)) r.race.finish ??= r.race.time;
+    if (match.player.race.finish !== null) return expect(match.last).toBe(false);
+    expect(match.last).toBe(true);
+    expect(match.sim.placeOf(match.player)).toBe(4);
+    race.run(() => match.player.race.finish !== null, 260);
+    expect(match.sim.placeOf(match.player)).toBe(4);
+    expect(match.last).toBe(false);
   });
 });
 
@@ -87,6 +127,7 @@ describe("реванш", () => {
         fire: i % 200 === 0,
         trap: i % 330 === 0,
         boost: i % 410 === 0,
+        dump: i % 1310 === 0,
       };
       old.match.step(cmd);
       fresh.step(cmd);

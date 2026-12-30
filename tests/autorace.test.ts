@@ -25,7 +25,7 @@ describe("20 автогонок", () => {
       () => {
         if (sim.countdown > 0) return;
         race.racers.forEach((r, i) => {
-          const slow = Math.hypot(r.car.vx, r.car.vy) < STILL_SPEED && r.race.time > 1.5;
+          const slow = Math.hypot(r.car.vx, r.car.vy) < STILL_SPEED && r.race.time > 1.5 && r.race.finish === null;
           still[i] = slow ? still[i] + 1 / 60 : 0;
           longest = Math.max(longest, still[i]);
         });

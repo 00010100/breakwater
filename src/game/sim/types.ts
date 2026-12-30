@@ -18,6 +18,8 @@ export interface Commands {
   trap: boolean;
   /** Применить предмет из третьего слота. */
   boost: boolean;
+  /** Выбросить предмет: слот снова свободен, на дорогу ничего не падает. */
+  dump: boolean;
 }
 
 /** Модули из гаража: передний и задний. Заряды у них общие. */
@@ -129,11 +131,7 @@ export type WorldEvent =
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
   | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean };
 
-export const createCommands = (): Commands => ({
-  steer: 0,
-  brake: false,
-  reset: false,
-  fire: false,
-  trap: false,
-  boost: false,
-});
+/** Нажатия, которые срабатывают один раз. */
+export type Presses = Omit<Commands, "steer" | "brake">;
+export const noPresses = (): Presses => ({ reset: false, fire: false, trap: false, boost: false, dump: false });
+export const createCommands = (): Commands => ({ steer: 0, brake: false, ...noPresses() });

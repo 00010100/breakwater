@@ -42,7 +42,7 @@ export class RaceRules {
     const t = crossGate(track.gates[state.nextGate], from, to);
     if (t !== null) {
       const after = (1 - t) * dt;
-      if (state.finish === null) state.splits.push(state.time - after);
+      state.splits.push(state.time - after);
       if (state.nextGate === 0) this.crossFinish(after, events);
       state.nextGate = (state.nextGate + 1) % track.gates.length;
     }
@@ -55,6 +55,11 @@ export class RaceRules {
       state.strips.push(strip.id);
       events.push({ type: "strip", id: strip.id });
     }
+  }
+
+  /** Машина уже финишировала: идут только часы. */
+  wait(dt: number): void {
+    this.state.time += dt;
   }
 
   sync(io: StateIO): void {

@@ -27,6 +27,7 @@ import { Duels } from "./online/duels";
 import { Duo } from "./online/duo";
 import { duoOptions, type Invite, inviteFrom, inviteLink, withInvite } from "./online/invite";
 import { ServerSync } from "./online/sync";
+import { ClickGuard } from "./platform/clickGuard";
 import { BrowserInput, chord, typing } from "./platform/input";
 import { actionOf, chooseScheme, DEFAULT_KEYS, type KeySettings, mapOf, PAUSE_KEY, type SchemeId } from "./platform/keymap";
 import { browserStore } from "./platform/storage";
@@ -70,6 +71,8 @@ const DUO_CLOSED: Record<DuoRefusal | "track", string> = {
 const ZOOM_REST_MS = 500;
 /** Один щелчок обычного колеса. Тачпад присылает много мелких, они складываются. */
 const WHEEL_NOTCH = 100;
+/** Ближе этого к финишу последнего уже не отвлекаем выбором, метры. */
+const NEARLY_HOME = 220;
 /** Столько первых заездов идут с подсказкой по кнопкам. */
 const TEACH_RACES = 2;
 
@@ -90,6 +93,7 @@ export function startApp(root: HTMLElement): void {
   /** Заезд, который проверит сервер: билет и запись нажатий. */
   let run: { ticket: RaceTicket; tape: InputTape } | null = null;
   const session = new Session();
+  const guard = new ClickGuard(window);
   const shelf = new TrackShelf();
   const book = new RaceBook();
   const renderer = new GameRenderer(root);
@@ -111,6 +115,8 @@ export function startApp(root: HTMLElement): void {
   let away = false;
   /** Ждём трассу под шторкой: кнопки и клавиши не работают. */
   let loading = false;
+  /** Последнему уже предложили закончить заезд. */
+  let offered = false;
   /** Начатый кубок зовёт продолжить. */
   let mode: Mode = profile.cupRace > 0 ? "cup" : "single";
   /** Машина на подиуме. Может быть ещё не куплена. */
@@ -135,6 +141,8 @@ export function startApp(root: HTMLElement): void {
     const race = riding();
     return race !== null && !duo.race && race.sim.countdown === 0 && race.player.race.finish === null;
   };
+  /** Игрок остался на трассе один: заезд можно закончить раньше. */
+  const left = (): boolean => !duo.race && !trial && stage !== null && stage.match.last && !book.outcome;
   const nextTrack = (): TrackId =>
     mode === "cup" ? profile.cupTrack : ((mode === "duel" && duels.challenge?.track) || profile.data.track);
   /** Сейчас открыт профиль с сервера. */
@@ -174,6 +182,7 @@ export function startApp(root: HTMLElement): void {
   };
 
   const go = (place: Place): void => {
+    guard.hold();
     session.go(place);
     settingsOpen = false;
     accountOpen = false;
@@ -268,6 +277,7 @@ export function startApp(root: HTMLElement): void {
     match.equip(profile.setup);
     match.level = ticket?.level ?? profile.levelFor(mode === "cup");
     match.restart(ticket?.seed);
+    offered = false;
     run = ticket && { ticket, tape: new InputTape() };
     view.show(match);
     hud.bind(match);
@@ -489,6 +499,7 @@ export function startApp(root: HTMLElement): void {
         notice.say("Готово: тепер профіль один", "good");
       }),
     closeAccount(): void {
+      guard.hold();
       accountOpen = false;
       linkCode = null;
       linkChoice = null;
@@ -627,6 +638,7 @@ export function startApp(root: HTMLElement): void {
       refresh();
     },
     close(): void {
+      guard.hold();
       settingsOpen = false;
       refresh();
     },
@@ -638,7 +650,7 @@ export function startApp(root: HTMLElement): void {
       if (!desk.account) void ask(async () => void (await desk.enter()));
     },
     pause(): void {
-      if (loading || riding()?.player.race.finish !== null) return;
+      if (loading || riding()?.player.race.finish !== null || book.outcome) return;
       session.pause();
       input.clear();
       audio.idle();
@@ -652,6 +664,16 @@ export function startApp(root: HTMLElement): void {
       loop.reset();
       refresh();
     },
+    /** Соперники доехали, и последний решил не доезжать. */
+    retire(): void {
+      if (!stage || !left()) return;
+      book.retire(stage.match);
+      // Билет сгорает: брошенная гонка на сервер не идёт.
+      run = null;
+      session.unpause(false);
+      input.clear();
+      refresh();
+    },
     toggleSound(): void {
       settings.sound = !settings.sound;
       audio.setMuted(!settings.sound);
@@ -662,6 +684,7 @@ export function startApp(root: HTMLElement): void {
       refresh();
     },
     closeControls(): void {
+      guard.hold();
       controlsOpen = false;
       settings.keysNews = false;
       refresh();
@@ -687,6 +710,7 @@ export function startApp(root: HTMLElement): void {
       refresh();
     },
     closeCamera(): void {
+      guard.hold();
       cameraOpen = false;
       refresh();
     },
@@ -772,7 +796,7 @@ export function startApp(root: HTMLElement): void {
     }
     input.keymap = mapOf(settings.keys);
     input.mode = settings.steering;
-    sheet.show(session, settingsOpen, duo.race !== null);
+    sheet.show(session, settingsOpen, duo.race !== null, left() ? book.stakes : null);
     if (duo.room) keepInvite({ kind: "room", id: duo.room.code });
     accountSheet.sync({
       name: desk.account?.name ?? null,
@@ -976,7 +1000,7 @@ export function startApp(root: HTMLElement): void {
       session.tick(seconds);
       const net = duo.race;
       // Сетевую гонку пауза и поворот телефона не останавливают.
-      const running = session.running || net !== null;
+      const running = (session.running && !(net === null && trial === null && book.outcome?.retired)) || net !== null;
       const alpha = running ? loop.advance(seconds * (net?.rate ?? 1)) : 1;
       net?.ease(seconds, alpha);
       const ghostAt = trial?.ghostAt(alpha) ?? null;
@@ -991,6 +1015,10 @@ export function startApp(root: HTMLElement): void {
       else if (trial) duelResults.frame(duel, seconds, calm);
       else {
         book.watch(match);
+        if (!offered && session.running && left() && match.toFinish > NEARLY_HOME) {
+          offered = true;
+          actions.pause();
+        }
         results.frame(match, book.outcome, shots, seconds, calm);
       }
       const summary = results.open || duelResults.open || duoSheet.open;

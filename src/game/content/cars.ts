@@ -58,8 +58,8 @@ export const SHERSHEN: CarDef = {
   brakeDecel: 18,
   wheelBase: 2.6,
   maxSteer: 0.6,
-  steerIn: 6,
-  steerOut: 9,
+  steerIn: 7.5,
+  steerOut: 12,
   grip: 13.5,
   slideGrip: 11,
   slideFrom: 1.5,
@@ -121,8 +121,8 @@ export const KASHALOT: CarDef = {
   engineAccel: 9.2,
   brakeDecel: 13.5,
   wheelBase: 3,
-  steerIn: 4.8,
-  steerOut: 7.5,
+  steerIn: 6,
+  steerOut: 10,
   grip: 13,
   slideGrip: 10.8,
   turnIn: 1.15,
@@ -134,6 +134,8 @@ export const KASHALOT: CarDef = {
 };
 
 export const CARS: readonly CarDef[] = [SHERSHEN, SKAT, BUKSYR, KASHALOT];
+/** Самый широкий кузов: под него оставляем проезд между ловушками и ящиками. */
+export const WIDEST = Math.max(...CARS.map((c) => c.width));
 export type CarId = string;
 
 export const carOf = (id: CarId): CarDef => CARS.find((c) => c.id === id) ?? SHERSHEN;
