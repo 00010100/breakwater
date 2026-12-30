@@ -84,7 +84,13 @@ export const TERMINAL_07: TrackDef = {
       ],
     },
     // Второй раз за круг, вдали от развилки.
-    { id: "straight", spots: [{ path: "main", at: 92, offset: -3.4, items: ["impulse"] }] },
+    {
+      id: "straight",
+      spots: [
+        { path: "main", at: 92, offset: -3.4, items: ["impulse"] },
+        { path: "main", at: 92, offset: 3.4, items: ["impulse", "repair", "repair"] },
+      ],
+    },
   ],
   // Два ряда уступом: первый поворот левый, первое место стоит с внутренней стороны.
   grid: [

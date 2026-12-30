@@ -27,7 +27,7 @@ export type Slot = ModuleSlot | "item";
 /** Чем попали. */
 export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse";
 /** Почему слот не сработал. */
-export type Denial = "locked" | "energy" | "cooldown" | "empty";
+export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
 export type HitResult = "hit" | "breach" | "immune" | "blocked";
 /** Попадание подействовало. */
@@ -113,7 +113,7 @@ export type SimEvent =
   | ({ type: "hurt"; by: string } & Impact)
   /** Эта машина попала в машину target. */
   | ({ type: "scored"; target: string } & Impact)
-  /** Линия круга вернула часть брони. */
+  /** Линия круга или ремкомплект вернули часть брони. */
   | { type: "patched"; armour: number }
   /** Пробой закончился, броня снова полная. */
   | { type: "repaired" };

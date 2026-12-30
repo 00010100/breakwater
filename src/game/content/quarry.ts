@@ -86,7 +86,13 @@ export const QUARRY: TrackDef = {
       ],
     },
     // Второй раз за круг, вдали от развилки.
-    { id: "straight", spots: [{ path: "main", at: 44, offset: -3.4, items: ["impulse"] }] },
+    {
+      id: "straight",
+      spots: [
+        { path: "main", at: 44, offset: -3.4, items: ["impulse"] },
+        { path: "main", at: 44, offset: 3.4, items: ["impulse", "repair", "repair"] },
+      ],
+    },
   ],
   grid: [
     { at: -8, offset: -2.8 },

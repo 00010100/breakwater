@@ -8,6 +8,8 @@ export const ITEMS = {
   shield: { seconds: 3 },
   /** Толкает всех вокруг: у края радиуса вдвое слабее, чем вплотную. Скорость толчка — м/с. */
   impulse: { radius: 7, push: 8 },
+  /** Возвращает броню, но не выше полной. С полной бронёй и во время пробоя не срабатывает. */
+  repair: { armour: 25 },
 } as const;
 
 export type ItemId = keyof typeof ITEMS;

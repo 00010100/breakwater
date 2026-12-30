@@ -2,7 +2,7 @@ import { type Loadout, TRAPS } from "../../game/content/weapons";
 import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
-import { type Cause, landed, type SimEvent } from "../../game/sim/types";
+import { type Cause, type Denial, landed, type SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
 import { type KeyMap, mapOf } from "../platform/keymap";
@@ -26,6 +26,9 @@ const HURT: Record<Exclude<Cause, "oil">, string> = {
 
 /** Чем закончилась своя атака, если цель не пробита. */
 const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули" };
+
+/** Почему слот не сработал. Про перезарядку и пустой слот хватает самой кнопки. */
+const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій" };
 
 /** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
@@ -191,11 +194,12 @@ export class Hud {
         const patch = events.find((q) => q.type === "patched");
         this.say(`Коло ${formatTime(e.record.time)}${patch ? ` · броня +${patch.armour}` : ""}`, 2.5);
       }
+      if (e.type === "patched" && !events.some((q) => q.type === "lap")) this.say(`Броня +${e.armour}`, NOTE_SECONDS, "good");
       if (e.type === "strip") this.say("+ заряд", NOTE_SECONDS, "charge");
       if (e.type === "return") this.say("Повернули на трасу");
       if (e.type === "denied") {
         this.weapons.refuse(e.slot);
-        if (e.reason === "energy") this.say("Немає зарядів", 0.8);
+        if (REFUSED[e.reason]) this.say(REFUSED[e.reason]!, 0.8);
       }
       if (e.type === "pickup") this.say(ITEM_NAME[e.item], NOTE_SECONDS, "good");
       if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "charge");

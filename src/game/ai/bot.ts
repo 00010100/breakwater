@@ -1,4 +1,4 @@
-import type { ItemId } from "../content/items";
+import { ITEMS, type ItemId } from "../content/items";
 import type { BotFight, BotSkill } from "../content/rivals";
 import type { Arsenal } from "../sim/arsenal";
 import { approach, clamp, localVelocity } from "../sim/car";
@@ -39,7 +39,7 @@ const FORK_FROM = 70;
 /** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
 const CHARGE_WORTH = [1.2, 0.65, 0.15, 0];
 /** Сколько секунд сильному боту стоит предмет, если слот пуст. Нитро он и сам отыграет на прямой. */
-const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15 };
+const ITEM_WORTH: Record<ItemId, number> = { nitro: 0.35, shield: 0.2, impulse: 0.15, repair: 0.2 };
 /** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
 const TRAFFIC_WORTH = 0.4;
 /** Соперники дальше этого в бою не участвуют, метры. */
@@ -346,7 +346,7 @@ export class Bot {
   private chooseDetour(self: Racer, me: RoutePosition, hazards: readonly Hazard[]): void {
     this.detour = null;
     let nearest = DETOUR_FROM;
-    for (const goal of this.goals(self)) {
+    for (const goal of this.goals(self, me)) {
       const from = this.route.ahead(me.r, goal.from);
       if (from >= nearest || this.route.ahead(me.r, goal.to) < 0) continue;
       if (hazards.some((h) => Math.abs(h.offset - goal.offset) < h.reach)) continue;
@@ -357,7 +357,7 @@ export class Bot {
   }
 
   /** Что боту сейчас нужно: полосы — с пустой батареей, предметы — с пустым слотом. */
-  private goals({ race, fighter }: Racer): Goal[] {
+  private goals({ race, fighter }: Racer, me: RoutePosition): Goal[] {
     const { fight, route } = this;
     const goals: Goal[] = [];
     if (!fight || race.lap === 0 || race.finish !== null) return goals;
@@ -368,9 +368,15 @@ export class Bot {
     }
     // Простой бот за предметами не гоняется: берёт то, что лежит на пути.
     if (fighter.item === null && fight.plan !== "line") {
-      for (const { id, spot } of route.pickups) {
+      const spots = route.pickups.filter((p) => !race.pickups.includes(p.id) && this.wants(itemAt(p.spot, race.lap), fighter));
+      for (const id of new Set(spots.map((p) => p.id))) {
+        // Из группы нужен один: сильный выбирает, что полезнее, средний — что ближе.
+        const group = spots.filter((p) => p.id === id);
+        const worth = ({ spot }: (typeof group)[number]) =>
+          fight.plan === "full" ? ITEM_WORTH[itemAt(spot, race.lap)] : -Math.abs(spot.offset - me.offset);
+        const { spot } = group.reduce((a, b) => (worth(b) > worth(a) ? b : a));
         const at = route.along(spot.path, spot.at)!;
-        if (!race.pickups.includes(id)) goals.push({ from: at, to: at, offset: spot.offset });
+        goals.push({ from: at, to: at, offset: spot.offset });
       }
     }
     return goals;
@@ -482,6 +488,11 @@ export class Bot {
         return this.random() < (empty ? 1 : this.skill.longWay + (busy ? 0.3 : 0));
       }
     }
+  }
+
+  /** Ремкомплект с целой бронёй только займёт слот. */
+  private wants(item: ItemId, { armour, maxArmour }: Racer["fighter"]): boolean {
+    return item !== "repair" || maxArmour - armour >= ITEMS.repair.armour;
   }
 
   /** Насколько предмет на ветке нужнее того, что лежит на главном пути, секунды. */

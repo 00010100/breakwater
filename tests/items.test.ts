@@ -303,6 +303,38 @@ describe("щит", () => {
   });
 });
 
+describe("ремкомплект", () => {
+  const kit = (armour: number) => {
+    const range = new Range([10]);
+    const [racer] = range.cars;
+    racer.fighter.armour = armour;
+    range.give(0, "repair");
+    range.step(boost);
+    return { fighter: racer.fighter, events: [...racer.events] };
+  };
+
+  it("+25 брони, но не выше полной", () => {
+    expect(kit(40).fighter.armour).toBe(65);
+    const { fighter, events } = kit(90);
+    expect(fighter.armour).toBe(100);
+    expect(events).toContainEqual({ type: "patched", armour: 10 });
+  });
+
+  it("с полной бронёй и во время пробоя не срабатывает и остаётся в слоте", () => {
+    const { fighter, events } = kit(100);
+    expect(events).toContainEqual({ type: "denied", slot: "item", reason: "full" });
+    expect(fighter.item).toBe("repair");
+
+    const range = new Range([10]);
+    const [racer] = range.cars;
+    range.give(0, "repair");
+    racer.takeHit(100);
+    range.step(boost);
+    expect(racer.events).toContainEqual({ type: "denied", slot: "item", reason: "breach" });
+    expect(racer.fighter).toMatchObject({ item: "repair", armour: 0 });
+  });
+});
+
 describe("импульс", () => {
   /** Четыре машины: стрелок, сосед справа, преследователь и далёкий. */
   const wave = (shield = false) => {

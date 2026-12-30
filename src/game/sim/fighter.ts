@@ -58,15 +58,20 @@ export class Fighter {
 
   /** Почему предмет сейчас не сработает. null — сработает. */
   itemDenial(): Denial | null {
+    if (this.item === "repair") {
+      if (this.breach > 0) return "breach";
+      if (this.armour >= this.maxArmour) return "full";
+    }
     return this.item === null ? "empty" : null;
   }
 
   /** Применить предмет: слот сразу свободен. Что он делает с другими машинами, решает Arsenal. */
-  useItem(): ItemId {
+  useItem(events: SimEvent[]): ItemId {
     const item = this.item!;
     this.item = null;
     if (item === "nitro") this.nitro = ITEMS.nitro.seconds;
     if (item === "shield") this.shield = ITEMS.shield.seconds;
+    if (item === "repair") events.push({ type: "patched", armour: this.repair(ITEMS.repair.armour) });
     return item;
   }
 

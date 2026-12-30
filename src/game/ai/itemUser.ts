@@ -1,3 +1,4 @@
+import { ITEMS } from "../content/items";
 import type { Plan } from "../content/rivals";
 import type { Racer } from "../sim/racer";
 import type { Random } from "./random";
@@ -60,6 +61,9 @@ export class ItemUser {
       case "shield":
         // Под защитой после пробоя щит ничего не добавит.
         return overdue || (fighter.immune === 0 && (outlook.struck || (this.plan === "charge" && outlook.aimed)));
+      case "repair":
+        // Меньше полной прибавки — только если слот пора освободить.
+        return overdue || fighter.maxArmour - fighter.armour >= ITEMS.repair.armour;
       case "impulse":
         // Сильный ждёт поворота: там толчок уносит дальше.
         return outlook.nearest < SHOVE_FROM && (this.plan === "charge" || outlook.bending || overdue);

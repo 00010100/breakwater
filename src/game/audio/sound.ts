@@ -33,7 +33,7 @@ const SOUNDS = {
 export type SoundName = keyof typeof SOUNDS;
 
 /** Чем звучит применённый предмет. */
-const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse" };
+const USED: Record<ItemId, SoundName> = { nitro: "nitro", shield: "shieldUp", impulse: "impulse", repair: "repaired" };
 
 const MASTER = 0.6;
 /** На таком расстоянии чужой взрыв вдвое тише, метры. */

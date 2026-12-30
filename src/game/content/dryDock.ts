@@ -91,7 +91,13 @@ export const DRY_DOCK: TrackDef = {
       ],
     },
     // Второй раз за круг, вдали от развилки.
-    { id: "straight", spots: [{ path: "main", at: 330, offset: -3, items: ["impulse"] }] },
+    {
+      id: "straight",
+      spots: [
+        { path: "main", at: 330, offset: -3, items: ["impulse"] },
+        { path: "main", at: 330, offset: 3, items: ["impulse", "repair", "repair"] },
+      ],
+    },
   ],
   grid: [
     { at: -8, offset: -2.8 },

@@ -124,6 +124,7 @@ export class CombatMesh {
       if (e.type === "launch") this.launch(e.x, e.y);
       if (e.type === "shot") this.shot(e);
       if (e.type === "drop" && e.trap === "oil") this.splash(e.x, e.y);
+      if (e.type === "use" && e.item === "repair") this.mend(e.x, e.y);
       if (e.type === "use" && e.item === "impulse") this.wave(e.x, e.y, ITEMS.impulse.radius, ITEM_TINT.impulse);
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? TRAPS.mine.radius : 2.6);
     }
@@ -162,6 +163,15 @@ export class CombatMesh {
       const a = heading + (p.random() - 0.5) * 0.9;
       const v = 4 + p.random() * 5;
       p.spawn({ ...muzzle, h: ROCKET_HEIGHT, vx: Math.sin(a) * v, vy: Math.cos(a) * v, vh: 0.5, life: 0.5 + p.random() * 0.4, from: 0.7, to: 2.2, sprite: SPRITE.smoke, color: COLORS.smoke, alpha: 0.5, drag: 3.5 });
+    }
+  }
+
+  /** Починка: светлые искры поднимаются вдоль кузова. */
+  private mend(x: number, y: number): void {
+    const { particles: p } = this;
+    for (let i = 0; i < 14; i++) {
+      const a = p.random() * Math.PI * 2;
+      p.spawn({ x: x + Math.sin(a) * 1.3, y: y + Math.cos(a) * 1.9, h: 0.3 + p.random(), vh: 2.5 + p.random() * 2, life: 0.5 + p.random() * 0.3, from: 0.42, to: 0.12, sprite: SPRITE.dot, color: 0xe6fff6, fade: ITEM_TINT.repair, alpha: 1, glow: 1, rise: 0 });
     }
   }
 

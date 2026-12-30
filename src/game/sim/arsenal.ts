@@ -107,7 +107,7 @@ export class Arsenal {
       return;
     }
     const { x, y } = racer.car;
-    const item = racer.fighter.useItem();
+    const item = racer.fighter.useItem(racer.events);
     events.push({ type: "use", x, y, by: racer.id, item });
     if (item === "impulse") this.shove(racer);
   }

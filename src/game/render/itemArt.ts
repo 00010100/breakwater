@@ -1,11 +1,11 @@
 import type * as THREE from "three";
 import { ITEM_IDS, type ItemId } from "../content/items";
-import { hexRgb, mixRgb, Picture, type RGB, smoothstep } from "./textures";
+import { hexRgb, mixRgb, Picture, type RGB, segment, smoothstep } from "./textures";
 
 // Жетоны предметов: шестиугольник своего цвета и значок. Цвет и форма значка
 // у каждого свои, чтобы предмет узнавался и без различения цветов.
 
-export const ITEM_TINT: Record<ItemId, number> = { nitro: 0x6fe04a, shield: 0x46b4ff, impulse: 0xff9a2e };
+export const ITEM_TINT: Record<ItemId, number> = { nitro: 0x6fe04a, shield: 0x46b4ff, impulse: 0xff9a2e, repair: 0x3fe0b4 };
 
 /** Клеток в ряду атласа. */
 const COLUMNS = 4;
@@ -23,6 +23,13 @@ const MARKS: Record<ItemId, (x: number, y: number) => number> = {
   shield: (x, y) => {
     const body = (k: number) => Math.min(k * 0.66 * Math.sqrt(Math.max(0, Math.min(1, (y + 0.86 * k) / (0.95 * k)))) - Math.abs(x), k * 0.74 - y - 0.12 * Math.abs(x));
     return Math.max(Math.min(body(1), -body(0.76)), Math.min(body(0.62), x));
+  },
+  // Гаечный ключ наискосок.
+  repair: (x, y) => {
+    const handle = 0.17 - segment(x, y, -0.5, -0.5, 0.36, 0.36);
+    const head = (cx: number, cy: number, dx: number, dy: number) =>
+      Math.min(0.36 - Math.hypot(x - cx, y - cy), Math.max(Math.abs((x - cx) * dy - (y - cy) * dx) - 0.13, -((x - cx) * dx + (y - cy) * dy) - 0.02));
+    return Math.max(handle, head(0.5, 0.5, 0.707, 0.707), head(-0.54, -0.54, -0.707, -0.707));
   },
   // Волны во все стороны от точки.
   impulse: (x, y) => {

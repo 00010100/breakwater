@@ -73,8 +73,9 @@ describe("реванш", () => {
   it("посреди гонки даёт чистый старт: заезд совпадает с новым до последнего знака", () => {
     const old = new AutoRace(3).run(() => false, 50);
     // Бой в разгаре: на трассе что-то лежит, броня и заряды потрачены.
-    old.run(() => old.match.sim.arsenal.traps.length > 1);
-    expect(old.racers.some((r) => r.fighter.armour < r.fighter.maxArmour)).toBe(true);
+    const hurt = () => old.racers.some((r) => r.fighter.armour < r.fighter.maxArmour);
+    old.run(() => old.match.sim.arsenal.traps.length > 1 && hurt());
+    expect(hurt()).toBe(true);
     old.match.restart(9);
     const fresh = new Match(track, 9);
     expect(snapshot(old.match)).toEqual(snapshot(fresh));
