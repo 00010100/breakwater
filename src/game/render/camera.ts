@@ -50,6 +50,12 @@ const CHASE = {
 };
 const CHASE_SLOPE = Math.tan(THREE.MathUtils.degToRad(CHASE.pitch));
 /**
+ * Машину снесло в шпильке почти под камеру или к краю кадра. Камера опускается,
+ * чтобы колёса остались видны, и доворачивает, чтобы машина не ушла за край:
+ * высота на метр до машины, ниже чего не опускаться и доля полукадра.
+ */
+const CHASE_HOLD = { slope: 0.56, lowest: 2, side: 0.74 };
+/**
  * И сама камера, и точка взгляда едут над дорогой: борта, краны и контейнеры
  * на ней не стоят, поэтому камера никогда не окажется внутри них. Вблизи
  * пружины жёстче: после удара машина не должна уйти за край кадра.
@@ -223,7 +229,7 @@ export class CameraRig {
       this.stretchEye();
       this.eye.snap(car);
       this.look.snap(car);
-      this.chase();
+      this.chase(car);
     } else {
       this.road.snap(car);
       this.ride(car.track);
@@ -242,7 +248,7 @@ export class CameraRig {
       this.stretchEye();
       this.eye.update(car, frameSeconds);
       this.look.update(car, frameSeconds);
-      this.chase();
+      this.chase(car);
     } else {
       this.road.update(car, frameSeconds);
       this.ride(car.track);
@@ -278,17 +284,25 @@ export class CameraRig {
   }
 
   /** Камера и точка взгляда едут по дороге друг за другом, отсюда и плавный поворот. */
-  private chase(): void {
+  private chase(car: CameraSubject): void {
     const from = this.eye.focus;
     const to = this.look.focus;
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    const tx = (to.x - from.x) / length;
-    const ty = (to.y - from.y) / length;
+    let tx = (to.x - from.x) / length;
+    let ty = (to.y - from.y) / length;
     const side = this.eye.side * CHASE.side;
     this.focus.set(from.x + ty * side, from.y - tx * side);
     const { deep, focus } = this;
     // Сим x/y → мир x/-z.
-    const height = CHASE.focus + (CHASE.height - CHASE.focus) * this.distance;
+    const dx = car.x - focus.x;
+    const dy = car.y - focus.y;
+    const bearing = Math.atan2(dx * ty - dy * tx, dx * tx + dy * ty);
+    const widest = Math.atan(CHASE_HOLD.side * Math.tan(THREE.MathUtils.degToRad(deep.fov / 2)) * this.aspect);
+    const turn = Math.sign(bearing) * Math.max(0, Math.abs(bearing) - widest);
+    [tx, ty] = [tx * Math.cos(turn) + ty * Math.sin(turn), ty * Math.cos(turn) - tx * Math.sin(turn)];
+    const ahead = dx * tx + dy * ty;
+    const usual = CHASE.focus + (CHASE.height - CHASE.focus) * this.distance;
+    const height = Math.min(usual, Math.max(CHASE_HOLD.lowest, ahead * CHASE_HOLD.slope));
     deep.position.set(focus.x, height, -focus.y);
     this.target.copy(deep.position).add(this.step.set(tx, -CHASE_SLOPE, -ty));
     deep.lookAt(this.target);
