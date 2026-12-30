@@ -391,6 +391,41 @@ function items(): void {
 const PILOT: BotSkill = { pace: 0.72, line: 0.7, reaction: 0.2, mistakes: 0.5, longWay: 0 };
 const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
 
-const SECTIONS = { still, losses, wall, reference, tempo, levels, oil, rockets, items };
+/** Кто выигрывает: три игрока разного умения на «Середньо» и «Складно», с предметами. */
+function wins(): void {
+  const RACES = 12;
+  console.log(`### Сколько из ${RACES} гонок выигрывает игрок на «Шершне» без улучшений\n`);
+  const players: readonly (readonly [string, BotSkill])[] = [
+    ["средний", PILOT],
+    ["хороший", { pace: 0.82, line: 0.85, reaction: 0.15, mistakes: 0.25, longWay: 0 }],
+    ["опытный", { pace: 0.95, line: 1, reaction: 0.1, mistakes: 0, longWay: 0 }],
+  ];
+  const fight: BotFight = { ...PILOT_FIGHT, aim: 0.3, notice: 0.92, plan: "full" };
+  const rows = KITS.flatMap((kit) =>
+    (["normal", "hard"] as const).map((level) => [
+      kit.name,
+      level === "normal" ? "Середньо" : "Складно",
+      ...players.map(([, skill]) => {
+        const places = Array.from({ length: RACES }, (_, i) => {
+          const match = new Match(kit.track, i + 1, STARTER, kit.routes, { level });
+          const { sim, player } = match;
+          const pilot = new Bot(kit.routes, skill, seeded(i + 901), fight);
+          const cmd = createCommands();
+          while (sim.time < 260 && player.race.finish === null) {
+            if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.arsenal);
+            match.step(cmd);
+          }
+          const place = sim.placeOf(player);
+          sim.dispose();
+          return place;
+        });
+        return `${places.filter((p) => p === 1).length}, среднее место ${num(places.reduce((a, b) => a + b, 0) / RACES, 1)}`;
+      }),
+    ]),
+  );
+  table(["Трасса", "Уровень", ...players.map(([name]) => name)], rows);
+}
+
+const SECTIONS = { still, losses, wall, reference, tempo, levels, oil, rockets, items, wins };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

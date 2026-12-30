@@ -120,7 +120,7 @@ describe("нажатия по сети", () => {
       let shots = 0;
       for (let i = 0; i < 700; i++) {
         const tick = live.sim.tick + 1;
-        live.press(0, tick - late, [{ ...go, fire: tick === 650 }]);
+        live.press(0, tick - late, [{ ...go, fire: tick === 560 }]);
         shots += live.step()?.world.filter((e) => e.type === "launch" && e.by === "p1").length ?? 0;
       }
       live.dispose();
