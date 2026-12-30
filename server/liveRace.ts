@@ -1,6 +1,6 @@
 import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
-import type { BotSkill, TeamDef } from "../src/game/content/rivals";
+import { type BotSkill, botOf, type TeamDef } from "../src/game/content/rivals";
 import type { Simulation } from "../src/game/sim/sim";
 import { type Commands, createCommands } from "../src/game/sim/types";
 import { buildDuo, DUO_BOTS, type DuoNews, type DuoStart, HUMANS } from "../src/online/duo";
@@ -42,7 +42,10 @@ export class LiveRace {
     ({ sim: this.sim, teams: this.teams } = buildDuo(track, start));
     this.commands = this.sim.racers.map(createCommands);
     const random = seeded(start.seed + 1);
-    this.bots = DUO_BOTS.map((b) => new Bot(routes, b.skill, random, b.fight));
+    this.bots = DUO_BOTS.map((b) => {
+      const { skill, fight } = botOf(b, start.level, track.def.id);
+      return new Bot(routes, skill, random, fight);
+    });
     this.pilots = Array.from({ length: HUMANS }, () => ({
       queue: new Map(),
       last: createCommands(),

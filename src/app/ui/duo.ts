@@ -1,3 +1,4 @@
+import { levelOf } from "../../game/content/rivals";
 import { trackInfo } from "../../game/content/tracks";
 import type { DuoRoom } from "../../online/duo";
 import type { Duo } from "../online/duo";
@@ -80,7 +81,7 @@ export class DuoSheet {
     const place = done ? race.sim.placeOf(race.player) : 0;
     setText(this.title, !done ? "Гонка вдвох" : place === 1 ? "Перемога!" : `${place} місце`);
     this.root.classList.toggle("won", place === 1);
-    setText(this.facts, `${trackInfo(room.track).name} · 3 кола · ви двоє і два боти`);
+    setText(this.facts, `${trackInfo(room.track).name} · 3 кола · ви двоє і два боти: ${levelOf(room.level).name.toLowerCase()}`);
     this.final.classList.toggle("off", !done);
     this.seats.classList.toggle("off", done);
     this.final.textContent = this.seats.textContent = "";

@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
+import type { LevelId } from "../src/game/content/rivals";
 import type { TrackId } from "../src/game/content/tracks";
 import { SIM_DT } from "../src/game/sim/sim";
 import { type DuoCar, type DuoPhase, type DuoRefusal, type DuoSeat, type DuoStart, type FromServer, HUMANS, SNAPSHOT_TICKS } from "../src/online/duo";
@@ -51,6 +52,7 @@ const STEP_MS = SIM_DT * 1000;
 export class Room {
   readonly code: string;
   readonly track: TrackId;
+  readonly level: LevelId;
   phase: DuoPhase = "lobby";
   /** Когда в комнате последний раз кто-то был, мс. */
   aliveAt: number;
@@ -67,9 +69,10 @@ export class Room {
   /** Когда финишировали оба, мс. */
   private settledAt = 0;
 
-  constructor(code: string, track: TrackId, kit: Kit, now: number) {
+  constructor(code: string, track: TrackId, level: LevelId, kit: Kit, now: number) {
     this.code = code;
     this.track = track;
+    this.level = level;
     this.kit = kit;
     this.aliveAt = now;
   }
@@ -120,7 +123,7 @@ export class Room {
     this.phase = "loading";
     this.loadingSince = now;
     const players = this.seats.map((s) => ({ ...s!.car, name: s!.name }));
-    this.start = { n: ++this.races, track: this.track, seed: randomInt(1_000_000), players };
+    this.start = { n: ++this.races, track: this.track, level: this.level, seed: randomInt(1_000_000), players };
     for (const s of this.seats) Object.assign(s!, { ready: false, loaded: false });
   }
 
@@ -248,8 +251,8 @@ export class Room {
   /** Рассказать обоим, что в комнате. */
   private tell(): void {
     const seats: DuoSeat[] = this.seats.map((s) => s && { name: s.name, ready: s.ready, online: s.line !== null });
-    const { code, track, phase, start } = this;
-    this.seats.forEach((s, you) => s?.line?.say({ t: "room", code, track, phase, seats, you, key: s.key, start }));
+    const { code, track, level, phase, start } = this;
+    this.seats.forEach((s, you) => s?.line?.say({ t: "room", code, track, level, phase, seats, you, key: s.key, start }));
   }
 
   dispose(): void {
@@ -267,12 +270,12 @@ export class Rooms {
   private drained: (() => void) | null = null;
 
   /** Новая комната. null — сервер занят или уходит. */
-  open(track: TrackId, kit: Kit, now = performance.now()): Room | null {
+  open(track: TrackId, level: LevelId, kit: Kit, now = performance.now()): Room | null {
     if (this.drained || this.rooms.size >= MAX_ROOMS) return null;
     let code: string;
     do code = randomCode(CODE_LENGTH);
     while (this.rooms.has(code));
-    const room = new Room(code, track, kit, now);
+    const room = new Room(code, track, level, kit, now);
     this.rooms.set(code, room);
     // Такт длиннее шага таймера Node, поэтому проверяем вдвое чаще и сами держим ровный ход.
     this.timer ??= setInterval(() => this.update(performance.now()), 7);

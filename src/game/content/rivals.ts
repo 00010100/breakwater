@@ -1,4 +1,5 @@
 import type { CarId } from "./cars";
+import type { TrackId } from "./tracks";
 import type { FrontId, TrapId } from "./weapons";
 
 /** Насколько хорошо едет бот. Стартовые гипотезы для тестов. */
@@ -7,13 +8,20 @@ export interface BotSkill {
   pace: number;
   /** Насколько точно держит гоночную линию: 0 — едет по центру, 1 — идеально. */
   line: number;
-  /** Через сколько секунд бот реагирует на соперников. */
+  /** Через сколько секунд бот замечает новое: машину, ловушку, цель. Рулит он непрерывно. */
   reaction: number;
   /** Сколько ошибок в среднем за 30 секунд, это примерно круг. */
   mistakes: number;
   /** Как часто выбирает длинную ветку развилки, 0–1. */
   longWay: number;
 }
+
+/**
+ * Как бот думает. line — базовая линия: едет коротким путём и бьёт, как только может.
+ * charge — с пустой батареей заезжает за зарядом и бережёт выстрел до выхода из поворота.
+ * full — смотрит на место в гонке, угрозы и запас энергии.
+ */
+export type Plan = "line" | "charge" | "full";
 
 /** Как бот пользуется оружием. Заряды у всех одинаковые. */
 export interface BotFight {
@@ -31,7 +39,48 @@ export interface BotFight {
   recharge: number;
   /** Шанс вовремя заметить ловушку на дороге, 0–1. */
   notice: number;
+  /** Какую долю подходящих моментов использует, 0–1. Без неё — все. */
+  attack?: number;
+  plan?: Plan;
 }
+
+/** Сложность ботов. Скорость, урон и заряды у всех уровней одинаковые. */
+export type LevelId = "easy" | "normal" | "hard";
+
+export interface LevelDef {
+  id: LevelId;
+  name: string;
+  /** На сколько круг медленнее чистого круга опытного игрока, доли: от и до. */
+  slower: readonly [number, number];
+  skill: Pick<BotSkill, "line" | "reaction" | "mistakes">;
+  fight: Pick<BotFight, "attack" | "notice" | "plan">;
+}
+
+export const LEVELS: readonly LevelDef[] = [
+  {
+    id: "easy",
+    name: "Легко",
+    slower: [0.1, 0.15],
+    skill: { line: 0.35, reaction: 0.5, mistakes: 1 },
+    fight: { attack: 0.5, notice: 0.65, plan: "line" },
+  },
+  {
+    id: "normal",
+    name: "Середньо",
+    slower: [0.04, 0.08],
+    skill: { line: 0.6, reaction: 0.3, mistakes: 0.6 },
+    fight: { attack: 0.75, notice: 0.8, plan: "charge" },
+  },
+  {
+    id: "hard",
+    name: "Складно",
+    slower: [0, 0.03],
+    skill: { line: 0.9, reaction: 0.17, mistakes: 0.3 },
+    fight: { attack: 0.9, notice: 0.92, plan: "full" },
+  },
+];
+export const DEFAULT_LEVEL: LevelId = "normal";
+export const levelOf = (id: unknown): LevelDef => LEVELS.find((l) => l.id === id) ?? LEVELS.find((l) => l.id === DEFAULT_LEVEL)!;
 
 export interface TeamDef {
   id: string;
@@ -41,8 +90,12 @@ export interface TeamDef {
 
 export interface RivalDef extends TeamDef {
   car: CarId;
-  skill: BotSkill;
-  fight: BotFight;
+  fight: Pick<BotFight, "front" | "trap" | "aim" | "straightOnly" | "reserve" | "tail">;
+  /**
+   * Запас в поворотах на каждой трассе: легко, середньо, складно. Подобран под темп
+   * уровня командой npm run measure -- tempo: сама машина у бота обычная.
+   */
+  pace: Readonly<Record<TrackId, readonly [number, number, number]>>;
 }
 
 export const PLAYER: TeamDef = { id: "player", name: "Ти", color: 0xf5b70a };
@@ -54,29 +107,39 @@ export const RIVALS: readonly RivalDef[] = [
     name: "Краб",
     color: 0xd8432e,
     car: "skat",
-    skill: { pace: 0.68, line: 0.6, reaction: 0.15, mistakes: 0.5, longWay: 0.1 },
     // Агрессор: бережёт ракету для прямой.
-    fight: { front: "rocket", trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 1.2, recharge: -1, notice: 0.85 },
+    fight: { front: "rocket", trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 1.2 },
+    pace: { "terminal-07": [0.67, 0.74, 0.81], "dry-dock": [0.62, 0.72, 0.78], quarry: [0.68, 0.76, 0.82] },
   },
   {
     id: "yakir",
     name: "Якір",
     color: 0x3b7ddd,
     car: "buksyr",
-    skill: { pace: 0.62, line: 0.45, reaction: 0.22, mistakes: 0.8, longWay: 0.35 },
     // Защитник: держит заряд на масло и льёт его под преследователя.
-    fight: { front: "rocket", trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.8, recharge: -1, notice: 0.75 },
+    fight: { front: "rocket", trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 0.8 },
+    pace: { "terminal-07": [0.6, 0.7, 0.8], "dry-dock": [0.56, 0.7, 0.84], quarry: [0.67, 0.77, 0.85] },
   },
   {
     id: "baklan",
     name: "Баклан",
     color: 0x8fb82e,
     car: "shershen",
-    skill: { pace: 0.56, line: 0.35, reaction: 0.3, mistakes: 1.2, longWay: 0.2 },
-    // Технарь: с пустой батареей уходит на полосы подзарядки.
-    fight: { front: "shotgun", trap: "mine", aim: 0.8, straightOnly: false, reserve: 0, tail: 0.8, recharge: 0, notice: 0.65 },
+    // Технарь: дробовик для ближнего боя, мина тому, кто висит сзади.
+    fight: { front: "shotgun", trap: "mine", aim: 0.55, straightOnly: false, reserve: 0, tail: 0.8 },
+    pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.76], quarry: [0.66, 0.74, 0.8] },
   },
 ];
+
+/** Как соперник едет и воюет на этой трассе при этой сложности. */
+export function botOf(rival: RivalDef, id: LevelId, track: TrackId): { skill: BotSkill; fight: BotFight } {
+  const level = levelOf(id);
+  const paces = rival.pace[track] ?? Object.values(rival.pace)[0];
+  return {
+    skill: { ...level.skill, pace: paces[LEVELS.indexOf(level)], longWay: 0 },
+    fight: { ...rival.fight, ...level.fight, recharge: { line: -1, charge: 0, full: 1 }[level.fight.plan!] },
+  };
+}
 
 /** Кто ведёт машину игрока после финиша. */
 export const AUTOPILOT: BotSkill = { pace: 0.75, line: 0.8, reaction: 0.2, mistakes: 0, longWay: 0 };

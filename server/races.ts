@@ -1,9 +1,11 @@
 import { randomInt } from "node:crypto";
+import type { LevelId } from "../src/game/content/rivals";
 import type { TrackId } from "../src/game/content/tracks";
 import type { SetupSpec } from "../src/game/content/upgrades";
 import { SIM_DT } from "../src/game/sim/sim";
 import type { RaceReward, RaceTicket } from "../src/online/protocol";
 import type { RaceRun } from "../src/online/replay";
+import { SIM_VERSION } from "../src/online/rules";
 import { Profile } from "../src/app/profile";
 import { type Db, transaction } from "./db";
 import { Refused } from "./errors";
@@ -12,6 +14,9 @@ import { changeProfile, readProfile } from "./profiles";
 
 interface RaceRow {
   track: TrackId;
+  level: LevelId;
+  /** Версия физики, на которой началась гонка. */
+  sim: number;
   round: number | null;
   seed: number;
   setup: SetupSpec;
@@ -29,15 +34,16 @@ export async function startRace(db: Db, accountId: string, track: TrackId | null
   // null — следующая гонка кубка.
   const round = track === null ? profile.cupRace : null;
   const where = track ?? profile.cupTrack;
+  const level = profile.levelFor(round !== null);
   const seed = randomInt(1, 2 ** 31);
   const { rows } = await db.query<{ id: string }>(
-    "insert into races (account_id, track, round, seed, setup) values ($1, $2, $3, $4, $5) returning id",
-    [accountId, where, round, seed, profile.spec],
+    "insert into races (account_id, track, level, sim, round, seed, setup) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+    [accountId, where, level, SIM_VERSION, round, seed, profile.spec],
   );
-  return { id: rows[0].id, seed, track: where };
+  return { id: rows[0].id, seed, track: where, level };
 }
 
-const SELECT = "select track, round, seed, setup, extract(epoch from now() - started_at)::float8 as seconds, result from races where id = $1 and account_id = $2";
+const SELECT = "select track, level, sim, round, seed, setup, extract(epoch from now() - started_at)::float8 as seconds, result from races where id = $1 and account_id = $2";
 
 /**
  * Гонка закончена. Место считает сервер, повторяя её по нажатиям. Второй раз
@@ -48,8 +54,10 @@ export async function finishRace(db: Db, judge: Judge, accountId: string, raceId
   if (rows.length === 0) throw new Refused("not-found");
   const [race] = rows;
   if (race.result) return { ...race.result, profile: await readProfile(db, accountId) };
+  // Гонку проехали на прежней физике: новый сервер повторил бы её иначе.
+  if (race.sim !== SIM_VERSION) throw new Refused("old-rules");
 
-  const run: RaceRun | null = await judge.run({ kind: "race", track: race.track, seed: race.seed, setup: race.setup, inputs });
+  const run: RaceRun | null = await judge.run({ kind: "race", track: race.track, level: race.level, seed: race.seed, setup: race.setup, inputs });
   if (!run) throw new Refused("bad-run");
   // Проехать полторы минуты за десять секунд нельзя.
   if (run.ticks * SIM_DT > race.seconds * CLOCK_SLACK + 1) throw new Refused("bad-run");
@@ -62,7 +70,7 @@ export async function finishRace(db: Db, judge: Judge, accountId: string, raceId
       if (race.round !== null) {
         // Эту гонку кубка уже закончили по другому билету.
         if (race.round !== p.cupRace) throw new Refused("refused");
-        p.recordCup(race.round, run.order);
+        p.recordCup(race.round, run.order, race.level);
       }
       return { place: run.place, reward: p.finishRace(run.place, race.track, run.best).reward };
     });

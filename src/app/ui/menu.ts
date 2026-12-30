@@ -1,5 +1,6 @@
 import type { CarId } from "../../game/content/cars";
 import type { LiveryId, PaintId } from "../../game/content/paints";
+import type { LevelId } from "../../game/content/rivals";
 import type { PartId } from "../../game/content/upgrades";
 import type { ModuleId } from "../../game/content/weapons";
 import type { Challenge } from "../../online/protocol";
@@ -17,6 +18,7 @@ export interface MenuActions {
   settings(): void;
   chooseMode(mode: Mode): void;
   stepTrack(by: number): void;
+  chooseLevel(level: LevelId): void;
   dropCup(): void;
   /** Закрыть вызов друга и ездить дальше самому. */
   closeDuel(): void;

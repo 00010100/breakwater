@@ -1,6 +1,7 @@
 import { buildRoutes } from "../src/game/ai/route";
 import type { CarId } from "../src/game/content/cars";
 import { carOf } from "../src/game/content/cars";
+import type { LevelId } from "../src/game/content/rivals";
 import { type TrackId, trackInfo } from "../src/game/content/tracks";
 import { type CarLevels, type SetupSpec, setupOf, tuneCar } from "../src/game/content/upgrades";
 import { loadPhysics } from "../src/game/sim/sim";
@@ -9,7 +10,7 @@ import { type Kit, type RaceRun, replayRace, replayTrial, type TrialRun } from "
 
 /** Повторить гонку с ботами или испытание. */
 export type Job =
-  | { kind: "race"; track: TrackId; seed: number; setup: SetupSpec; inputs: Uint8Array }
+  | { kind: "race"; track: TrackId; level: LevelId; seed: number; setup: SetupSpec; inputs: Uint8Array }
   | { kind: "trial"; track: TrackId; car: CarId; levels: CarLevels; inputs: Uint8Array };
 export type JobResult<J extends Job = Job> = J extends { kind: "race" } ? RaceRun : TrialRun;
 
@@ -37,7 +38,7 @@ export async function runJob<J extends Job>(job: J): Promise<JobResult<J> | null
   try {
     return (
       job.kind === "race"
-        ? replayRace(kit, job.seed, setupOf(job.setup), job.inputs)
+        ? replayRace(kit, job.seed, setupOf(job.setup), job.inputs, job.level)
         : replayTrial(kit, tuneCar(carOf(job.car), job.levels), job.inputs)
     ) as JobResult<J> | null;
   } catch (error) {

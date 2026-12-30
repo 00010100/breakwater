@@ -146,11 +146,19 @@ export function buildApp(services: Services): FastifyInstance {
       },
     );
 
-    // Гонки с ботами. track null — следующая гонка кубка.
-    own.post<{ Body: { track: string | null } }>(
+    // Гонки с ботами. track null — следующая гонка кубка. sim — версия физики у игры:
+    // страница, открытая до обновления сервера, её не присылает и билета не получит.
+    own.post<{ Body: { track: string | null; sim?: number } }>(
       "/api/races",
-      { schema: { body: object({ track: { type: ["string", "null"], enum: [...TRACKS.map((t) => t.id), null] } }) } },
-      ({ account, body }): Promise<RaceTicket> => startRace(db, account.id, body.track),
+      {
+        schema: {
+          body: object({ track: { type: ["string", "null"], enum: [...TRACKS.map((t) => t.id), null] }, sim: { type: "integer" } }, ["track"]),
+        },
+      },
+      ({ account, body }): Promise<RaceTicket> => {
+        if (body.sim !== SIM_VERSION) throw new Refused("old-rules");
+        return startRace(db, account.id, body.track);
+      },
     );
 
     own.post<{ Params: { id: string }; Body: { inputs: string } }>(

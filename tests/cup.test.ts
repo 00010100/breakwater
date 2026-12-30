@@ -17,7 +17,7 @@ function race(store: ReturnType<typeof memoryStore>, seed: number, strong: boole
   const kit = TRACK_KITS.find((k) => k.id === id)!;
   const match = new Match(kit.track, seed, profile.setup, kit.routes);
   const book = new RaceBook();
-  book.open(profile, "cup", id);
+  book.open(profile, "cup", id, profile.levelFor(true));
   let atFinish = -1;
   drive(match, seed, strong, () => {
     book.watch(match);

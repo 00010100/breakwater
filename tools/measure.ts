@@ -1,59 +1,45 @@
 import { Bot } from "../src/game/ai/bot";
 import { Driver } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
-import { SHERSHEN } from "../src/game/content/cars";
-import { AUTOPILOT } from "../src/game/content/rivals";
+import { carOf, SHERSHEN } from "../src/game/content/cars";
+import { AUTOPILOT, type BotFight, LEVELS, RIVALS } from "../src/game/content/rivals";
 import { Match, STARTER } from "../src/game/match";
 import { Meter, wallSeconds } from "../src/game/meter";
 import { Simulation } from "../src/game/sim/sim";
 import { createCommands } from "../src/game/sim/types";
-import { type Kit, KITS, num, soloLaps, table } from "./bench";
+import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
 
 // Замеры боевой гонки: npm run measure -- раздел раздел
 // Без разделов считает всё подряд, это пара минут.
 
-/** Заезды без ввода: места, время, сколько машина тёрлась о борт. */
+/** Заезды без ввода: 20 стартов с разных мест решётки на каждом уровне. */
 function still(): void {
   console.log("### Без ввода: «Шершень», газ сам, руль и тормоз не трогаем\n");
-  const rows = KITS.map((kit) => {
-    const places: number[] = [];
-    let best = Infinity;
-    let rivals = Infinity;
-    let finish = 0;
-    let wall = 0;
-    let before = 0;
-    let after = 0;
-    let scrapes = 0;
-    const RACES = 6;
-    for (let seed = 1; seed <= RACES; seed++) {
-      const { sim, player, ...rest } = run(kit, seed);
-      places.push(sim.placeOf(player));
-      best = Math.min(best, player.race.best ?? Infinity);
-      for (const r of sim.racers) if (r !== player) rivals = Math.min(rivals, r.race.best ?? Infinity);
-      finish += (player.race.finish ?? sim.time) / RACES;
-      wall += (wallSeconds(rest.report) / player.race.time) * (100 / RACES);
-      for (const s of rest.report.scrapes) {
-        before += s.before;
-        after += s.after;
-        scrapes += 1;
+  const rows = KITS.flatMap((kit) =>
+    LEVELS.map((level) => {
+      const places: number[] = [];
+      let share = 0;
+      let wall = 0;
+      const RACES = 20;
+      for (let seed = 1; seed <= RACES; seed++) {
+        const match = new Match(kit.track, seed, STARTER, kit.routes, { level: level.id, slot: seed % 4 });
+        const { sim, player } = match;
+        const meter = new Meter(sim);
+        const idle = createCommands();
+        const rivals = sim.racers.slice(1);
+        while (player.race.finish === null && rivals.some((r) => r.race.finish === null) && sim.time < 420) {
+          match.step(idle);
+          meter.watch([idle]);
+        }
+        places.push(sim.placeOf(player));
+        share += (player.distance / (sim.laps * kit.track.main.length)) * (100 / RACES);
+        wall += (wallSeconds(meter.report(player.id)) / player.race.time) * (100 / RACES);
+        sim.dispose();
       }
-      sim.dispose();
-    }
-    return [kit.name, places.join(""), num(finish), num(best), num(rivals), `${num(wall, 0)} %`, `${num((before / scrapes) * 3.6, 0)} → ${num((after / scrapes) * 3.6, 0)}`];
-  });
-  table(["Трасса", "Места в 6 гонках", "Финиш, с", "Лучший круг, с", "Лучший круг ботов, с", "У борта", "До и после контакта, км/ч"], rows);
-
-  function run({ track, routes }: Kit, seed: number) {
-    const match = new Match(track, seed, STARTER, routes);
-    const { sim, player } = match;
-    const meter = new Meter(sim);
-    const idle = createCommands();
-    while (player.race.finish === null && sim.time < 420) {
-      match.step(idle);
-      meter.watch([idle]);
-    }
-    return { sim, player, report: meter.report(player.id) };
-  }
+      return [kit.name, level.name, places.filter((p) => p === 1).length, places.join(""), `${num(share, 0)} %`, `${num(wall, 0)} %`];
+    }),
+  );
+  table(["Трасса", "Уровень", "Побед из 20", "Места", "Пройдено, когда финишировал последний бот", "У борта"], rows);
 }
 
 /** Куда уходит скорость за круг: без ввода и у автопилота. */
@@ -152,6 +138,82 @@ function reference(): void {
   table(["Трасса", ...paces.map((p) => num(p))], KITS.map((kit) => [kit.name, ...paces.map((p) => num(soloLaps(kit, SHERSHEN, p, 1)[1]))]));
 }
 
-const SECTIONS = { still, losses, wall, reference };
+/** Насколько соперник быстрее или медленнее середины своего уровня, доля ширины вилки. */
+const TEMPER: Record<string, number> = { krab: -0.2, yakir: 0, baklan: 0.2 };
+
+/** Темп уровней: какой запас в поворотах даёт нужное время чистого круга. Числа идут в content/rivals.ts. */
+function tempo(): void {
+  console.log("### Чистый круг: опытный игрок и три уровня ботов, с\n");
+  const rows = KITS.flatMap((kit) =>
+    RIVALS.map((rival) => {
+      const def = carOf(rival.car);
+      const ideal = referenceLap(kit, def);
+      const found = LEVELS.map(({ slower: [from, to], skill }) => {
+        const goal = ideal * (1 + (from + to) / 2 + TEMPER[rival.id] * (to - from));
+        let [slow, fast] = [0.2, 1.1];
+        for (let i = 0; i < 9; i++) {
+          const pace = (slow + fast) / 2;
+          if (soloLaps(kit, def, pace, skill.line)[1] > goal) slow = pace;
+          else fast = pace;
+        }
+        const pace = Math.round(fast * 100) / 100;
+        const lap = soloLaps(kit, def, pace, skill.line)[1];
+        return { pace, lap, share: (lap / ideal - 1) * 100 };
+      });
+      return [kit.name, `${rival.name}, «${def.name}»`, num(ideal), ...found.map((f) => `${num(f.lap)} (+${num(f.share, 1)} %)`), found.map((f) => f.pace).join(", ")];
+    }),
+  );
+  table(["Трасса", "Кто", "Опытный игрок", ...LEVELS.map((l) => l.name), "pace"], rows);
+}
+
+/** Двадцать гонок на каждом уровне и трассе: за игрока едет бот средней руки. */
+function levels(): void {
+  console.log("### 20 гонок на уровень: игрок — бот средней руки, на бота за гонку\n");
+  const rows = KITS.flatMap((kit) =>
+    LEVELS.map((level) => {
+      const places: number[] = [];
+      const laps: number[] = [];
+      let done = 0;
+      let shots = 0;
+      let drops = 0;
+      let hits = 0;
+      let breaches = 0;
+      const RACES = 20;
+      for (let seed = 1; seed <= RACES; seed++) {
+        const match = new Match(kit.track, seed, STARTER, kit.routes, { level: level.id });
+        const { sim, player } = match;
+        const pilot = new Bot(kit.routes, { pace: 0.72, line: 0.7, reaction: 0.2, mistakes: 0.5, longWay: 0 }, seeded(seed + 900), PILOT_FIGHT);
+        const cmd = createCommands();
+        const rivals = sim.racers.slice(1);
+        while (sim.time < 260 && sim.racers.some((r) => r.race.finish === null)) {
+          if (sim.countdown === 0) pilot.drive(player, sim.racers, cmd, sim.arsenal.traps);
+          match.step(cmd);
+          for (const e of sim.events) {
+            if ((e.type === "launch" || e.type === "shot") && e.by !== player.id) shots += 1;
+            if (e.type === "drop" && e.by !== player.id) drops += 1;
+          }
+          for (const r of rivals) for (const e of r.events) {
+            if (e.type !== "scored" || e.result === "immune") continue;
+            hits += 1;
+            if (e.result === "breach") breaches += 1;
+          }
+        }
+        // Все доехали, и ни одни ворота никто не пропустил.
+        if (sim.racers.every((r) => r.race.finish !== null && r.race.splits.length === 1 + sim.laps * kit.track.gates.length)) done += 1;
+        for (const r of rivals) laps.push(...r.race.laps.map((l) => l.time));
+        places.push(sim.placeOf(player));
+        sim.dispose();
+      }
+      const each = (n: number) => num(n / RACES / 3, 1);
+      const mean = places.reduce((a, b) => a + b, 0) / RACES;
+      return [kit.name, level.name, `${done}/${RACES}`, num(median(laps)), num(mean, 1), places.filter((p) => p === 1).length, each(shots), each(drops), each(hits), each(breaches)];
+    }),
+  );
+  table(["Трасса", "Уровень", "Все доехали", "Круг ботов в бою, с", "Среднее место игрока", "Побед", "Выстрелы", "Ловушки", "Попадания", "Пробои"], rows);
+}
+
+const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
+
+const SECTIONS = { still, losses, wall, reference, tempo, levels };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

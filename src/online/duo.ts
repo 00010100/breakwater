@@ -1,7 +1,7 @@
 import { seeded } from "../game/ai/random";
 import { type CarId, carOf } from "../game/content/cars";
 import { distinct, type PaintId, paintOf } from "../game/content/paints";
-import { type RivalDef, RIVALS, type TeamDef } from "../game/content/rivals";
+import { type LevelId, type RivalDef, RIVALS, type TeamDef } from "../game/content/rivals";
 import type { TrackId } from "../game/content/tracks";
 import { loadoutOf } from "../game/content/upgrades";
 import type { FrontId, TrapId } from "../game/content/weapons";
@@ -36,6 +36,8 @@ export interface DuoStart {
   /** Номер заезда в комнате: по нему игра отличает реванш от повторного подключения. */
   n: number;
   track: TrackId;
+  /** Сложность ботов. */
+  level: LevelId;
   seed: number;
   players: DuoPlayer[];
 }
@@ -74,6 +76,8 @@ export type DuoPhase = "lobby" | "loading" | "race";
 export interface DuoRoom {
   code: string;
   track: TrackId;
+  /** Сложность ботов: её, как и трассу, выбрал тот, кто открыл комнату. */
+  level: LevelId;
   phase: DuoPhase;
   seats: DuoSeat[];
   /** Какое место моё. */
@@ -88,7 +92,7 @@ export interface DuoRoom {
 export type DuoRefusal = "unauthorized" | "bad-request" | "not-found" | "full" | "taken" | "old-rules" | "busy";
 
 export type FromPlayer =
-  | { t: "hello"; token: string; sim: number; room: string | null; key: string | null; track: TrackId; car: DuoCar }
+  | { t: "hello"; token: string; sim: number; room: string | null; key: string | null; track: TrackId; level: LevelId; car: DuoCar }
   /** Готов ехать. Машину можно сменить до старта. */
   | { t: "ready"; ready: boolean; car: DuoCar }
   /** Трасса собрана, можно начинать отсчёт. */

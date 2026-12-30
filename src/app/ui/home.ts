@@ -1,9 +1,10 @@
+import { type LevelId, LEVELS } from "../../game/content/rivals";
 import { type TrackId, trackInfo } from "../../game/content/tracks";
 import { CUP_POINTS, CUP_TRACKS } from "../../game/cup";
 import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { TrackShelf } from "../tracks";
-import { button, el, icon, setText, sure } from "./dom";
+import { button, Choice, el, icon, setText, sure } from "./dom";
 import { DuelCard } from "./duel";
 import { formatTime } from "./format";
 import { ICONS } from "./icons";
@@ -52,6 +53,8 @@ export class HomeDeck {
   private readonly rounds: CupRound[];
   private readonly score: HTMLElement;
   private readonly drop: HTMLButtonElement;
+  /** Сложность: под трассой и под кубком. */
+  private readonly levels: Record<"track" | "cup", Choice<LevelId>>;
   private readonly fitted: { icon: HTMLElement; name: HTMLElement }[];
   private readonly go: HTMLElement;
   private readonly shelf: TrackShelf;
@@ -89,6 +92,9 @@ export class HomeDeck {
     this.dots = CUP_TRACKS.map(() => el("i", "", dots));
     step(1, ICONS.next, "Наступна траса");
 
+    const levels = (pane: HTMLElement) => new Choice(pane, "Складність суперників", LEVELS, actions.chooseLevel);
+    const trackLevels = levels(single);
+
     const cup = el("div", "pane", this.root);
     const board = el("div", "cup", cup);
     this.rounds = CUP_TRACKS.map((id, i) => {
@@ -100,6 +106,7 @@ export class HomeDeck {
     const foot = el("div", "score", board);
     this.score = el("span", "", foot);
     this.drop = button("link", foot, "Спочатку", sure(() => this.drop, "Спочатку", "Кинути кубок?", actions.dropCup));
+    this.levels = { track: trackLevels, cup: levels(cup) };
     this.panes = { track: single, cup };
     this.duel = new DuelCard(this.root, actions.closeDuel);
     this.how = el("div", "text how", this.root);
@@ -163,6 +170,10 @@ export class HomeDeck {
     const points = CUP_POINTS.join("-");
     setText(this.score, cupRace > 0 ? `Очки: ${row.points}, ${mine + 1} місце` : profile.data.cupsWon > 0 ? `Виграно кубків: ${profile.data.cupsWon}` : `За місце дають ${points} очок`);
     this.drop.classList.toggle("on", cupRace > 0);
+    // Заезд на время идёт без соперников, а начатый кубок сложность не меняет.
+    this.levels.track.root.classList.toggle("off", mode === "duel");
+    this.levels.track.sync(data.level);
+    this.levels.cup.sync(profile.levelFor(true), cupRace > 0);
 
     [data.front, data.rear].forEach((id, i) => {
       this.fitted[i].icon.innerHTML = ICONS[id];

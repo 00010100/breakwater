@@ -1,7 +1,7 @@
 import { type CarDef, type CarId, CARS, carOf } from "../game/content/cars";
 import { MINE_AFTER_RACES, PRICES, REWARDS, STARTER_CARS, stepPrice } from "../game/content/economy";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS, paintOf } from "../game/content/paints";
-import { PLAYER, RIVALS } from "../game/content/rivals";
+import { DEFAULT_LEVEL, type LevelId, levelOf, PLAYER, RIVALS } from "../game/content/rivals";
 import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import {
   type CarLevels,
@@ -34,6 +34,8 @@ const TEAM_IDS: readonly string[] = [PLAYER.id, ...RIVALS.map((r) => r.id)];
 export interface CupState {
   /** Порядок машин на финише каждой прошедшей гонки. */
   results: string[][];
+  /** Сложность соперников: одна на все три гонки. */
+  level: LevelId;
 }
 
 export interface ProfileData {
@@ -52,6 +54,8 @@ export interface ProfileData {
   livery: LiveryId;
   liveries: LiveryId[];
   track: TrackId;
+  /** Сложность соперников. */
+  level: LevelId;
   /** Начатый кубок. null — кубок не идёт. */
   cup: CupState | null;
   /** Сколько кубков выиграно. */
@@ -81,6 +85,7 @@ const starter = (): ProfileData => ({
   livery: LIVERIES[0].id,
   liveries: [LIVERIES[0].id],
   track: TRACKS[0].id,
+  level: DEFAULT_LEVEL,
   cup: null,
   cupsWon: 0,
   best: {},
@@ -143,10 +148,12 @@ export function repairProfile(saved: unknown, base: () => ProfileData = starter)
   const livery = out.liveries.find((id) => id === raw.livery);
   if (livery) out.livery = livery;
   out.track = trackInfo(String(raw.track)).id;
+  out.level = levelOf(raw.level).id;
 
-  const results = record(raw.cup).results;
+  const { results, level: cupLevel } = record(raw.cup);
   if (Array.isArray(results) && results.length <= CUP_TRACKS.length && results.every(isOrder)) {
-    out.cup = { results: results.map((r) => [...r]) };
+    // Кубок, начатый до уровней, шёл против средних соперников.
+    out.cup = { results: results.map((r) => [...r]), level: levelOf(cupLevel).id };
   }
   const best = record(raw.best);
   for (const { id } of TRACKS) {
@@ -338,6 +345,16 @@ export class Profile {
     this.save();
   }
 
+  chooseLevel(id: LevelId): void {
+    this.data.level = levelOf(id).id;
+    this.save();
+  }
+
+  /** Сложность следующей гонки. Начатый кубок держит свою до конца. */
+  levelFor(cup: boolean): LevelId {
+    return cup && this.data.cup ? this.data.cup.level : this.data.level;
+  }
+
   /** На чём игрок выедет в следующий заезд: названия и уровни. */
   get spec(): SetupSpec {
     const { car, front, rear, modules } = this.data;
@@ -376,11 +393,12 @@ export class Profile {
 
   /**
    * Порядок машин в гонке кубка. Пока соперники доезжают, порядок может
-   * поменяться, поэтому ту же гонку можно записать ещё раз.
+   * поменяться, поэтому ту же гонку можно записать ещё раз. Первая запись
+   * закрепляет сложность за всей серией.
    */
-  recordCup(race: number, order: readonly string[]): void {
+  recordCup(race: number, order: readonly string[], level: LevelId = this.data.level): void {
     if (!isOrder(order) || race < 0 || race > this.cupRace || race >= CUP_TRACKS.length) return;
-    this.data.cup ??= { results: [] };
+    this.data.cup ??= { results: [], level };
     this.data.cup.results[race] = [...order];
     this.save();
   }

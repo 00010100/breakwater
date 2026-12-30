@@ -1,5 +1,6 @@
 import type { Route } from "../game/ai/route";
 import type { CarDef } from "../game/content/cars";
+import type { LevelId } from "../game/content/rivals";
 import { Match, type Setup } from "../game/match";
 import type { Track } from "../game/sim/track";
 import { Trial } from "../game/trial";
@@ -59,9 +60,9 @@ export interface RaceRun {
   order: string[];
 }
 
-/** Гонка с ботами: то же зерно и те же нажатия дают ту же гонку. */
-export function replayRace({ track, routes }: Kit, seed: number, setup: Setup, inputs: Uint8Array): RaceRun | null {
-  const match = new Match(track, seed, setup, routes);
+/** Гонка с ботами: то же зерно, та же сложность и те же нажатия дают ту же гонку. */
+export function replayRace({ track, routes }: Kit, seed: number, setup: Setup, inputs: Uint8Array, level?: LevelId): RaceRun | null {
+  const match = new Match(track, seed, setup, routes, { level });
   const tape = new InputReader(inputs);
   try {
     const { sim, player } = match;

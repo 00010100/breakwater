@@ -34,7 +34,7 @@ class Ear implements Line {
 
 describe("комната на двоих", () => {
   const open = () => {
-    const room = new Room("AAAAAA", TRACK_KITS[0].id, TRACK_KITS[0], 0);
+    const room = new Room("AAAAAA", TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0);
     const [a, b] = [new Ear(), new Ear()];
     room.enter(guest("Оля"), null, a, 0);
     room.enter(guest("Іван"), null, b, 0);
@@ -161,7 +161,7 @@ describe("комната на двоих", () => {
   });
 
   it("одного профиля в двух окнах хватает на оба места", () => {
-    const room = new Room("AAAAAA", TRACK_KITS[0].id, TRACK_KITS[0], 0);
+    const room = new Room("AAAAAA", TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0);
     const b = new Ear();
     room.enter(guest("Оля"), null, new Ear(), 0);
     room.enter(guest("Оля"), null, b, 0);
@@ -192,7 +192,7 @@ describe("комната на двоих", () => {
   it("при обновлении сервера лобби закрывается сразу, а начатая гонка доезжает", async () => {
     const rooms = new Rooms();
     const table = () => {
-      const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;
+      const room = rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)!;
       const [a, b] = [new Ear(), new Ear()];
       room.enter(guest("Оля"), null, a, 0);
       room.enter(guest("Іван"), null, b, 0);
@@ -204,7 +204,7 @@ describe("комната на двоих", () => {
     void rooms.drain(0).then(() => (gone = true));
     expect(waiting.a.said.at(-1)).toEqual({ t: "no", reason: "old-rules" });
     expect(waiting.b.hung).toBe(true);
-    expect(rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)).toBeNull();
+    expect(rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)).toBeNull();
 
     let now = 0;
     const until = (stop: () => boolean, seconds: number) => {
@@ -230,7 +230,7 @@ describe("комната на двоих", () => {
     const empty = new Rooms();
     await empty.drain();
     const rooms = new Rooms();
-    const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;
+    const room = rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)!;
     const [a, b] = [new Ear(), new Ear()];
     room.enter(guest("Оля"), null, a, 0);
     room.enter(guest("Іван"), null, b, 0);
@@ -246,7 +246,7 @@ describe("комната на двоих", () => {
 
   it("пустые комнаты закрываются, а часы без комнат стоят", () => {
     const rooms = new Rooms();
-    const room = rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)!;
+    const room = rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)!;
     const ear = new Ear();
     room.enter(guest("Оля"), null, ear, 0);
     rooms.update(500_000);
@@ -256,8 +256,8 @@ describe("комната на двоих", () => {
     expect(rooms.find(room.code)).toBe(room);
     rooms.update(621_000);
     expect(rooms.find(room.code)).toBeNull();
-    for (let i = 0; i < 200; i++) expect(rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)).not.toBeNull();
-    expect(rooms.open(TRACK_KITS[0].id, TRACK_KITS[0], 0)).toBeNull();
+    for (let i = 0; i < 200; i++) expect(rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)).not.toBeNull();
+    expect(rooms.open(TRACK_KITS[0].id, "normal", TRACK_KITS[0], 0)).toBeNull();
     rooms.close();
   });
 });
@@ -279,7 +279,7 @@ withDb("сокет живых гонок", () => {
 
   const token = async (): Promise<string> => (await app.inject({ method: "POST", url: "/api/session/guest" })).json().token;
   const hello = (t: string, extra: Partial<Extract<FromPlayer, { t: "hello" }>> = {}): FromPlayer => ({
-    t: "hello", token: t, sim: SIM_VERSION, room: null, key: null, track: TRACK_KITS[0].id, car: CAR, ...extra,
+    t: "hello", token: t, sim: SIM_VERSION, room: null, key: null, track: TRACK_KITS[0].id, level: "normal", car: CAR, ...extra,
   });
 
   /** Соединение игры: письма складываются, их можно дождаться. */
@@ -319,6 +319,7 @@ withDb("сокет живых гонок", () => {
       [JSON.stringify(hello("x".repeat(40))), "unauthorized"],
       [JSON.stringify(hello(good, { sim: SIM_VERSION + 1 })), "old-rules"],
       [JSON.stringify(hello(good, { room: "NOSUCH" })), "not-found"],
+      [JSON.stringify(hello(good, { level: "nightmare" as "hard" })), "bad-request"],
       [JSON.stringify(hello(good, { car: { ...CAR, front: "oil" as "rocket" } })), "bad-request"],
       [JSON.stringify(hello(good, { car: { ...CAR, car: "tank" as "skat" } })), "bad-request"],
       // Слишком длинное письмо рвёт соединение без разговоров.

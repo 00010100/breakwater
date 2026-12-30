@@ -226,6 +226,21 @@ describe("таблица кубка", () => {
     expect(lose.data).toMatchObject({ cup: null, cupsWon: 0, liveries: ["factory"] });
   });
 
+  it("сложность начатого кубка не меняется, а прежний кубок доигрывают на средней", () => {
+    const store = memoryStore();
+    const p = new Profile(store);
+    expect(p.levelFor(false)).toBe("normal");
+    p.chooseLevel("hard");
+    p.recordCup(0, ORDER);
+    p.chooseLevel("easy");
+    p.recordCup(1, ORDER);
+    expect([p.levelFor(true), p.levelFor(false)]).toEqual(["hard", "easy"]);
+    expect(new Profile(store).data).toEqual(p.data);
+    // Профиль версии 0.1 сложности не знает: прогресс остаётся, соперники средние.
+    const old = new Profile(memoryStore({ [KEY]: JSON.stringify({ version: 1, credits: 70, races: 4, cup: { results: [ORDER] } }) }));
+    expect(old.data).toMatchObject({ credits: 70, races: 4, level: "normal", cup: { results: [ORDER], level: "normal" } });
+  });
+
   it("игру закрыли на итогах последней гонки: победа засчитана при запуске", () => {
     const store = memoryStore();
     const p = new Profile(store);

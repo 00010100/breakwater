@@ -2,7 +2,7 @@ import { GameAudio } from "../game/audio/sound";
 import { type CarId, carOf } from "../game/content/cars";
 import { PRICES } from "../game/content/economy";
 import { type LiveryId, type PaintId, paintOf } from "../game/content/paints";
-import { RIVALS } from "../game/content/rivals";
+import { type LevelId, RIVALS } from "../game/content/rivals";
 import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import type { PartId } from "../game/content/upgrades";
 import { isFront, type ModuleId } from "../game/content/weapons";
@@ -216,7 +216,7 @@ export function startApp(root: HTMLElement): void {
   const enterDuo = async (code: string | null): Promise<void> => {
     mode = "duo";
     try {
-      await behindVeil("З'єднуємося з сервером…", () => duo.enter(code, profile.data.track, duoCar()));
+      await behindVeil("З'єднуємося з сервером…", () => duo.enter(code, profile.data.track, profile.data.level, duoCar()));
     } catch (error) {
       notice.say(`Гонка вдвох не відкрилася: ${refusalText(error)}`, "bad");
     }
@@ -241,13 +241,14 @@ export function startApp(root: HTMLElement): void {
     dropTrial();
     match.choosePaint(profile.data.paint);
     match.equip(profile.setup);
+    match.level = ticket?.level ?? profile.levelFor(mode === "cup");
     match.restart(ticket?.seed);
     run = ticket && { ticket, tape: new InputTape() };
     view.show(match);
     hud.bind(match);
     hud.reset(settings.races < TEACH_RACES, profile.setup.loadout);
     settings.races += 1;
-    book.open(profile, mode === "cup" ? "cup" : "single", track, online() && !ticket);
+    book.open(profile, mode === "cup" ? "cup" : "single", track, match.level, online() && !ticket);
     present(match, view);
   };
 
@@ -515,6 +516,10 @@ export function startApp(root: HTMLElement): void {
     stepTrack(by: number): void {
       const at = TRACKS.findIndex((t) => t.id === profile.data.track);
       act({ type: "chooseTrack", track: TRACKS[(at + by + TRACKS.length) % TRACKS.length].id });
+      refresh();
+    },
+    chooseLevel(level: LevelId): void {
+      act({ type: "chooseLevel", level });
       refresh();
     },
     closeDuel(): void {

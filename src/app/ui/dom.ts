@@ -32,6 +32,29 @@ export const setText = (node: HTMLElement, text: string): void => {
   if (node.textContent !== text) node.textContent = text;
 };
 
+/** Выбор одного из нескольких вариантов в ряд. */
+export class Choice<T extends string> {
+  readonly root: HTMLElement;
+  private readonly nodes: [T, HTMLButtonElement][];
+
+  constructor(parent: HTMLElement, label: string, options: readonly { id: T; name: string }[], pick: (id: T) => void) {
+    this.root = el("div", "choices", parent);
+    this.root.setAttribute("role", "group");
+    this.root.setAttribute("aria-label", label);
+    this.nodes = options.map(({ id, name }) => [id, button("choice-item", this.root, name, () => pick(id))]);
+  }
+
+  /** locked — выбранное видно, но менять его уже поздно. */
+  sync(chosen: T, locked = false): void {
+    this.root.classList.toggle("locked", locked);
+    for (const [id, node] of this.nodes) {
+      node.classList.toggle("on", id === chosen);
+      node.setAttribute("aria-pressed", String(id === chosen));
+      node.disabled = locked;
+    }
+  }
+}
+
 /** Три косые полоски, как на заводской табличке. */
 export const bars = (parent: HTMLElement): HTMLElement => {
   const node = el("i", "bars", parent);

@@ -1,5 +1,6 @@
 import { toBase64 } from "../../online/inputs";
 import { applyOp, type Op } from "../../online/ops";
+import { SIM_VERSION } from "../../online/rules";
 import type { Me, RaceReward, RaceTicket, ServerProfile } from "../../online/protocol";
 import { Profile, repairProfile } from "../profile";
 import type { Store } from "../store";
@@ -52,7 +53,7 @@ export class ServerSync {
 
   /** Билет на гонку: без него награды не будет. null — следующая гонка кубка. */
   ticket(track: string | null): Promise<RaceTicket> {
-    return this.send(() => this.api.post<RaceTicket>("races", { track }));
+    return this.send(() => this.api.post<RaceTicket>("races", { track, sim: SIM_VERSION }));
   }
 
   /** Гонка закончена. Награда уже видна на экране, здесь её подтверждает сервер. */

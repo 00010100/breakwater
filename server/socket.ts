@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import { CARS } from "../src/game/content/cars";
 import { PAINTS } from "../src/game/content/paints";
+import { levelOf, LEVELS } from "../src/game/content/rivals";
 import { TRACKS } from "../src/game/content/tracks";
 import { isFront, MODULE_IDS } from "../src/game/content/weapons";
 import { loadPhysics } from "../src/game/sim/sim";
@@ -46,11 +47,13 @@ function parse(text: string): FromPlayer | null {
   const word = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
   switch (raw.t) {
     case "hello": {
-      const { token, sim, room, key, track } = raw;
+      const { token, sim, room, key, track, level } = raw;
       const car = parseCar(raw.car);
       if (!word(token, 100) || typeof sim !== "number" || !car || !has(TRACKS, track)) return null;
+      // Игра прежней версии сложности не знает: ей ответит проверка sim, а не «запрос не понят».
+      if (level !== undefined && !has(LEVELS, level)) return null;
       if ((room !== null && !word(room, 12)) || (key !== null && !word(key, 40))) return null;
-      return { t: "hello", token, sim, room, key, track, car };
+      return { t: "hello", token, sim, room, key, track, level: levelOf(level).id, car };
     }
     case "ready": {
       const car = parseCar(raw.car);
@@ -117,7 +120,7 @@ export function openSockets(app: FastifyInstance, db: Db): Rooms {
       if (m.room !== null && !found) return refuse("not-found");
       if (!found) {
         await loadPhysics();
-        found = rooms.open(m.track, await kitOf(m.track));
+        found = rooms.open(m.track, m.level, await kitOf(m.track));
         if (!found) return refuse("busy");
       }
       // Пока искали профиль, окно могли закрыть.

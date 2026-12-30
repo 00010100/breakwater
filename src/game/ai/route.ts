@@ -1,3 +1,4 @@
+import type { CarDef } from "../content/cars";
 import type { ChargeStripDef } from "../content/types";
 import { atan2, hypot } from "../sim/math";
 import type { PathSample, Vec2 } from "../sim/spline";
@@ -97,6 +98,29 @@ export class Route {
     const center = this.center(r).curvature;
     const k = center + (this.sample(r).curvature - center) * blend;
     return k / Math.max(0.2, 1 - k * shift);
+  }
+
+  /**
+   * Примерное время круга: сцепление ограничивает скорость в поворотах, тормоз и
+   * мотор — перед ними и после. Нужно, чтобы сравнить ветки, а не угадать секунду.
+   */
+  lapSeconds({ maxSpeed, engineAccel, brakeDecel, grip }: CarDef, pace: number, blend: number): number {
+    const { step } = this;
+    const n = this.line.length;
+    const v = Array.from({ length: n }, (_, i) =>
+      Math.min(maxSpeed, Math.sqrt((pace * grip) / Math.max(1e-4, Math.abs(this.curvature(i * step, blend, 0))))),
+    );
+    // Дважды по кругу: начало зависит от конца.
+    for (let i = 2 * n; i > 0; i--) {
+      const next = v[i % n];
+      v[(i - 1) % n] = Math.min(v[(i - 1) % n], Math.sqrt(next * next + 2 * brakeDecel * 0.8 * step));
+    }
+    for (let i = 0; i < 2 * n; i++) {
+      const now = v[i % n];
+      const k = now / maxSpeed;
+      v[(i + 1) % n] = Math.min(v[(i + 1) % n], Math.sqrt(now * now + 2 * engineAccel * Math.max(0, 1 - k * k) * step));
+    }
+    return v.reduce((sum, speed) => sum + step / speed, 0);
   }
 
   private sample(r: number): { offset: number; curvature: number } {

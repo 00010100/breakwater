@@ -1,6 +1,7 @@
 import type { ProfileData } from "../app/profile";
 import type { CarId } from "../game/content/cars";
 import type { PaintId } from "../game/content/paints";
+import type { LevelId } from "../game/content/rivals";
 import type { TrackId } from "../game/content/tracks";
 import type { CarLevels } from "../game/content/upgrades";
 
@@ -61,6 +62,8 @@ export interface RaceTicket {
   seed: number;
   /** Где едем: в кубке трассу называет сервер. */
   track: TrackId;
+  /** Сложность соперников: её тоже называет сервер. */
+  level: LevelId;
 }
 
 export interface RaceReward {

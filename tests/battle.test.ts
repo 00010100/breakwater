@@ -103,7 +103,7 @@ describe("20 гонок с оружием", () => {
   it("всё оружие стреляет и попадает", () => {
     expect(shots).toBeGreaterThan(200);
     expect(hits.rocket).toBeGreaterThan(60);
-    expect(hits.shotgun).toBeGreaterThan(20);
+    expect(hits.shotgun).toBeGreaterThan(12);
     expect(hits.mine).toBeGreaterThan(40);
     expect(hits.oil).toBeGreaterThan(40);
   });

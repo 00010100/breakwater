@@ -1,3 +1,4 @@
+import type { LevelId } from "../../game/content/rivals";
 import type { TrackId } from "../../game/content/tracks";
 import type { DuoCar, DuoRefusal, DuoRoom, FromServer } from "../../online/duo";
 import { SIM_VERSION } from "../../online/rules";
@@ -30,7 +31,7 @@ export class Duo {
   /** Связь с сервером есть. */
   online = false;
   private link: Link | null = null;
-  private wanted: { code: string | null; track: TrackId; car: DuoCar } | null = null;
+  private wanted: { code: string | null; track: TrackId; level: LevelId; car: DuoCar } | null = null;
   /** Номер заезда, трасса которого сейчас собирается. */
   private preparing = 0;
   private readonly api: Api;
@@ -49,10 +50,10 @@ export class Duo {
   }
 
   /** Войти в комнату по коду. code null — открыть новую. */
-  async enter(code: string | null, track: TrackId, car: DuoCar): Promise<void> {
+  async enter(code: string | null, track: TrackId, level: LevelId, car: DuoCar): Promise<void> {
     this.leave();
     if (!this.desk.account) await this.desk.enter();
-    this.wanted = { code, track, car };
+    this.wanted = { code, track, level, car };
     this.link = new Link(
       {
         open: () => this.greet(),
@@ -81,7 +82,7 @@ export class Duo {
     if (!wanted || !link || !api.token) return;
     const saved = JSON.parse(this.memory.read(KEY) ?? "null") as { code: string; key: string } | null;
     const key = saved && saved.code === wanted.code ? saved.key : null;
-    link.say({ t: "hello", token: api.token, sim: SIM_VERSION, room: wanted.code, key, track: wanted.track, car: wanted.car });
+    link.say({ t: "hello", token: api.token, sim: SIM_VERSION, room: wanted.code, key, track: wanted.track, level: wanted.level, car: wanted.car });
   }
 
   private hear(m: FromServer): void {

@@ -22,9 +22,10 @@ import { type Device, device, Wire } from "./client";
 const TOKEN = "123456:TEST-throwaway-token";
 
 /** Проехать гонку по билету, как это делает игра. pace слабого водителя даёт последние места. */
-function ride({ seed, track }: RaceTicket, spec: SetupSpec, pace = AUTOPILOT.pace) {
+function ride({ seed, track, level }: RaceTicket, spec: SetupSpec, pace = AUTOPILOT.pace) {
   const kit = TRACK_KITS.find((k) => k.id === track)!;
   const match = new Match(kit.track, 1, setupOf(spec), kit.routes);
+  match.level = level;
   match.restart(seed);
   const bot = new Bot(kit.routes, { ...AUTOPILOT, pace }, seeded(9));
   const cmd = createCommands();
@@ -123,6 +124,34 @@ withDb("профиль на сервере", () => {
     expect(data).toMatchObject({ credits: REWARDS[place - 1], races: 1, best: { "terminal-07": best } });
     expect(version).toBe(2);
     expect(await earned(d)).toEqual({ n: 1, sum: REWARDS[place - 1] });
+  });
+
+  it("сложность: сервер кладёт её в билет и повторяет гонку на ней, кубок держит одну до конца", async () => {
+    const d = await device();
+    expect((await d.sync.ticket("quarry")).level).toBe("normal");
+    expect(d.sync.act({ type: "chooseLevel", level: "hard" })).toBe(true);
+    await d.sync.refresh();
+    const ticket = await d.sync.ticket(null);
+    expect(ticket.level).toBe("hard");
+    const { place, tape } = ride(ticket, d.sync.profile.spec);
+    await waitOut(ticket.id);
+    // Выбор уже другой, но гонка шла против сильных.
+    d.sync.act({ type: "chooseLevel", level: "easy" });
+    await d.sync.refresh();
+    const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: toBase64(tape) });
+    expect(r.json()).toMatchObject({ place, profile: { data: { level: "easy", cup: { level: "hard" } } } });
+    expect((await d.sync.ticket(null)).level).toBe("hard");
+    expect((await d.sync.ticket("quarry")).level).toBe("easy");
+  });
+
+  it("страница прежней версии билета не получает, а гонка на старой физике не засчитывается", async () => {
+    const d = await device();
+    const old = await call(d, "POST", "/api/races", { track: "quarry" });
+    expect([old.statusCode, old.json().error]).toEqual([409, "old-rules"]);
+    const ticket = await d.sync.ticket("quarry");
+    await db.query("update races set sim = 1 where id = $1", [ticket.id]);
+    const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: "AAAB" });
+    expect(r.json().error).toBe("old-rules");
   });
 
   it("гонка, которой не было, не платит: чужая запись, обрывок, мусор, слишком быстро", async () => {

@@ -15,6 +15,7 @@ beforeAll(loadPhysics);
 const start = (track = TRACK_KITS[0].id, seed = 5): DuoStart => ({
   n: 1,
   track,
+  level: "normal",
   seed,
   players: [
     { name: "Оля", car: "shershen", paint: "yellow", front: "rocket", trap: "oil" },

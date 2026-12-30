@@ -1,6 +1,7 @@
 import type { Profile } from "../app/profile";
 import { CARS, type CarId } from "../game/content/cars";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS } from "../game/content/paints";
+import { type LevelId, LEVELS } from "../game/content/rivals";
 import { type TrackId, TRACKS } from "../game/content/tracks";
 import { PART_IDS, type PartId } from "../game/content/upgrades";
 import { MODULE_IDS, type ModuleId } from "../game/content/weapons";
@@ -21,6 +22,7 @@ export type Op =
   | { type: "choosePaint"; paint: PaintId }
   | { type: "chooseLivery"; livery: LiveryId }
   | { type: "chooseTrack"; track: TrackId }
+  | { type: "chooseLevel"; level: LevelId }
   | { type: "dropCup" }
   | { type: "reset" };
 
@@ -37,6 +39,7 @@ const FIELD: Record<Op["type"], readonly [string, readonly string[]] | null> = {
   choosePaint: ["paint", ids(PAINTS)],
   chooseLivery: ["livery", ids(LIVERIES)],
   chooseTrack: ["track", ids(TRACKS)],
+  chooseLevel: ["level", ids(LEVELS)],
   dropCup: null,
   reset: null,
 };
@@ -85,6 +88,9 @@ export function applyOp(profile: Profile, op: Op): boolean {
       return true;
     case "chooseTrack":
       profile.chooseTrack(op.track);
+      return true;
+    case "chooseLevel":
+      profile.chooseLevel(op.level);
       return true;
     case "dropCup":
       profile.dropCup();

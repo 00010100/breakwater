@@ -33,6 +33,12 @@ const DETOUR_FROM = 40;
 const DETOUR_SECONDS = 1.3;
 /** За сколько метров до развилки выбирать ветку. */
 const FORK_FROM = 70;
+/** Сколько секунд сильный бот готов отдать за заряд, когда их 0, 1, 2 и 3. */
+const CHARGE_WORTH = [1.2, 0.65, 0.15, 0];
+/** И за то, чтобы не ехать узкой веткой в хвосте у соперника. */
+const TRAFFIC_WORTH = 0.4;
+/** Соперники дальше этого в бою не участвуют, метры. */
+const FIGHT_RANGE = 45;
 /** Медленнее этого бот не тормозит, чтобы не встать, м/с. */
 const CREEP = 5;
 
@@ -96,6 +102,8 @@ export class Bot {
   private pull = 0;
   /** Сдвиг этой полосы от центра дороги, метры. */
   private strip = 0;
+  /** На сколько секунд каждая ветка дольше главного пути. */
+  private readonly costs = new Map<Route, number>();
   /** Какие ловушки бот заметил, а какие проглядел. */
   private readonly noticed = new Map<number, boolean>();
 
@@ -206,7 +214,8 @@ export class Bot {
     this.orders.trap = false;
     if (this.gunner) {
       const bend = this.bendAhead(me.r, self.aim?.distance ?? 0);
-      this.gunner.think(self, THINK_TICKS / 60, this.chasers(self, me, all), bend, this.orders);
+      const here = Math.abs(this.route.center(me.r).curvature);
+      this.gunner.think(self, THINK_TICKS / 60, this.chasers(self, me, all), bend, here, this.orders);
     }
     this.pending.push({
       at: this.tick + Math.round(this.skill.reaction * 60),
@@ -360,13 +369,43 @@ export class Bot {
     });
     if (!fork) return me;
     this.forkLap = race.lap;
-    // Короткая быстрее, но узкая: если впереди близко едут, длинная заманчивее.
-    const busy = this.see(all, self, me).some((o) => o.gap > 4 && o.gap < 22);
-    // С пустой батареей длинная ветка с полосой нужнее быстрой.
-    const empty = this.fight !== null && self.fighter.energy <= this.fight.recharge;
-    const chance = empty ? 1 : this.skill.longWay + (busy ? 0.3 : 0);
-    const route = this.random() < chance ? fork : this.routes[0];
+    const route = this.wantsFork(self, me, all, fork) ? fork : this.routes[0];
     return route === this.route ? me : this.takeRoute(route, self);
+  }
+
+  /** Свернуть на ветку: она дольше, зато на ней заряд. */
+  private wantsFork(self: Racer, me: RoutePosition, all: readonly Racer[], fork: Route): boolean {
+    const { energy } = self.fighter;
+    // Быстрая ветка узкая: если впереди близко едут, другая заманчивее.
+    const busy = this.see(all, self, me).some((o) => o.gap > 4 && o.gap < 22);
+    switch (this.fight?.plan) {
+      case "line":
+        return false;
+      case "charge":
+        return energy <= 1;
+      case "full": {
+        // Без соперников рядом заряд подождёт, а время не вернётся.
+        const fighting = all.some((o) => o !== self && o.race.finish === null && Math.abs(o.distance - self.distance) < FIGHT_RANGE);
+        const worth = CHARGE_WORTH[energy] * (fighting ? 1 : 0.4) + (busy ? TRAFFIC_WORTH : 0);
+        return this.costOf(fork, self) < worth;
+      }
+      default: {
+        // С пустой батареей ветка с полосой нужнее быстрой.
+        const empty = this.fight !== null && energy <= this.fight.recharge;
+        return this.random() < (empty ? 1 : this.skill.longWay + (busy ? 0.3 : 0));
+      }
+    }
+  }
+
+  /** На сколько секунд круг через ветку дольше обычного. */
+  private costOf(fork: Route, { def }: Racer): number {
+    let cost = this.costs.get(fork);
+    if (cost === undefined) {
+      const { pace, line } = this.skill;
+      cost = fork.lapSeconds(def, pace, line) - this.routes[0].lapSeconds(def, pace, line);
+      this.costs.set(fork, cost);
+    }
+    return cost;
   }
 
   /** Ошибки: поздно затормозил или зря сбросил скорость. */

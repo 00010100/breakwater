@@ -3,7 +3,7 @@ import { seeded } from "./ai/random";
 import { buildRoutes, type Route } from "./ai/route";
 import { type CarDef, carOf, SHERSHEN } from "./content/cars";
 import { assignPaints, type PaintId } from "./content/paints";
-import { AUTOPILOT, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
+import { AUTOPILOT, botOf, DEFAULT_LEVEL, type LevelId, PLAYER, RIVALS, type TeamDef } from "./content/rivals";
 import { loadoutOf } from "./content/upgrades";
 import type { Loadout } from "./content/weapons";
 import type { Racer, RacerEntry } from "./sim/racer";
@@ -29,6 +29,13 @@ export interface Setup {
   loadout: Loadout;
 }
 
+export interface MatchOptions {
+  /** Сложность соперников. */
+  level?: LevelId;
+  /** С какого места решётки стартует игрок, с 0. Обычно с последнего. */
+  slot?: number;
+}
+
 /** Стартовый комплект: «Шершень», ракета и масло. */
 export const STARTER: Setup = { car: SHERSHEN, loadout: loadoutOf("rocket", "oil") };
 
@@ -48,10 +55,21 @@ export class Match implements RaceLike {
   private seed: number;
   /** Что игрок возьмёт на следующий заезд. */
   private setup: Setup;
+  /** Сложность на следующий заезд. */
+  level: LevelId;
+  private readonly slot: number;
 
-  constructor(track: Track, seed: number, setup: Setup = STARTER, routes: readonly Route[] = buildRoutes(track)) {
+  constructor(
+    track: Track,
+    seed: number,
+    setup: Setup = STARTER,
+    routes: readonly Route[] = buildRoutes(track),
+    { level = DEFAULT_LEVEL, slot = RIVALS.length }: MatchOptions = {},
+  ) {
     this.seed = seed;
     this.setup = setup;
+    this.level = level;
+    this.slot = slot;
     this.routes = routes;
     this.sim = new Simulation(track, this.lineUp(track), {
       laps: LAPS,
@@ -73,19 +91,22 @@ export class Match implements RaceLike {
     this.teams = assignPaints([PLAYER, ...RIVALS], paint);
   }
 
-  /** Расставить машины и посадить новых водителей. Игрок стартует последним. */
+  /** Расставить машины и посадить новых водителей. */
   private lineUp(track: Track): RacerEntry[] {
     const random = seeded(this.seed);
-    const { grid } = track.def;
-    const slots = grid.slice(0, RIVALS.length);
+    const { grid, id } = track.def;
+    const slots = grid.filter((_, i) => i !== this.slot);
     for (let i = slots.length - 1; i > 0; i--) {
       const j = Math.floor(random() * (i + 1));
       [slots[i], slots[j]] = [slots[j], slots[i]];
     }
-    this.bots = RIVALS.map((r) => new Bot(this.routes, r.skill, random, r.fight));
+    this.bots = RIVALS.map((r) => {
+      const { skill, fight } = botOf(r, this.level, id);
+      return new Bot(this.routes, skill, random, fight);
+    });
     this.autopilot = new Bot(this.routes, AUTOPILOT, random);
     return [
-      { id: PLAYER.id, def: this.setup.car, grid: grid[RIVALS.length], loadout: this.setup.loadout },
+      { id: PLAYER.id, def: this.setup.car, grid: grid[this.slot], loadout: this.setup.loadout },
       ...RIVALS.map((r, i) => ({
         id: r.id,
         def: carOf(r.car),

@@ -325,6 +325,38 @@ button:focus-visible {
   background: var(--yellow);
 }
 
+/* Один вариант из нескольких: сложность соперников, раскладка клавиш, дистанция камеры. */
+.choices {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.choices.off {
+  display: none;
+}
+
+.choice-item {
+  flex: 1 1 0;
+  height: 34px;
+  border-bottom: 3px solid transparent;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.choice-item:hover:enabled {
+  background: #363b45;
+}
+
+.choice-item.on {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
+.choices.locked .choice-item:not(.on) {
+  opacity: 0.4;
+}
+
 .cup {
   display: flex;
   flex-direction: column;
@@ -1833,7 +1865,20 @@ kbd {
 /* Низкий экран: телефон боком. */
 @media (max-height: 480px) and (orientation: landscape) {
   .deck {
-    gap: 8px;
+    gap: 7px;
+  }
+
+  .choice-item {
+    height: 30px;
+  }
+
+  .fit,
+  .fit .item {
+    height: 40px;
+  }
+
+  .deck .second {
+    height: 40px;
   }
 
   .logo {
@@ -1861,8 +1906,8 @@ kbd {
 
   .track,
   .cup {
-    min-height: 108px;
-    padding-block: 4px;
+    min-height: 98px;
+    padding-block: 2px;
   }
 
   .track .map {
@@ -1871,7 +1916,7 @@ kbd {
 
   .round,
   .score {
-    height: 24px;
+    height: 23px;
   }
 
   .tab {

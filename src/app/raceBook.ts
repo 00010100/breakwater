@@ -1,5 +1,5 @@
 import { carOf } from "../game/content/cars";
-import { PLAYER } from "../game/content/rivals";
+import { DEFAULT_LEVEL, type LevelId, PLAYER } from "../game/content/rivals";
 import { type TrackId, trackInfo } from "../game/content/tracks";
 import { CUP_TRACKS, type CupRow } from "../game/cup";
 import type { Match } from "../game/match";
@@ -43,13 +43,15 @@ export class RaceBook {
   private track: TrackId = "";
   /** Номер гонки кубка. null — обычный заезд. */
   private round: number | null = null;
+  private level: LevelId = DEFAULT_LEVEL;
   private order = "";
   /** Награды не будет: сервер не выдал билет. */
   private unpaid = false;
 
   /** Начался новый заезд. unpaid — в профиль он не пойдёт. */
-  open(profile: Profile, mode: "single" | "cup", track: TrackId, unpaid = false): void {
+  open(profile: Profile, mode: "single" | "cup", track: TrackId, level: LevelId, unpaid = false): void {
     this.leave();
+    this.level = level;
     this.unpaid = unpaid;
     this.profile = profile;
     this.track = track;
@@ -85,7 +87,7 @@ export class RaceBook {
     const order = `${ids.join()} ${finished}`;
     if (order === this.order) return;
     this.order = order;
-    profile.recordCup(round, ids);
+    profile.recordCup(round, ids, this.level);
     const rows = profile.cupRows;
     const races = CUP_TRACKS.length;
     const last = round === races - 1;
