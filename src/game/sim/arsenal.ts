@@ -5,7 +5,7 @@ import type { Vec2 } from "./spline";
 import { list, type StateIO } from "./state";
 import { firstWall, locate, type Track } from "./track";
 import { armed, inBlast, layTrap, type Trap, wheelsInOil } from "./traps";
-import type { Cause, Commands, Slot, WorldEvent } from "./types";
+import type { Cause, Commands, HitResult, Slot, WorldEvent } from "./types";
 
 /** Ракета в полёте. */
 export interface Rocket {
@@ -67,8 +67,9 @@ export class Arsenal {
       const heading = io.num(t?.heading ?? 0);
       const halfWidth = io.num(t?.halfWidth ?? 0);
       const age = io.num(t?.age ?? 0);
+      const met = io.int(t?.met ?? 0);
       const def = owner.fighter.loadout.rear;
-      return t ?? { id, def, owner: owner.id, x, y, heading, location: locate(this.track, x, y), halfWidth, age };
+      return t ?? { id, def, owner: owner.id, x, y, heading, location: locate(this.track, x, y), halfWidth, age, met };
     });
   }
 
@@ -203,8 +204,11 @@ export class Arsenal {
     const targets = this.racers.filter((r) => r.id !== owner && !r.ghost);
     if (def.kind === "oil") {
       for (const r of targets) {
-        if (!wheelsInOil(trap, def, r.car, r.def)) continue;
-        if (r.fighter.slip(def.grip, def.slide, def.block)) this.report(owner, r, "oil", "hit");
+        const bit = 1 << this.racers.indexOf(r);
+        if (trap.met & bit || !wheelsInOil(trap, def, r.car, r.def)) continue;
+        trap.met |= bit;
+        const slowed = r.slip(def);
+        if (slowed !== null) this.report(owner, r, "oil", "hit", slowed);
       }
       return true;
     }
@@ -219,11 +223,11 @@ export class Arsenal {
     this.report(by, victim, cause, victim.takeHit(damage));
   }
 
-  private report(by: string, victim: Racer, cause: Cause, result: ReturnType<Racer["takeHit"]>): void {
-    victim.events.push({ type: "hurt", by, cause, result });
+  private report(by: string, victim: Racer, cause: Cause, result: HitResult, slowed = 0): void {
+    victim.events.push({ type: "hurt", by, cause, result, slowed });
     this.racers
       .find((r) => r.id === by)
-      ?.events.push({ type: "scored", target: victim.id, cause, result });
+      ?.events.push({ type: "scored", target: victim.id, cause, result, slowed });
   }
 
   /** Кого каждая машина видит на прицеле. Считается в конце такта. */

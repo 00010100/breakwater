@@ -1,4 +1,5 @@
 import { localVelocity } from "./sim/car";
+import type { Racer } from "./sim/racer";
 import type { Simulation } from "./sim/sim";
 import type { Commands } from "./sim/types";
 
@@ -128,4 +129,14 @@ export class Meter {
     last.seconds += dt;
     last.after = speed;
   }
+}
+
+/** Поставить машине скорость вдоль носа, м/с. Для замеров и проверок: в игре так не бывает. */
+export function launchAt(racer: Racer, speed: number): void {
+  const { car } = racer;
+  car.vx = Math.sin(car.heading) * speed;
+  car.vy = Math.cos(car.heading) * speed;
+  // Восстановление из снимка само переносит положение и скорость в физику.
+  const same = { num: (v: number) => v, int: (v: number) => v, flag: (v: boolean) => v };
+  racer.sync({ ...same, reading: true });
 }

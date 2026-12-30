@@ -108,7 +108,7 @@ describe("звук заезда", () => {
     expect(started).toEqual([]);
     audio.unlock();
     expect(started.map((s) => s.loop)).toEqual([true, true]);
-    audio.onEvents([{ type: "hurt", by: "krab", cause: "rocket", result: "breach" }], [blast], me);
+    audio.onEvents([{ type: "hurt", by: "krab", cause: "rocket", result: "breach", slowed: 0 }], [blast], me);
     expect(started.slice(2).map((s) => s.length)).toEqual([lengthOf("blast"), lengthOf("breach")]);
   });
 

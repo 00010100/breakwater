@@ -88,10 +88,10 @@ export type SimEvent =
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
-  /** В эту машину попали. by — чья атака. */
-  | { type: "hurt"; by: string; cause: Cause; result: HitResult }
+  /** В эту машину попали. by — чья атака, slowed — какую долю хода сняло масло. */
+  | { type: "hurt"; by: string; cause: Cause; result: HitResult; slowed: number }
   /** Эта машина попала в машину target. */
-  | { type: "scored"; target: string; cause: Cause; result: HitResult }
+  | { type: "scored"; target: string; cause: Cause; result: HitResult; slowed: number }
   /** Пробой закончился, броня снова полная. */
   | { type: "repaired" };
 

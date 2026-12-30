@@ -3,9 +3,12 @@ import { Driver } from "../src/game/ai/driver";
 import { seeded } from "../src/game/ai/random";
 import { carOf, SHERSHEN } from "../src/game/content/cars";
 import { AUTOPILOT, type BotFight, LEVELS, RIVALS } from "../src/game/content/rivals";
+import { TRAPS } from "../src/game/content/weapons";
 import { Match, STARTER } from "../src/game/match";
-import { Meter, wallSeconds } from "../src/game/meter";
+import { launchAt, Meter, wallSeconds } from "../src/game/meter";
+import { localVelocity } from "../src/game/sim/car";
 import { Simulation } from "../src/game/sim/sim";
+import { layTrap } from "../src/game/sim/traps";
 import { createCommands } from "../src/game/sim/types";
 import { type Kit, KITS, median, num, referenceLap, soloLaps, table } from "./bench";
 
@@ -212,8 +215,48 @@ function levels(): void {
   table(["Трасса", "Уровень", "Все доехали", "Круг ботов в бою, с", "Среднее место игрока", "Побед", "Выстрелы", "Ловушки", "Попадания", "Пробои"], rows);
 }
 
+/** Масло на прямой: сколько секунд теряет машина к точке через 60 м после пятна. */
+function oil(): void {
+  console.log("### Масло на прямой, «Шершень», руль прямо\n");
+  const { track } = KITS[0];
+  const patch = TRAPS.oil;
+  const pass = (kmh: number, oiled: boolean) => {
+    const sim = new Simulation(track, [{ id: "solo", def: SHERSHEN, grid: { at: 20, offset: 0 } }, { id: "far", def: SHERSHEN, grid: { at: 300, offset: 0 } }]);
+    const [racer] = sim.racers;
+    const { car } = racer;
+    const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
+    if (oiled) sim.arsenal.traps.push(layTrap(track, [], { id: 1, def: patch, owner: "far", carWidth: SHERSHEN.width, x: x + fx * 10, y: y + fy * 10 }).trap);
+    launchAt(racer, kmh / 3.6);
+    const gas = createCommands();
+    const hold = { ...gas, brake: true };
+    const along = () => (car.x - x) * fx + (car.y - y) * fy;
+    // Передние колёса касаются пятна раньше середины машины.
+    const edge = 10 - patch.length / 2 - SHERSHEN.length * 0.31;
+    const at = [0, 0];
+    let drop = "–";
+    while (at[1] === 0) {
+      const from = along();
+      const was = localVelocity(car).forward;
+      sim.step([gas, hold]);
+      const to = along();
+      [edge, edge + 60].forEach((d, i) => {
+        if (from < d && to >= d) at[i] = sim.time - (to - d) / (to - from) / 60;
+      });
+      if (racer.events.some((e) => e.type === "hurt")) drop = `${num(was * 3.6, 0)} → ${num(localVelocity(car).forward * 3.6, 0)}`;
+    }
+    const speed = localVelocity(car).forward * 3.6;
+    sim.dispose();
+    return { time: at[1] - at[0], drop, speed };
+  };
+  const rows = [60, 80, 100, 124].map((kmh) => {
+    const [clean, wet] = [pass(kmh, false), pass(kmh, true)];
+    return [kmh, wet.drop, num(clean.time), num(wet.time), num(wet.time - clean.time), `${num(clean.speed, 0)} / ${num(wet.speed, 0)}`];
+  });
+  table(["Скорость, км/ч", "На пятне", "Чисто, с", "По маслу, с", "Потеря, с", "Скорость через 60 м, чисто / масло"], rows);
+}
+
 const PILOT_FIGHT: BotFight = { front: "rocket", trap: "oil", aim: 0.25, straightOnly: false, reserve: 0, tail: 0.6, recharge: 0, notice: 0.9 };
 
-const SECTIONS = { still, losses, wall, reference, tempo, levels };
+const SECTIONS = { still, losses, wall, reference, tempo, levels, oil };
 const asked = process.argv.slice(2).filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();

@@ -2,7 +2,7 @@ import { atan2, cos, hypot, sin } from "./math";
 import RAPIER from "@dimforge/rapier2d-compat";
 import { type CarDef, WALL } from "../content/cars";
 import type { GridSlot } from "../content/types";
-import { COMBAT, type Loadout, ROCKET, TRAPS } from "../content/weapons";
+import { COMBAT, type Loadout, type OilDef, ROCKET, TRAPS } from "../content/weapons";
 import type { Aim } from "./arsenal";
 import { clamp, type Condition, DEAD_END_SPEED, drive, localVelocity } from "./car";
 import { Fighter } from "./fighter";
@@ -181,6 +181,18 @@ export class Racer {
     return result;
   }
 
+  /** Колёса попали в масло. Возвращает, какую долю хода машина потеряла. null — масло не подействовало. */
+  slip(oil: OilDef): number | null {
+    if (!this.fighter.slip(oil)) return null;
+    const { forward } = localVelocity(this.car);
+    if (Math.abs(forward) < oil.slow) return 0;
+    // Боковая скорость остаётся: в повороте машину уносит наружу, но не разворачивает.
+    const j = -this.def.mass * forward * oil.loss;
+    this.body.applyImpulse({ x: sin(this.car.heading) * j, y: cos(this.car.heading) * j }, true);
+    this.readBody();
+    return oil.loss;
+  }
+
   /** Начало такта: возврат по команде, тяга, тормоз и сцепление. */
   applyCommands(cmd: Commands, dt: number): void {
     if (cmd.reset) this.returnToTrack();
@@ -204,7 +216,7 @@ export class Racer {
     return {
       grip: fighter.tyreGrip * (1 - (1 - dirt.grip) * this.dirt),
       speed: Math.min(1 - (1 - dirt.speed) * this.dirt, fighter.limit / maxSpeed),
-      thrust: scrapes ? WALL.thrust : 1,
+      thrust: Math.min(fighter.thrust, scrapes ? WALL.thrust : 1),
       scrape: scrapes ? WALL.friction : 0,
     };
   }

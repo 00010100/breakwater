@@ -1,4 +1,4 @@
-import { COMBAT, type Loadout } from "../content/weapons";
+import { COMBAT, type Loadout, type OilDef } from "../content/weapons";
 import type { StateIO } from "./state";
 import type { Denial, HitResult, SimEvent, Slot } from "./types";
 
@@ -23,6 +23,7 @@ export class Fighter {
   /** Секунд накоплено до следующего заряда. */
   private charging = 0;
   private grip = 1;
+  private pull = 1;
   private topSpeed = Infinity;
   private sinceSlowed = Infinity;
   private oilBlock = 0;
@@ -77,17 +78,23 @@ export class Fighter {
   }
 
   /** Наехала на масло. false — масло сейчас не действует. */
-  slip(grip: number, seconds: number, block: number): boolean {
+  slip(oil: OilDef): boolean {
     if (this.immune > 0 || this.oilBlock > 0) return false;
-    this.grip = grip;
-    this.slide = seconds;
-    this.oilBlock = block;
+    this.grip = oil.grip;
+    this.pull = oil.thrust;
+    this.slide = oil.slide;
+    this.oilBlock = oil.block;
     return true;
   }
 
   /** Доля бокового сцепления: на масле шины держат хуже. */
   get tyreGrip(): number {
     return this.slide > 0 ? this.grip : 1;
+  }
+
+  /** Доля тяги: ведущие колёса в масле буксуют. */
+  get thrust(): number {
+    return this.slide > 0 ? this.pull : 1;
   }
 
   /** Быстрее этого машина после пробоя не едет, м/с. */
@@ -105,6 +112,7 @@ export class Fighter {
     this.slide = io.num(this.slide);
     this.charging = io.num(this.charging);
     this.grip = io.num(this.grip);
+    this.pull = io.num(this.pull);
     this.topSpeed = io.num(this.topSpeed);
     this.sinceSlowed = io.num(this.sinceSlowed);
     this.oilBlock = io.num(this.oilBlock);

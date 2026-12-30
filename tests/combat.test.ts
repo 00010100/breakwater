@@ -2,9 +2,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Driver } from "../src/game/ai/driver";
 import { SHERSHEN } from "../src/game/content/cars";
 import { COMBAT, ROCKET, type TrapId, TRAPS } from "../src/game/content/weapons";
+import { launchAt } from "../src/game/meter";
 import { localVelocity } from "../src/game/sim/car";
 import { loadPhysics, SIM_DT, Simulation } from "../src/game/sim/sim";
 import { locate } from "../src/game/sim/track";
+import { layTrap } from "../src/game/sim/traps";
 import type { Commands, SimEvent } from "../src/game/sim/types";
 import { createCommands } from "../src/game/sim/types";
 import { track } from "./helpers";
@@ -173,6 +175,7 @@ describe("ракета", () => {
       target: "car1",
       cause: "rocket",
       result: "hit",
+      slowed: 0,
     });
   });
 
@@ -289,7 +292,7 @@ describe("броня", () => {
     racer.takeHit(100);
     range.run(COMBAT.breach.immunity - 0.05, () => gas);
     expect(racer.takeHit(45)).toBe("immune");
-    expect(racer.fighter.slip(oil.grip, oil.slide, oil.block)).toBe(false);
+    expect(racer.slip(oil)).toBeNull();
     range.run(0.1, () => gas);
     expect(racer.takeHit(45)).toBe("hit");
   });
@@ -336,7 +339,7 @@ describe("броня", () => {
       driver.drive(racer.car, racer.location, cmd);
       if (range.sim.time > COMBAT.lockSeconds) {
         if (racer.takeHit(100) === "breach") breaches += 1;
-        racer.fighter.slip(oil.grip, oil.slide, oil.block);
+        racer.slip(oil);
         slowest = Math.min(slowest, range.speed(0));
       }
       range.step(cmd);
@@ -349,55 +352,123 @@ describe("броня", () => {
 });
 
 describe("масло", () => {
-  /** Чистый проезд по маслу: ведущий бросил и уехал, второй едет следом. */
-  const crossing = (steer: number) => {
-    const range = new Range([{ at: 60 }, { at: 10 }]);
-    range.step(trap, hold);
-    const [patch] = range.sim.arsenal.traps;
-    let slid = 0;
-    let drift = 0;
-    for (let i = 0; i < seconds(4); i++) {
-      const { car, fighter } = range.cars[1];
-      const close = patch.x - car.x < 4;
-      range.step(gas, { ...gas, steer: close ? steer : 0 });
-      if (fighter.slide > 0) slid += SIM_DT;
-      if (slid > 0 && slid < 1.2) drift = Math.max(drift, Math.abs(localVelocity(car).lateral));
+  /** Машина на прямой с заданной скоростью, впереди чужие пятна. Едет, пока не пройдёт 60 м после первого. */
+  const crossing = ({ kmh = 100, patches = [{}] as { along?: number; across?: number }[], steer = 0, owner = "car1" } = {}) => {
+    const range = new Range([{ at: 20 }, { at: 160 }]);
+    const { sim, cars } = range;
+    const [racer] = cars;
+    const { car } = racer;
+    const [fx, fy, x, y] = [Math.sin(car.heading), Math.cos(car.heading), car.x, car.y];
+    for (const { along = 10, across = 0 } of patches) {
+      const drop = { id: 90 + sim.arsenal.traps.length, def: oil, owner, carWidth: SHERSHEN.width, x: x + fx * along + fy * across, y: y + fy * along - fx * across };
+      sim.arsenal.traps.push(layTrap(track, [], drop).trap);
     }
-    return { slid, drift, armour: range.cars[1].fighter.armour };
+    launchAt(racer, kmh / 3.6);
+    const run = { hits: [] as { slowed: number }[], before: 0, after: 0, slid: 0, drift: 0, time: Infinity, racer };
+    // Передние колёса касаются пятна раньше середины машины.
+    const edge = 10 - oil.length / 2 - SHERSHEN.length * 0.31;
+    let entered = Infinity;
+    while (run.time === Infinity && sim.time < 14) {
+      const was = localVelocity(car).forward;
+      const d0 = (car.x - x) * fx + (car.y - y) * fy;
+      range.step({ ...gas, steer: d0 > edge ? steer : 0 });
+      const d1 = (car.x - x) * fx + (car.y - y) * fy;
+      const passed = (d: number) => sim.time - SIM_DT * ((d1 - d) / (d1 - d0));
+      if (d0 < edge && d1 >= edge) entered = passed(edge);
+      if (d0 < edge + 60 && d1 >= edge + 60) run.time = passed(edge + 60) - entered;
+      for (const e of racer.events) {
+        if (e.type !== "hurt") continue;
+        if (run.hits.length === 0) [run.before, run.after] = [was, localVelocity(car).forward];
+        run.hits.push(e);
+      }
+      if (racer.fighter.slide > 0) run.slid += SIM_DT;
+      if (run.hits.length > 0) run.drift = Math.max(run.drift, Math.abs(localVelocity(car).lateral));
+      if (steer !== 0 && run.slid > 0.6) break;
+    }
+    return run;
   };
 
-  it("прямо проехать можно спокойно, в повороте машину сносит", () => {
-    const straight = crossing(0);
-    const turning = crossing(1);
-    expect(straight.slid).toBeCloseTo(oil.slide, 1);
-    expect(straight.drift).toBeLessThan(0.2);
-    expect(turning.drift).toBeGreaterThan(3);
-    expect(turning.armour).toBe(100);
+  it("на прямой без руля сразу снимает 18 % хода и на 0,9 с ослабляет тягу", () => {
+    const { hits, before, after, slid, drift, racer } = crossing();
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ cause: "oil", result: "hit", slowed: 0.18 });
+    expect(after / before).toBeCloseTo(1 - oil.loss, 2);
+    expect(slid).toBeCloseTo(0.9, 1);
+    expect(drift).toBeLessThan(0.2);
+    expect(racer.fighter.armour).toBe(100);
   });
 
-  it("повторно действует не раньше чем через 1,5 с", () => {
+  it("к точке через 60 м стоит 0,35–0,65 с на любой гоночной скорости", () => {
+    for (const kmh of [80, 100, 124]) {
+      const lost = crossing({ kmh }).time - crossing({ kmh, patches: [] }).time;
+      expect(lost, `${kmh} км/ч`).toBeGreaterThan(0.35);
+      expect(lost, `${kmh} км/ч`).toBeLessThan(0.65);
+    }
+  });
+
+  it("в повороте уносит наружу, но не разворачивает", () => {
+    const wet = crossing({ steer: 1 });
+    const dry = crossing({ steer: 1, patches: [] });
+    expect(wet.drift).toBeGreaterThan(dry.drift + 1);
+    expect(Math.abs(wet.racer.car.yawRate)).toBeLessThan(2.5);
+  });
+
+  it("одним бортом, всеми колёсами и по двум пятнам подряд — срабатывает один раз и одинаково", () => {
+    const full = crossing();
+    const half = crossing({ patches: [{ across: oil.width / 2 + 0.5 }] });
+    const two = crossing({ patches: [{}, { along: 14 }] });
+    for (const run of [half, two]) {
+      expect(run.hits).toHaveLength(1);
+      expect(run.time).toBeCloseTo(full.time, 2);
+    }
+  });
+
+  it("на полном ходу пятно не проскочить", () => {
+    expect(crossing({ kmh: 160 }).hits).toHaveLength(1);
+  });
+
+  it("своё масло на хозяина не действует", () => {
+    expect(crossing({ owner: "car0" }).hits).toEqual([]);
+  });
+
+  it("медленнее 15 км/ч только слабеет тяга", () => {
+    const range = new Range([{ at: 60 }, { at: 40 }]);
+    const [, racer] = range.cars;
+    launchAt(racer, 14 / 3.6);
+    expect(racer.slip(oil)).toBe(0);
+    expect(range.speed(1)).toBeCloseTo(14 / 3.6, 3);
+    expect(racer.fighter.thrust).toBe(oil.thrust);
+  });
+
+  it("пара «машина — пятно» срабатывает один раз, даже если в пятне остановиться", () => {
+    const range = new Range([{ at: 40 }, { at: 80 }]);
+    range.step(hold, trap);
+    const [patch] = range.sim.arsenal.traps;
+    [patch.x, patch.y] = [range.cars[0].car.x, range.cars[0].car.y];
+    const [events] = range.run(oil.life - 0.2, () => hold);
+    expect(hurts(events)).toHaveLength(1);
+  });
+
+  it("другое пятно действует не раньше чем через 1,5 с", () => {
     const range = new Range([{ at: 60 }, { at: 40 }]);
     const [, { fighter }] = range.cars;
-    expect(fighter.slip(oil.grip, oil.slide, oil.block)).toBe(true);
+    expect(fighter.slip(oil)).toBe(true);
     range.run(1.4, () => hold);
     expect(fighter.slide).toBe(0);
-    expect(fighter.slip(oil.grip, oil.slide, oil.block)).toBe(false);
+    expect(fighter.slip(oil)).toBe(false);
     range.run(0.15, () => hold);
-    expect(fighter.slip(oil.grip, oil.slide, oil.block)).toBe(true);
+    expect(fighter.slip(oil)).toBe(true);
   });
 
-  it("лежит 5 секунд и не действует на хозяина", () => {
+  it("лежит 5 секунд, стоит один заряд и 4 секунды перезарядки", () => {
     const range = new Range([{ at: 40 }]);
+    const [{ fighter }] = range.cars;
+    const before = fighter.energy;
     range.step(trap);
-    const [patch] = range.sim.arsenal.traps;
-    const [racer] = range.cars;
-    const back = racer.car.x - patch.x;
-    expect(back).toBeGreaterThan(SHERSHEN.length / 2 + oil.length / 2);
-    patch.x = racer.car.x;
-    patch.y = racer.car.y;
-    const [events] = range.run(oil.life - 0.1, () => hold);
+    expect(before - fighter.energy).toBe(1);
+    expect(fighter.cooldown.rear).toBeCloseTo(4, 1);
+    range.run(oil.life - 0.1, () => hold);
     expect(range.sim.arsenal.traps).toHaveLength(1);
-    expect(hurts(events)).toEqual([]);
     range.run(0.2, () => hold);
     expect(range.sim.arsenal.traps).toEqual([]);
   });
@@ -413,7 +484,7 @@ describe("мина", () => {
     range.run(mine.arm - 0.05, () => hold);
     expect(fighter.armour).toBe(100);
     const log = range.run(0.1, () => hold);
-    expect(hurts(log[1])).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit" }]);
+    expect(hurts(log[1])).toEqual([{ type: "hurt", by: "car0", cause: "mine", result: "hit", slowed: 0 }]);
     expect(fighter.armour).toBe(55);
     expect(range.sim.arsenal.traps).toEqual([]);
   });

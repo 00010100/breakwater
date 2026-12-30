@@ -10,7 +10,7 @@ export const MODULE_NAME: Record<ModuleId, string> = { rocket: "Ракета", s
 export const MODULE_TEXT: Record<ModuleId, string> = {
   rocket: `Летить прямо на ${ROCKET.range} м, знімає ${ROCKET.damage} броні.`,
   shotgun: `${SHOTGUN.pellets} заряди віялом на ${SHOTGUN.range} м, по ${SHOTGUN.damage} броні кожен. Впритул сильніший.`,
-  oil: `Слизька пляма на ${TRAPS.oil.life} секунд. У повороті суперника зносить.`,
+  oil: `Слизька пляма на ${TRAPS.oil.life} секунд. Знімає ${Math.round(TRAPS.oil.loss * 100)} % швидкості, у повороті зносить.`,
   mine: `Чекає на дорозі ${TRAPS.mine.life} секунд. Вибух знімає ${TRAPS.mine.damage} броні.`,
 };
 

@@ -1023,6 +1023,36 @@ button:focus-visible {
   color: var(--ink);
 }
 
+/* После масла: сколько сцепления уже вернулось. */
+.grip {
+  position: absolute;
+  top: calc(20% + 48px);
+  left: 50%;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--panel);
+  font: 600 13px/1 var(--font);
+  transform: translateX(-50%);
+}
+
+.grip.on {
+  display: flex;
+}
+
+.grip .bar {
+  width: 90px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.grip .bar i {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+}
+
 /* Отсчёт перед стартом. */
 .lights {
   position: absolute;

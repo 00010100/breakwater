@@ -6,6 +6,8 @@ import { type Particles, type SkidMarks, SPRITE } from "./particles";
 
 /** Боковая скорость, с которой шины начинают дымить и чертить, м/с. */
 const SLIDE = { from: 1.6, full: 5 };
+/** Сила следа, который тянется за колёсами из масла. */
+const OILY = 0.9;
 /** Замедление, с которого колёса чертят прямо, м/с². */
 const LOCK = 11;
 
@@ -55,7 +57,7 @@ export class DriveEffects {
     skids.tick(dt);
     if (dt <= 0) return;
     poses.forEach((c, i) => {
-      const { car, location, dirt, def } = sim.racers[i];
+      const { car, location, dirt, def, fighter } = sim.racers[i];
       const { wheel: tyre } = shapeOf(def.id);
       const s = Math.sin(c.heading);
       const k = Math.cos(c.heading);
@@ -70,7 +72,8 @@ export class DriveEffects {
       for (const q of [-1, 1]) {
         const at = wheel(q * tyre.x, -tyre.z);
         // На грунте чёрных следов нет, там пыль.
-        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, dirt > 0.4 ? 0 : force);
+        const trace = fighter.slide > 0 && forward > 2 ? Math.max(force, OILY) : force;
+        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, dirt > 0.4 ? 0 : trace);
       }
 
       // Дым копится по времени: при любой частоте кадров его одинаково.

@@ -27,7 +27,7 @@ export interface ShotgunDef {
   radius: number;
 }
 
-/** Задний модуль: скользкое пятно вдоль дороги. */
+/** Задний модуль: скользкое пятно вдоль дороги. Действует один раз, на первом же колесе. */
 export interface OilDef {
   kind: "oil";
   cooldown: number;
@@ -35,9 +35,14 @@ export interface OilDef {
   width: number;
   length: number;
   life: number;
-  /** Какая доля бокового сцепления остаётся. */
-  grip: number;
+  /** Какую долю продольной скорости машина теряет сразу. */
+  loss: number;
+  /** Медленнее этого, м/с, скорость сразу не падает. */
+  slow: number;
+  /** Сколько секунд колёса в масле и какие доли тяги и бокового сцепления остаются. */
   slide: number;
+  thrust: number;
+  grip: number;
   /** Столько секунд с попадания новое масло на машину не действует. */
   block: number;
 }
@@ -93,7 +98,7 @@ export const FRONTS: { readonly rocket: RocketDef; readonly shotgun: ShotgunDef 
 };
 
 export const TRAPS: { readonly oil: OilDef; readonly mine: MineDef } = {
-  oil: { kind: "oil", cooldown: 4, width: 3, length: 5, life: 5, grip: 0.55, slide: 0.7, block: 1.5 },
+  oil: { kind: "oil", cooldown: 4, width: 3, length: 5, life: 5, loss: 0.18, slow: 15 / 3.6, slide: 0.9, thrust: 0.45, grip: 0.55, block: 1.5 },
   mine: { kind: "mine", cooldown: 5, damage: 45, radius: 3, arm: 0.6, life: 10, limit: 2 },
 };
 

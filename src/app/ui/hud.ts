@@ -1,4 +1,4 @@
-import type { Loadout } from "../../game/content/weapons";
+import { type Loadout, TRAPS } from "../../game/content/weapons";
 import type { RaceLike } from "../../game/match";
 import { localVelocity } from "../../game/sim/car";
 import { gapSeconds } from "../../game/sim/standings";
@@ -17,12 +17,14 @@ import { WeaponHud } from "./weapons";
 import { MODULE_NAME } from "./words";
 
 /** В нас попали. */
-const HURT: Record<Cause, string> = {
+const HURT: Record<Exclude<Cause, "oil">, string> = {
   rocket: "Влучила ракета",
   shotgun: "Дістали з дробовика",
   mine: "Підірвалися на міні",
-  oil: "Слизько!",
 };
+
+/** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
+const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
 
 /** Сколько секунд держать короткое сообщение. */
 const NOTE_SECONDS = 1.4;
@@ -52,6 +54,9 @@ export class Hud {
   private readonly net: HTMLElement;
   private readonly rows: Row[];
   private readonly note: HTMLElement;
+  /** Сцепление возвращается после масла. */
+  private readonly grip: HTMLElement;
+  private readonly gripFill: HTMLElement;
   private readonly lights: HTMLElement;
   private readonly stats: HTMLElement;
   private readonly keys: HTMLElement;
@@ -100,6 +105,9 @@ export class Hud {
     this.net = el("div", "net", corner);
 
     this.note = el("div", "note", root);
+    this.grip = el("div", "grip", root);
+    el("span", "", this.grip, "Зчеплення");
+    this.gripFill = el("i", "", el("div", "bar", this.grip));
     this.lights = el("div", "lights", root);
 
     this.keys = el("div", "keys", root);
@@ -184,7 +192,7 @@ export class Hud {
       }
       if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");
       if (e.type === "hurt" && e.result === "hit") {
-        this.say(`${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
+        this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
       if (e.type === "scored" && e.result !== "immune") {
         const what = e.result === "breach" ? "Пробій" : e.cause === "oil" ? "На мастилі" : "Влучання";
@@ -224,6 +232,9 @@ export class Hud {
       this.showTable(match);
       this.weapons.frame(match, frameSeconds);
     }
+    const slide = player.fighter.slide;
+    this.grip.classList.toggle("on", slide > 0);
+    if (slide > 0) this.gripFill.style.width = `${Math.round((1 - slide / TRAPS.oil.slide) * 100)}%`;
     const teaching = this.teach && race.time < KEYS_SECONDS;
     this.root.classList.toggle("teach", teaching);
 

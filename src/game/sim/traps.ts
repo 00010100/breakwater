@@ -20,6 +20,8 @@ export interface Trap {
   halfWidth: number;
   /** Секунды с момента сброса. */
   age: number;
+  /** Кто уже заезжал в масло, по биту на машину: второй раз то же пятно на неё не действует. */
+  met: number;
 }
 
 /** Не ближе этого от края дороги до середины ловушки. */
@@ -132,6 +134,7 @@ export function layTrap(
     location: locate(track, x, y),
     halfWidth,
     age: 0,
+    met: 0,
   };
   return { trap, removed };
 }
