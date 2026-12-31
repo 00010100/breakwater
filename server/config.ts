@@ -8,6 +8,8 @@ export interface Config {
   webDir: string;
   /** Адреса прокси через запятую: только от них сервер принимает адрес игрока в X-Forwarded-For. */
   trustProxy: string;
+  /** Без свежей проверенной копии схему базы не менять. На своём компьютере выключено. */
+  requireBackup: boolean;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -20,5 +22,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     botToken: (env.TELEGRAM_BOT_TOKEN ?? "").trim(),
     webDir: env.WEB_DIR ?? "",
     trustProxy: env.TRUST_PROXY ?? "",
+    requireBackup: env.REQUIRE_BACKUP === "1",
   };
 }

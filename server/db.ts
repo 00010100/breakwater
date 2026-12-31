@@ -24,16 +24,38 @@ export async function transaction<T>(db: Db, work: (q: Queries) => Promise<T>): 
   }
 }
 
-/** Довести базу до текущей схемы. Два сервера одновременно не помешают друг другу. */
-export async function migrate(db: Db): Promise<void> {
+/** Копия, снятая раньше этого, перед сменой схемы уже не годится, часы. */
+const BACKUP_FRESH_HOURS = 36;
+
+/** Базу с прогрессом игроков нельзя менять без проверенной копии. */
+export class NoBackup extends Error {}
+
+/** Есть ли свежая копия этой схемы: запись о ней оставляет deploy/backup.sh после проверки. */
+async function backedUp(q: Queries, schema: string): Promise<boolean> {
+  const { rows: found } = await q.query<{ log: string | null }>("select to_regclass('backup_log')::text as log");
+  if (!found[0].log) return false;
+  const { rowCount } = await q.query("select 1 from backup_log where schema = $1 and taken_at > now() - make_interval(hours => $2)", [schema, BACKUP_FRESH_HOURS]);
+  return rowCount! > 0;
+}
+
+/**
+ * Довести базу до текущей схемы. Два сервера одновременно не помешают друг другу.
+ * guarded — в базе живой прогресс: без проверенной копии схему не трогаем.
+ */
+export async function migrate(db: Db, guarded = false): Promise<void> {
   await transaction(db, async (q) => {
     await q.query("select pg_advisory_xact_lock(7007)");
     await q.query("create table if not exists migrations (name text primary key, applied_at timestamptz not null default now())");
     const { rows } = await q.query<{ name: string }>("select name from migrations");
-    const done = new Set(rows.map((r) => r.name));
-    for (const [path, sql] of Object.entries(MIGRATIONS).sort(([a], [b]) => a.localeCompare(b))) {
-      const name = path.split("/").pop()!;
-      if (done.has(name)) continue;
+    const done = rows.map((r) => r.name).sort();
+    const wanted = Object.entries(MIGRATIONS)
+      .map(([path, sql]) => ({ name: path.split("/").pop()!, sql }))
+      .filter(({ name }) => !done.includes(name))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (guarded && done.length > 0 && wanted.length > 0 && !(await backedUp(q, done.at(-1)!))) {
+      throw new NoBackup(`Схема базы должна измениться (${wanted.map((m) => m.name).join(", ")}), а свежей проверенной копии нет.`);
+    }
+    for (const { name, sql } of wanted) {
       await q.query(sql);
       await q.query("insert into migrations (name) values ($1)", [name]);
     }

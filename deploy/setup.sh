@@ -62,6 +62,7 @@ read -r last result 2>/dev/null < "\$state" || { last=; result=0; }
 [[ \$result != ok && \$result -lt 3 ]] || exit 0
 echo "\$commit \$((result + 1))" > "\$state"
 echo "Выкладываю \${commit:0:7}, попытка \$((result + 1)) из 3"
+/usr/local/bin/$APP-backup deploy || echo "Копия не получилась: версия, которая меняет базу, не запустится"
 dokku git:sync --build $APP $REPO "\$commit"
 echo "\$commit ok" > "\$state"
 echo "Готово: \${commit:0:7}"
@@ -90,6 +91,12 @@ OnUnitInactiveSec=1min
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
+
+# ─── Копии базы ───────────────────────────────────────────────────────────
+raw=${REPO%.git}
+raw=${raw/github.com/raw.githubusercontent.com}/$BRANCH/deploy/backup.sh
+wget -qO /tmp/$APP-backup.sh "$raw" || die "не скачался $raw"
+bash /tmp/$APP-backup.sh
 
 say "Первая сборка, это несколько минут"
 systemctl stop $APP-deploy.timer 2>/dev/null || true

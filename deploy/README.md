@@ -13,7 +13,7 @@ bash setup.sh game.example.com you@example.com
 
 Почта нужна Let's Encrypt, чтобы выдать сертификат. Плагин при этом сам принимает его [условия](https://letsencrypt.org/repository/) от вашего имени.
 
-[Скрипт](setup.sh) ставит Dokku, создаёт приложение `breakwater` и базу `breakwater-db` (PostgreSQL 17), включает автодеплой, собирает игру и получает сертификат. В конце он пишет «Готово» и адрес. Если он остановился, последняя строка говорит почему: поправьте и запустите ту же команду ещё раз, готовое он пропустит.
+[Скрипт](setup.sh) ставит Dokku, создаёт приложение `breakwater` и базу `breakwater-db` (PostgreSQL 17), включает автодеплой и копии базы, собирает игру и получает сертификат. В конце он пишет «Готово» и адрес. Если он остановился, последняя строка говорит почему: поправьте и запустите ту же команду ещё раз, готовое он пропустит.
 
 ## Автодеплой
 
@@ -47,11 +47,34 @@ dokku letsencrypt:enable breakwater           # выдать сертифика�
 
 ```bash
 dokku postgres:connect breakwater-db          # psql
-dokku postgres:export breakwater-db > breakwater.dump
-dokku postgres:import breakwater-db < breakwater.dump
 ```
 
-Копии по расписанию скрипт не делает.
+### Копии
+
+[backup.sh](backup.sh) ставит копирование: каждый день в 04:10 и перед каждой выкладкой. Новый сервер получает его вместе с `setup.sh`, на уже работающем запустите от root один раз:
+
+```bash
+wget -O backup.sh https://raw.githubusercontent.com/00010100/breakwater/stage-1-driving/deploy/backup.sh
+bash backup.sh
+```
+
+Игру он не останавливает. Каждая копия сразу восстанавливается во временный отдельный PostgreSQL без сети и сравнивается с базой: число строк в каждой таблице, содержимое профилей, сумма денег. Не сошлось — копия не засчитана. Хранятся 14 ежедневных и 10 сделанных перед выкладкой, в `/var/backups/breakwater`. Это тот же диск, поэтому время от времени забирайте свежую копию к себе.
+
+```bash
+breakwater-backup                             # сделать копию сейчас
+ls -lh /var/backups/breakwater                # какие есть
+journalctl -u breakwater-backup -n 50         # как прошла последняя
+```
+
+**Обновление схемы.** Версия игры, которая меняет таблицы, не запустится, если за последние 36 часов нет проверенной копии: сервер останется на прежней версии, а в `dokku logs breakwater` будет сказано почему. После `bash backup.sh` таймер выложит её сам.
+
+**Вернуть базу из копии.** Всё, что записано после копии, пропадёт, поэтому сначала снимите свежую.
+
+```bash
+dokku ps:stop breakwater
+dokku postgres:import breakwater-db < /var/backups/breakwater/<файл>.dump
+dokku ps:start breakwater
+```
 
 ## Telegram
 

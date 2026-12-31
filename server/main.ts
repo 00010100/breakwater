@@ -2,7 +2,7 @@ import { TRACKS } from "../src/game/content/tracks";
 import { loadPhysics } from "../src/game/sim/sim";
 import { buildApp } from "./app";
 import { readConfig } from "./config";
-import { migrate, openDb } from "./db";
+import { migrate, NoBackup, openDb } from "./db";
 import { kitOf } from "./jobs";
 import { WorkerJudge } from "./judge";
 
@@ -18,8 +18,12 @@ const db = openDb(config.databaseUrl);
 db.on("error", (error) => console.error("База:", error.message));
 
 try {
-  await migrate(db);
+  await migrate(db, config.requireBackup);
 } catch (error) {
+  if (error instanceof NoBackup) {
+    console.error(`${error.message} Прежняя версия работает дальше. На сервере от root: bash backup.sh, описание в deploy/README.md.`);
+    process.exit(1);
+  }
   const { code, message } = error as { code?: string; message: string };
   console.error(`Не могу подключиться к PostgreSQL (${new URL(config.databaseUrl).host}): ${code ?? message}`);
   console.error("Запусти базу: docker compose up -d. Другой адрес задаётся в .env, DATABASE_URL.");
