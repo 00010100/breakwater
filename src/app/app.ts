@@ -190,6 +190,7 @@ export function startApp(root: HTMLElement): void {
       const match = new Match(road, Date.now() % 1e6, profile.setup, routes);
       const view = renderer.loadRace(match, world, settings.camera);
       view.setReach(settings.distance);
+      view.setTied(settings.tied);
       view.dynamic = settings.dynamic;
       stage?.match.sim.dispose();
       dropTrial();
@@ -985,6 +986,11 @@ export function startApp(root: HTMLElement): void {
       stage?.view.setReach(settings.distance, session.running || table.race !== null);
       if (live) cameraSheet.sync(settings, simpleNow());
       else refresh();
+    },
+    setTied(on: boolean): void {
+      settings.tied = on;
+      stage?.view.setTied(on);
+      refresh();
     },
     setDynamic(on: boolean): void {
       settings.dynamic = on;

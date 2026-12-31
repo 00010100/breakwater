@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
-import { CAMERA_MODES, type CameraMode, CameraRig, DISTANCES, freeDistance, type Guard, nextCamera, snapDistance } from "../src/game/render/camera";
+import { CAMERA_MODES, type CameraMode, CameraRig, type CameraSubject, DISTANCES, freeDistance, type Guard, nextCamera, snapDistance } from "../src/game/render/camera";
+import { CarHold } from "../src/game/render/carHold";
 import { cameraSubject } from "../src/game/render/subject";
 import { CARS } from "../src/game/content/cars";
 import { loadoutOf } from "../src/game/content/upgrades";
@@ -16,11 +17,13 @@ const screens: [number, number][] = [
   [844, 390],
   [1366, 768],
 ];
-describe.each(CAMERA_MODES)("камера %s", (mode) => {
-  it.each(screens)("на %i×%i видно дорогу на 1,2 с вперёд по всему кругу", (w, h) => {
+/** За сколько секунд видно дорогу. Самый крупный вид держит машину почти посередине и видит меньше. */
+const sightOf = (mode: CameraMode, tied: boolean) => (mode === "iso" && tied ? 0.95 : 1.2);
+describe.each(CAMERA_MODES.flatMap((mode) => [[mode, true], [mode, false]] as const))("камера %s, привязана: %s", (mode, tied) => {
+  it.each(screens)("на %i×%i видно дорогу вперёд по всему кругу", (w, h) => {
     for (const route of [MAIN, "long"]) {
       const branch = track.branches.find((b) => b.id === route);
-      const rig = new CameraRig(mode);
+      const rig = Object.assign(new CameraRig(mode), { tied });
       rig.setAspect(w / h);
       const p = new THREE.Vector3();
       let worst = { edge: 0, at: 0 };
@@ -31,9 +34,9 @@ describe.each(CAMERA_MODES)("камера %s", (mode) => {
         started = true;
         rig.update(subject, 1 / 60);
 
-        // Точка дороги, где машина будет через 1,2 с.
+        // Точка дороги, где машина скоро будет.
         let { path, s } = sim.location;
-        s += Math.hypot(sim.car.vx, sim.car.vy) * 1.2;
+        s += Math.hypot(sim.car.vx, sim.car.vy) * sightOf(mode, tied);
         const on = track.branches.find((b) => b.id === path);
         if (on && s > on.path.length) {
           s = on.to + s - on.path.length;
@@ -57,8 +60,8 @@ describe.each(CAMERA_MODES)("камера %s", (mode) => {
 });
 
 /** Как движется картинка за круг: поворот, скорость и её рывки. */
-function motion(mode: CameraMode, route: string, distance = 1) {
-  const rig = new CameraRig(mode);
+function motion(mode: CameraMode, route: string, distance = 1, tied = true) {
+  const rig = Object.assign(new CameraRig(mode), { tied });
   rig.reach = distance;
   const view = new THREE.Vector3();
   const at = new THREE.Vector3();
@@ -90,7 +93,7 @@ function motion(mode: CameraMode, route: string, distance = 1) {
 
 describe("камера не укачивает", () => {
   it.each(["iso", "calm", "far", "top"] as const)("%s не вращает мир", (mode) => {
-    expect(motion(mode, "long").turn).toBeLessThan(0.001);
+    for (const tied of [true, false]) expect(motion(mode, "long", 1, tied).turn).toBeLessThan(0.001);
   });
 
   it("плавный поворот заметно медленнее быстрого", () => {
@@ -103,11 +106,11 @@ describe("камера не укачивает", () => {
 
   it.each(["iso", "chase", "calm", "slow"] as const)("%s: на развилке и в заносе кадр не дёргается", (mode) => {
     // Скачок скорости картинки за один кадр, м/с.
-    for (const route of [MAIN, "long"]) expect(motion(mode, route).jerk).toBeLessThan(1.5);
+    for (const route of [MAIN, "long"]) for (const tied of [true, false]) expect(motion(mode, route, 1, tied).jerk).toBeLessThan(1.5);
   });
 
   it.each(DISTANCES.map((d) => [d.name, d.value] as const))("вид сзади на дистанции «%s» едет так же ровно", (_, distance) => {
-    for (const route of [MAIN, "long"]) expect(motion("chase", route, distance).jerk).toBeLessThan(1.6);
+    for (const route of [MAIN, "long"]) for (const tied of [true, false]) expect(motion("chase", route, distance, tied).jerk).toBeLessThan(1.6);
   });
 
   it.each(["iso", "chase", "calm"] as const)("%s: удар в борт двигает машину по экрану, а не мир", (mode) => {
@@ -134,6 +137,77 @@ describe("камера не укачивает", () => {
       mode = nextCamera(mode);
     } while (mode !== CAMERA_MODES[0]);
     expect(seen).toEqual(["iso", "chase", "calm", "far", "top", "slow", "turn"]);
+  });
+});
+
+describe("привязка к машине", () => {
+  interface Ball { x: number; y: number; vx: number; vy: number }
+  /** Точка едет за машиной seconds секунд. push меняет скорость или место машины, step — длина кадра. */
+  const follow = (push: (t: number, car: Ball, frame: number) => void, seconds = 2, step = 1 / 60) => {
+    const car: Ball = { x: 0, y: 0, vx: 0, vy: 30 };
+    const hold = new CarHold();
+    hold.snap(car as CameraSubject);
+    return Array.from({ length: Math.round(seconds / step) }, (_, i) => {
+      push(i * step, car, i);
+      car.x += car.vx * step;
+      car.y += car.vy * step;
+      hold.update(car as CameraSubject, step);
+      return { x: hold.x, y: hold.y, off: { x: hold.x - car.x, y: hold.y - car.y } };
+    });
+  };
+  const far = (path: ReturnType<typeof follow>) => Math.max(...path.map((q) => Math.hypot(q.off.x, q.off.y)));
+
+  it("на прямой отставания нет, на торможении и в шпильке оно меньше полуметра", () => {
+    expect(far(follow(() => undefined))).toBeLessThan(1e-6);
+    expect(far(follow((t, car) => (car.vy = Math.max(16, 30 - 14 * t))))).toBeLessThan(0.25);
+    // Радиус 14 м на 58 км/ч.
+    expect(far(follow((t, car) => Object.assign(car, { vx: 16 * Math.sin((16 / 14) * t), vy: 16 * Math.cos((16 / 14) * t) }), 4).slice(60))).toBeLessThan(0.32);
+  });
+
+  it("удар о борт проходит мягко, один раз и без качания обратно", () => {
+    const path = follow((_, car, i) => i === 30 && Object.assign(car, { vx: -8, vy: 22 }));
+    expect(far(path)).toBeLessThan(0.6);
+    // Отстаёт всё время в одну сторону и через полсекунды снова на машине.
+    expect(Math.min(...path.slice(31).map((q) => q.off.x))).toBeGreaterThan(-0.001);
+    expect(Math.hypot(path[62].off.x, path[62].off.y)).toBeLessThan(0.1);
+    // Скорость картинки за кадр меняется меньше чем на четверть того, на сколько изменилась скорость машины.
+    const speed = path.slice(1).map((q, i) => ({ x: (q.x - path[i].x) * 60, y: (q.y - path[i].y) * 60 }));
+    expect(Math.max(...speed.slice(1).map((v, i) => Math.hypot(v.x - speed[i].x, v.y - speed[i].y)))).toBeLessThan(0.28 * Math.hypot(8, 8));
+  });
+
+  it("машину переставили на три метра: точка доезжает плавно и не проскакивает", () => {
+    const path = follow((_, car, i) => i === 30 && (car.x += 3)).slice(30);
+    expect(path[0].off.x).toBeLessThan(-2.6);
+    expect(Math.max(...path.map((q) => q.off.x))).toBeLessThan(0.001);
+    expect(Math.abs(path[45].off.x)).toBeLessThan(0.1);
+  });
+
+  it("дрожание машины у борта до кадра почти не доходит", () => {
+    const path = follow((_, car, i) => (car.x += i % 2 ? 0.06 : -0.06));
+    const xs = path.slice(30).map((q) => q.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(0.02);
+  });
+
+  it("на 30, 60 и 120 кадрах едет одинаково, а на паузе стоит", () => {
+    const turn = (t: number, car: Ball) => Object.assign(car, { vx: 20 * Math.sin(t), vy: 20 * Math.cos(t) });
+    const [a, b, c] = [30, 60, 120].map((fps) => follow(turn, 2, 1 / fps).at(-1)!.off);
+    for (const q of [a, c]) expect(Math.hypot(q.x - b.x, q.y - b.y)).toBeLessThan(0.05);
+    const hold = new CarHold();
+    const car = { x: 5, y: 5, vx: 20, vy: 0 } as CameraSubject;
+    hold.snap(car);
+    for (let i = 0; i < 60; i++) hold.update(car, 1 / 60);
+    expect([hold.x, hold.y]).toEqual([5, 5]);
+  });
+
+  it.each(["iso", "chase", "calm", "far", "top", "slow", "turn"] as const)("%s: занос и полёт с трамплина кадр не поворачивают и не качают", (mode) => {
+    const racer = driveLaps(1);
+    const look = (heading: number, z: number) => {
+      const rig = new CameraRig(mode);
+      rig.snap(cameraSubject(track, racer));
+      for (let i = 1; i <= 20; i++) rig.update(cameraSubject(track, racer, { ...racer.car, x: racer.car.x + (racer.car.vx * i) / 60, y: racer.car.y + (racer.car.vy * i) / 60, heading: racer.car.heading + heading, z }), 1 / 60);
+      return rig.camera.matrixWorld.toArray();
+    };
+    expect(look(0.6, 1.2)).toEqual(look(0, 0));
   });
 });
 
@@ -232,16 +306,18 @@ describe("дистанция вида сзади", () => {
 
 /** Крупные виды в гонке с соперниками на самой быстрой машине. */
 describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные виды: %s", (_, { track, routes }) => {
-  it("машина в кадре, поворот видно заранее, камера сзади не выходит за дорогу", () => {
+  it.each([["привязана", true], ["едет сама", false]] as const)("камера %s: машина в кадре, поворот видно заранее, вид сзади не выходит за дорогу", (_, tied) => {
     const fastest = CARS.reduce((a, b) => (b.maxSpeed > a.maxSpeed ? b : a));
     const match = new Match(track, 5, { car: fastest, loadout: loadoutOf("rocket", "mine") }, routes);
     const { sim, player } = match;
-    const rigs = [new CameraRig("iso"), ...DISTANCES.map((d) => Object.assign(new CameraRig("chase"), { reach: d.value }))];
+    const rigs = [Object.assign(new CameraRig("iso"), { tied }), ...DISTANCES.map((d) => Object.assign(new CameraRig("chase"), { reach: d.value, tied }))];
     const p = new THREE.Vector3();
     const tilt = new Set<string>();
     /** Куда смотрела каждая камера сзади в прошлом кадре и самый резкий поворот вверх-вниз за кадр. */
     const pitch: number[] = [];
     let nod = 0;
+    /** Как далеко машина уходила со своего места, доли кадра. */
+    const worst = { iso: 0, chase: 0 };
     let started = false;
     drive(match, 5, true, () => {
       if (sim.countdown > 0) return false;
@@ -249,21 +325,23 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
       const jump = !started || player.events.some((e) => e.type === "return");
       started = true;
       const { car, location } = player;
-      let { path, s } = location;
-      s += Math.hypot(car.vx, car.vy) * 1.1;
-      const branch = track.branches.find((b) => b.id === path);
-      if (branch && s > branch.path.length) {
-        s += branch.to - branch.path.length;
-        path = MAIN;
-      }
-      const goal = pathOf(track, path).spot(s, 0);
-      const where = `${path} ${location.s.toFixed(0)}`;
+      const branch = track.branches.find((b) => b.id === location.path);
+      /** Дорога через столько секунд хода. */
+      const later = (seconds: number) => {
+        let { path, s } = location;
+        s += Math.hypot(car.vx, car.vy) * seconds;
+        if (branch && s > branch.path.length) [path, s] = [MAIN, s + branch.to - branch.path.length];
+        return pathOf(track, path).spot(s, 0);
+      };
+      const where = `${location.path} ${location.s.toFixed(0)}`;
       for (const rig of rigs) {
         rig.setAspect(16 / 9);
         if (jump) rig.snap(subject);
         else rig.update(subject, 1 / 60);
         p.set(car.x, car.z, -car.y).project(rig.camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${rig.mode}: машина, ${where}`).toBeLessThan(0.85);
+        if (tied) worst[rig.mode === "iso" ? "iso" : "chase"] = Math.max(worst[rig.mode === "iso" ? "iso" : "chase"], rig.mode === "iso" ? Math.hypot((p.x * 16) / 9, p.y) / 2 : Math.abs(p.x) / 2);
+        const goal = later(tied && rig.mode === "iso" ? 0.85 : 1.1);
         p.set(goal.x, goal.z, -goal.y).project(rig.camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${rig.mode}: дорога, ${where}`).toBeLessThan(1);
       }
@@ -280,6 +358,11 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
       return player.race.laps.length >= 2;
     });
     expect(player.race.laps.length).toBeGreaterThanOrEqual(2);
+    // Привязанная машина не ходит по экрану. Сзади её сдвигает только борт, за который камере нельзя.
+    if (tied) {
+      expect(worst.iso).toBeLessThan(0.2);
+      expect(worst.chase).toBeLessThan(0.26);
+    }
     // Горизонт не качается. На подъёмах взгляд идёт за дорогой, но не быстрее 6° в секунду.
     if (!track.relief) expect(tilt.size).toBe(1);
     expect(nod).toBeLessThan(0.1 / 60);
@@ -293,8 +376,8 @@ describe("машина и кнопки на экране", () => {
   const desktop = (w: number, h: number): Guard => ({ left: { edge: 0, top: 2 }, right: { edge: 1 - 298 / w, top: 1 - 114 / h } });
 
   /** Доля кадров круга, где больше двух процентов кузова под кнопками. */
-  const under = (mode: CameraMode, w: number, h: number, guard: Guard, reach = 1.15, guarded = true) => {
-    const rig = new CameraRig(mode);
+  const under = (mode: CameraMode, w: number, h: number, guard: Guard, reach = 1.15, guarded = true, tied = true) => {
+    const rig = Object.assign(new CameraRig(mode), { tied });
     rig.setAspect(w / h);
     rig.reach = reach;
     if (guarded) rig.guard = guard;
@@ -335,8 +418,11 @@ describe("машина и кнопки на экране", () => {
     for (const mode of ["iso", "chase"] as const) expect(under(mode, w, h, guard), mode).toBeLessThan(0.03);
   });
 
-  it("без сдвига на маленьком телефоне машина пряталась под кнопки", () => {
-    expect(under("iso", 667, 375, phone(667, 375), 1.15, false)).toBeGreaterThan(0.1);
+  it("привязанная машина под кнопки почти не заходит, а без привязки кадр её оттуда уводит", () => {
+    const lost = (guarded: boolean, tied: boolean) => under("iso", 667, 375, phone(667, 375), 1.15, guarded, tied);
+    expect(lost(false, true)).toBeLessThan(0.01);
+    expect(lost(false, false)).toBeGreaterThan(0.1);
+    expect(lost(true, false)).toBeLessThan(0.03);
   });
 
   it("сдвиг кадра не растягивает картинку: метр вбок и метр вверх остаются равны", () => {

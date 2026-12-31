@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { CALM_RIDE, levelOf, type Ride, RoadFollow, type RoadSubject } from "./roadFollow";
+import { CarHold } from "./carHold";
+import { CALM_RIDE, levelOf, type Ride, roadAt, RoadFollow, type RoadSubject, Spring } from "./roadFollow";
 import { firstWall, type Track } from "../sim/track";
 
 /**
@@ -66,6 +67,25 @@ const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-CHASE.back - CHASE.span, -CHAS
 const CHASE_LOOK: Ride = { ...CHASE_EYE, centre: [2, 20], level: [6, 46] };
 /** Метров между серединами этих участков высоты. */
 const CLIMB_RUN = 34;
+
+/**
+ * Привязка к машине: она стоит на своём месте экрана, а мир едет под ней. Кадр
+ * уходит вперёд только на путь торможения, поэтому в поворотах машина почти
+ * посередине, а на прямой видно дальше. Направление берём у дороги под
+ * машиной: занос и руление мир не качают.
+ */
+const HOLD = {
+  ride: { ...CALM_RIDE, heading: [-4, 8], level: [-20, 24], turnRate: 8, switchRate: 6, travelRate: 10 } satisfies Ride,
+  /** Метров вперёд на квадрат скорости, предел и как мягко это меняется, 1/с. */
+  ahead: 1 / 180,
+  most: 7,
+  rate: 4,
+  /** Вид turn: на сколько машина ниже середины, доля кадра. Дальше кадр вперёд не уходит. */
+  below: 0.2,
+  /** Камера сзади остаётся над дорогой: просвет до борта и с какой доли её начинает придерживать. */
+  edge: 1.4,
+  soft: 0.7,
+};
 
 /** Дистанция вида сзади: доля обычной. Шаг и границы — для ползунка, колеса и клавиш. */
 export const DISTANCE_RANGE = { min: 0.75, max: 1.4, step: 0.05 } as const;
@@ -144,6 +164,16 @@ const STAND = { ahead: 5.6, side: 5.2, height: 1.9, aim: 0.75, fov: 40 };
 
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** На сколько метров кадр впереди машины: примерно путь торможения. Назад — если едет назад. */
+const leadOf = ({ along }: RoadSubject): number => Math.sign(along) * Math.min(HOLD.most, along * along * HOLD.ahead);
+
+/** Прижать к пределу без излома: до мягкой доли число не меняется, дальше подходит к пределу всё медленнее. */
+function within(value: number, limit: number): number {
+  const from = limit * HOLD.soft;
+  const over = Math.abs(value) - from;
+  return over <= 0 ? value : Math.sign(value) * (from + (limit - from) * Math.tanh(over / (limit - from)));
+}
+
 /**
  * Камера заезда: вид сзади с перспективой, остальные без неё. Работает в координатах
  * симуляции (x/y, метры), в мир Three.js переводит только в самом конце.
@@ -156,6 +186,14 @@ export class CameraRig {
   private readonly road = new RoadFollow(CALM_RIDE);
   private readonly eye = new RoadFollow(CHASE_EYE);
   private readonly look = new RoadFollow(CHASE_LOOK);
+  /** Привязка к машине и дорога под ней. */
+  private readonly hold = new CarHold();
+  private readonly under = new RoadFollow(HOLD.ride);
+  /** На сколько метров кадр впереди машины и что от этого ещё не доехало. */
+  private readonly lead = new Spring(HOLD.rate);
+  private ahead = 0;
+  /** true — машина стоит на своём месте экрана. false — кадр едет по дороге сам, машина ходит по нему. */
+  tied = true;
   /** Куда смотрит камера по земле. */
   private azimuth = -SIDE_ANGLE;
   private readonly focus = new THREE.Vector2();
@@ -336,11 +374,15 @@ export class CameraRig {
 
   /** Мгновенно встать на машину: старт, возврат на трассу, смена режима. */
   snap(car: CameraSubject): void {
+    this.hold.snap(car);
+    this.under.snap(car);
+    this.lead.settle();
+    this.ahead = leadOf(car);
     if (this.view === "turn") {
       this.azimuth = car.trackHeading - SIDE_ANGLE;
       this.aim(car);
       this.focus.copy(this.wanted);
-      this.level = levelOf(car.track, car.path, car.s, CALM_RIDE.level);
+      this.level = this.tied ? this.under.z : levelOf(car.track, car.path, car.s, CALM_RIDE.level);
       this.place();
     } else if (this.view === "chase") {
       this.wide = 0;
@@ -357,12 +399,22 @@ export class CameraRig {
   }
 
   update(car: CameraSubject, frameSeconds: number): void {
+    this.hold.update(car, frameSeconds);
+    this.under.update(car, frameSeconds);
+    this.lead.value = this.ahead - leadOf(car);
+    this.lead.relax(frameSeconds);
+    this.ahead = leadOf(car) + this.lead.value;
     if (this.view === "turn") {
       const turn = wrapAngle(car.trackHeading - SIDE_ANGLE - this.azimuth);
       this.azimuth += turn * (1 - Math.exp(-TURN_RATE * frameSeconds));
       this.aim(car);
-      this.focus.lerp(this.wanted, 1 - Math.exp(-FOLLOW_RATE * frameSeconds));
-      this.level += (levelOf(car.track, car.path, car.s, CALM_RIDE.level) - this.level) * (1 - Math.exp(-FOLLOW_RATE * frameSeconds));
+      if (this.tied) {
+        this.focus.copy(this.wanted);
+        this.level = this.under.z;
+      } else {
+        this.focus.lerp(this.wanted, 1 - Math.exp(-FOLLOW_RATE * frameSeconds));
+        this.level += (levelOf(car.track, car.path, car.s, CALM_RIDE.level) - this.level) * (1 - Math.exp(-FOLLOW_RATE * frameSeconds));
+      }
       this.place();
     } else if (this.view === "chase") {
       this.distance += (this.freeOf(car) - this.distance) * (1 - Math.exp(-frameSeconds / ZOOM_SECONDS));
@@ -377,11 +429,17 @@ export class CameraRig {
     this.avoidPads(car, 1 - Math.exp(-DODGE.rate * frameSeconds));
   }
 
-  /** Кадр едет по дороге, а не за машиной: занос и удары его не трогают. */
+  /** Кадр держит машину и смотрит чуть вперёд по дороге. Без привязки он едет по дороге сам. */
   private ride(track: Track): void {
     const { focus, heading } = this.road;
-    this.focus.set(focus.x, focus.y);
-    this.level = this.road.z;
+    if (this.tied) {
+      const { hold, under, ahead } = this;
+      this.focus.set(hold.x + Math.sin(under.heading) * ahead, hold.y + Math.cos(under.heading) * ahead);
+      this.level = under.z;
+    } else {
+      this.focus.set(focus.x, focus.y);
+      this.level = this.road.z;
+    }
     if (this.view === "iso") {
       const start = track.main.at(0);
       this.azimuth = Math.atan2(start.tx, start.ty) - ISO_ANGLE;
@@ -401,20 +459,44 @@ export class CameraRig {
   private freeOf(car: CameraSubject): number {
     return freeDistance(this.wantedDistance, (k) => {
       const back = CHASE.back * k;
-      const at = this.eye.point(car, [-back - CHASE.span, -back + CHASE.span]);
+      const at = this.tied ? this.behind(car, back) : this.eye.point(car, [-back - CHASE.span, -back + CHASE.span]);
       return firstWall(car.track, car, { ...at, z: this.eye.z }) !== null;
     });
   }
 
-  /** Камера и точка взгляда едут по дороге друг за другом, отсюда и плавный поворот. */
-  private chase(car: CameraSubject): void {
+  /** Куда идёт дорога под машиной: от участка позади неё к участку впереди. */
+  private along(): { tx: number; ty: number } {
     const from = this.eye.focus;
     const to = this.look.focus;
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    let tx = (to.x - from.x) / length;
-    let ty = (to.y - from.y) / length;
-    const side = this.eye.side * CHASE.side;
-    this.focus.set(from.x + ty * side, from.y - tx * side);
+    return { tx: (to.x - from.x) / length, ty: (to.y - from.y) / length };
+  }
+
+  /** Место камеры строго за машиной. В тесном повороте оно вышло бы за борт: тогда камера сдвигается к дороге. */
+  private behind(car: CameraSubject, back: number): { x: number; y: number } {
+    const { tx, ty } = this.along();
+    const { hold } = this;
+    const at = { x: hold.x - tx * back, y: hold.y - ty * back };
+    const on = roadAt(car.track, car.path, car.s - back);
+    const p = on.path.at(on.s);
+    // Сдвигаемся поперёк взгляда, а просвет считаем поперёк дороги.
+    const across = Math.max(0.4, tx * p.tx + ty * p.ty);
+    const offset = (at.x - p.x) * p.ty - (at.y - p.y) * p.tx;
+    const shift = (within(offset, p.halfWidth - HOLD.edge) - offset) / across;
+    return { x: at.x + ty * shift, y: at.y - tx * shift };
+  }
+
+  /** Направление взгляда ведёт дорога, отсюда и плавный поворот. */
+  private chase(car: CameraSubject): void {
+    let { tx, ty } = this.along();
+    if (this.tied) {
+      const at = this.behind(car, CHASE.back * this.distance);
+      this.focus.set(at.x, at.y);
+    } else {
+      const from = this.eye.focus;
+      const side = this.eye.side * CHASE.side;
+      this.focus.set(from.x + ty * side, from.y - tx * side);
+    }
     const { deep, focus } = this;
     // Сим x/y → мир x/-z.
     const dx = car.x - focus.x;
@@ -437,7 +519,11 @@ export class CameraRig {
   private aim(car: CameraSubject): void {
     // Метры по земле «вверх по экрану» длиннее на 1/sin(наклона).
     const { height, pitch } = VIEWS.turn;
-    const up = (height * CAR_BELOW_CENTER) / Math.sin(THREE.MathUtils.degToRad(pitch));
+    const up = (height * (this.tied ? HOLD.below : CAR_BELOW_CENTER)) / Math.sin(THREE.MathUtils.degToRad(pitch));
+    if (this.tied) {
+      this.wanted.set(this.hold.x + Math.sin(this.azimuth) * up, this.hold.y + Math.cos(this.azimuth) * up);
+      return;
+    }
     this.wanted.set(
       car.x + car.vx * LOOKAHEAD_SECONDS + Math.sin(this.azimuth) * up,
       car.y + car.vy * LOOKAHEAD_SECONDS + Math.cos(this.azimuth) * up,

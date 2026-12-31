@@ -8,6 +8,8 @@ export interface Settings {
   camera: CameraMode;
   /** Дистанция вида сзади, доля обычной. */
   distance: number;
+  /** Камера держит машину на одном месте экрана. false — кадр едет по дороге сам, как раньше. */
+  tied: boolean;
   /** Кадр расширяется на скорости. Выключено: движение кадра укачивает. */
   dynamic: boolean;
   /** Короткие потоки по краям кадра при нитро и ускорении за дрифт. */
@@ -59,6 +61,7 @@ export const TEACH_RACES = 2;
 const DEFAULTS: Settings = {
   camera: CAMERA_MODES[0],
   distance: USUAL_DISTANCE,
+  tied: true,
   dynamic: false,
   streaks: true,
   drift: DRIFT.usual,
@@ -90,6 +93,7 @@ export function loadSettings(): Settings {
     return {
       camera: CAMERA_MODES.find((mode) => mode === camera) ?? DEFAULTS.camera,
       distance: snapDistance(saved.distance),
+      tied: saved.tied !== false,
       dynamic: saved.dynamic === true,
       streaks: saved.streaks !== false,
       drift: typeof saved.drift === "boolean" ? saved.drift : DEFAULTS.drift,

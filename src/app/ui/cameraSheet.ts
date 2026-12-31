@@ -16,6 +16,7 @@ export interface CameraActions {
   chooseCamera(mode: CameraMode): void;
   /** live — палец ещё на ползунке: настройку пока не записывать. */
   setDistance(value: number, live: boolean): void;
+  setTied(on: boolean): void;
   setDynamic(on: boolean): void;
   setStreaks(on: boolean): void;
   closeCamera(): void;
@@ -38,6 +39,8 @@ export class CameraSheet {
   private readonly value: HTMLElement;
   private readonly tip: HTMLElement;
   private readonly reset: HTMLButtonElement;
+  private readonly tied: HTMLElement;
+  private isTied = true;
   private readonly dynamic: HTMLElement;
   private isDynamic = false;
   private readonly streaks: HTMLElement;
@@ -54,9 +57,7 @@ export class CameraSheet {
     this.reach = el("div", "reach", card);
     const head = el("div", "head", this.reach);
     el("span", "", head, "Відстань");
-    this.value = el("b", "", head);
-    this.presets = new Choice(this.reach, "Відстань", DISTANCES, (id) => actions.setDistance(DISTANCES.find((d) => d.id === id)!.value, false));
-    this.slider = el("input", "slider", this.reach);
+    this.slider = el("input", "slider", head);
     Object.assign(this.slider, { type: "range", min: String(DISTANCE_RANGE.min), max: String(DISTANCE_RANGE.max), step: String(DISTANCE_RANGE.step) });
     this.slider.setAttribute("aria-label", "Відстань до машини");
     this.slider.addEventListener("input", () => actions.setDistance(Number(this.slider.value), true));
@@ -64,8 +65,13 @@ export class CameraSheet {
       actions.setDistance(Number(this.slider.value), false);
       this.slider.blur();
     });
+    this.value = el("b", "", head);
+    this.presets = new Choice(this.reach, "Відстань", DISTANCES, (id) => actions.setDistance(DISTANCES.find((d) => d.id === id)!.value, false));
     this.tip = el("div", "text wheel-tip", this.reach);
 
+    const hold = button("option", card, "", () => actions.setTied(!this.isTied));
+    el("span", "", hold, "Прив'язка до машини");
+    this.tied = el("b", "", hold);
     const row = button("option", card, "", () => actions.setDynamic(!this.isDynamic));
     el("span", "", row, "Динамічна камера");
     this.dynamic = el("b", "", row);
@@ -90,6 +96,8 @@ export class CameraSheet {
     setText(this.value, distanceText(s.distance));
     setText(this.tip, behind ? "У заїзді: коліщатко миші або = і −" : "Лише для виду «За машиною»");
     this.reset.disabled = !behind || s.distance === USUAL_DISTANCE;
+    this.isTied = s.tied;
+    setText(this.tied, s.tied ? "Міцна" : "М'яка");
     this.isDynamic = s.dynamic;
     setText(this.dynamic, onOff(s.dynamic, simple));
     this.hasStreaks = s.streaks;

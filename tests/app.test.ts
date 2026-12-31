@@ -132,9 +132,9 @@ describe("настройки", () => {
   it("дрифт выключен, пока игрок его не включит, а полосы по краям видны, пока не выключит", () => {
     store('{"camera":"calm","races":7}');
     const settings = loadSettings();
-    expect(settings).toMatchObject({ drift: false, streaks: true, dynamic: false });
-    saveSettings({ ...settings, drift: true, streaks: false });
-    expect(loadSettings()).toMatchObject({ drift: true, streaks: false });
+    expect(settings).toMatchObject({ drift: false, streaks: true, dynamic: false, tied: true });
+    saveSettings({ ...settings, drift: true, streaks: false, tied: false });
+    expect(loadSettings()).toMatchObject({ drift: true, streaks: false, tied: false });
   });
 
   it("испорченная запись не ломает запуск", () => {

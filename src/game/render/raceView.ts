@@ -173,6 +173,13 @@ export class RaceView {
     if (!moving && this.race) this.snapCamera();
   }
 
+  /** Держать машину на одном месте экрана или ехать по дороге самому. */
+  setTied(on: boolean): void {
+    if (this.rig.tied === on) return;
+    this.rig.tied = on;
+    if (this.race) this.snapCamera();
+  }
+
   setCameraMode(mode: CameraMode): void {
     this.rig.mode = mode;
     this.showSky();

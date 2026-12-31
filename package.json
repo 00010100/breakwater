@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p tools",
     "test": "vitest run --testTimeout=30000",
     "measure": "node tools/run.mjs tools/measure.ts",
+    "cameras": "node tools/run.mjs tools/cameras.ts",
     "starts": "node tools/run.mjs tools/starts.ts"
   },
   "dependencies": {

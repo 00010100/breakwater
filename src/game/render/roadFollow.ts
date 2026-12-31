@@ -40,7 +40,7 @@ export interface RoadSubject {
 }
 
 /** Пружина без колебаний. Ход точный, поэтому результат не зависит от частоты кадров. */
-class Spring {
+export class Spring {
   value = 0;
   speed = 0;
   private readonly rate: number;
