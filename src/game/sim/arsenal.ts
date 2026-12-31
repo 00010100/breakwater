@@ -422,7 +422,7 @@ export class Arsenal {
         return this.intercept(rocket, c.trap, events);
       }
       const [x, y] = [from.x + (to.x - from.x) * c.t, from.y + (to.y - from.y) * c.t];
-      events.push({ type: "blast", x, y, by: rocket.owner.id, cause: causeOf(rocket), hit: c.kind === "car" });
+      events.push({ type: "blast", x, y, by: rocket.owner.id, cause: causeOf(rocket), hit: c.kind === "car", ...(c.kind === "wall" && { wall: true }) });
       if (c.kind === "car") this.strike(rocket.owner.id, c.racer, causeOf(rocket), rocket.def.damage);
     });
     if (blown.size > 0) this.traps = this.traps.filter((t) => !blown.has(t));

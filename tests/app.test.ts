@@ -219,7 +219,7 @@ describe("мини-карта и гараж", () => {
     const mine = { type: "scored", target: "car1", damage: 40, result: "hit" };
     countFeats(feats, "player", [{ type: "intercept" }, { type: "pickup", item: "emp", row: "quay", place: 4 }, { ...mine, cause: "mine" }, { ...mine, cause: "rocket" }] as SimEvent[], []);
     countFeats(feats, "player", [{ type: "pickup", item: "nitro", row: "fork", place: 3 }, { type: "pickup", item: "nitro", row: "water", place: 3 }, { type: "dumped" }, { ...mine, cause: "oil" }, { ...mine, cause: "mine", result: "blocked" }] as SimEvent[], []);
-    expect(feats).toMatchObject({ intercepts: 1, mines: 1, oils: 1, items: 0, picked: ["emp", "nitro", "nitro"], dumped: 1 });
+    expect(feats).toMatchObject({ intercepts: 1, mines: 1, oils: 1, picked: ["emp", "nitro", "nitro"], dumped: 1 });
     expect(featsText(feats)).toEqual([
       "Пастки: на твоїх мінах 1 · на мастилі 1 · ракет збито міною 1",
       "Ящики: підібрано 3 · застосовано 0 · викинуто 1",

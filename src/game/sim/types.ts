@@ -177,8 +177,8 @@ export type WorldEvent =
   | { type: "swat"; x: number; y: number; by: string; of: string }
   /** Мина машины by взорвалась вместе с ракетой машины of. */
   | { type: "intercept"; x: number; y: number; by: string; of: string; cause: "rocket" | "interceptor" }
-  /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина. */
-  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean };
+  /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина, wall — ракета врезалась в стену. */
+  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean; wall?: true };
 
 /** Нажатия, которые срабатывают один раз. */
 export type Presses = Omit<Commands, "steer" | "brake">;

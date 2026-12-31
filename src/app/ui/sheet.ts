@@ -18,6 +18,7 @@ export interface SheetActions {
   close(): void;
   toggleSound(): void;
   toggleDrift(): void;
+  learnDrift(): void;
   /** Клавиши и руль на телефоне. */
   controls(): void;
   /** Вид, дистанция и динамический кадр. */
@@ -43,7 +44,7 @@ export class Sheet {
   private readonly quit: HTMLButtonElement;
   private readonly done: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly rows: Record<"account" | "sound" | "controls" | "drift" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
+  private readonly rows: Record<"account" | "sound" | "controls" | "drift" | "lesson" | "camera" | "quality" | "debug" | "free" | "wipe", HTMLElement>;
   private readonly turn: HTMLElement;
   /** Клавиши под рукой, пока стоим на паузе. */
   private readonly hints: HTMLElement;
@@ -71,6 +72,7 @@ export class Sheet {
       sound: row("Звук", actions.toggleSound),
       controls: row("Керування", actions.controls),
       drift: row("Дрифт", actions.toggleDrift),
+      lesson: row("Урок дрифту", actions.learnDrift),
       camera: row("Камера", actions.camera),
       quality: row("Графіка", actions.nextQuality),
       debug: row("Відладка", actions.toggleDebug),
@@ -80,6 +82,7 @@ export class Sheet {
     this.rows.drift.parentElement!.title = "У повороті коротко натисни гальмо і кермуй далі. За занос машина розганяється на виході.";
     this.rows.free.parentElement!.title = "Усе відкрито і безкоштовно. Звичайний прогрес зберігається окремо.";
     setText(this.rows.wipe, "Скинути");
+    setText(this.rows.lesson, "Почати");
     this.hints = el("div", "text hints", card);
     this.done = button("go", card, "Готово", actions.close);
 
@@ -118,10 +121,10 @@ export class Sheet {
     this.list.classList.toggle("wide", !paused);
     this.done.classList.toggle("on", !paused);
     // Посреди заезда профиль не меняется.
-    for (const row of [this.rows.account, this.rows.free, this.rows.wipe]) row.parentElement!.classList.toggle("off", paused);
+    for (const row of [this.rows.account, this.rows.free, this.rows.wipe, this.rows.lesson]) row.parentElement!.classList.toggle("off", paused);
     this.restart.classList.toggle("off", shared);
     setText(this.quit, shared ? "Вийти з гонки" : "У гараж");
-    setText(this.title, !paused ? "Налаштування" : shared ? "Гонка триває" : stakes ? "Усі суперники фінішували" : "Пауза");
+    setText(this.title, !paused ? "Налаштування" : shared ? "Онлайн-заїзд триває" : stakes ? "Усі суперники фінішували" : "Пауза");
     setText(this.resume, stakes ? "Доїхати" : "Продовжити");
     this.retire.classList.toggle("off", stakes === null);
     this.stakes.classList.toggle("on", paused && stakes !== null);

@@ -4,7 +4,7 @@ import type { CarId } from "../src/game/content/cars";
 import type { CupId } from "../src/game/content/cups";
 import { type LevelId, PLAYER, RIVALS } from "../src/game/content/rivals";
 import type { TrackId } from "../src/game/content/tracks";
-import type { Feats, Shots } from "../src/game/shots";
+import { type Feats, noFeats, noShots, type Shots } from "../src/game/shots";
 import type { LapLine, Void } from "../src/online/laps";
 import type { ArchiveLine, BoardLine, Leaderboard, ProfileGist, RaceDetails, RaceFilter, RaceLine, RaceMode, RacePage, SeriesLine } from "../src/online/protocol";
 import type { RoomRules } from "../src/online/room";
@@ -86,8 +86,9 @@ export async function readRace(db: Queries, accountId: string, raceId: string): 
     ...toLine(row),
     table: table.rows.map(({ bot, time_ms, best_ms, name, ...r }) => ({ ...r, name: bot === null ? name : botName(bot), bot: bot !== null, time: time_ms, best: best_ms })),
     laps: laps.rows.map((l): LapLine => ({ time: l.time_ms, void: l.invalid_reason, returns: l.returns })),
-    shots: row.stats?.shots ?? null,
-    feats: row.stats?.feats ?? null,
+    // Чего в записи нет, того тогда ещё не считали.
+    shots: row.stats && { ...noShots(), ...row.stats.shots },
+    feats: row.stats && { ...noFeats(), ...row.stats.feats },
     old: row.sim !== SIM_VERSION,
   };
 }

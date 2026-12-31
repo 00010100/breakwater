@@ -91,8 +91,10 @@ export class WeaponHud {
     for (const pad of Object.values(this.slots)) pad.shake = 0;
   }
 
-  frame({ player }: RaceLike, frameSeconds: number): void {
+  /** urgent — сзади вот-вот ударит ракета: готовая мина её собьёт. */
+  frame({ player }: RaceLike, frameSeconds: number, urgent = false): void {
     const { fighter } = player;
+    this.slots.rear.root.classList.toggle("urgent", urgent && player.canFight && fighter.loadout.rear.kind === "mine" && fighter.denial("rear") === null);
     const part = fighter.breach > 0 ? 1 - fighter.breach / COMBAT.breach.seconds : fighter.armour / fighter.maxArmour;
     const mood = fighter.breach > 0 ? "broken" : part <= 0.4 ? "low" : "ok";
     setText(this.count, String(fighter.breach > 0 ? 0 : Math.ceil(fighter.armour)));

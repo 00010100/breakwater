@@ -1,5 +1,6 @@
 import type { RaceLike } from "../../game/match";
-import { cssColor, formatGap, formatTime } from "./format";
+import { toMs } from "../../online/laps";
+import { cssColor, formatGapMs, formatTime } from "./format";
 
 /** Строка итоговой таблицы: место, имя, своё время, отрыв от победителя, лучший круг. */
 export interface FinalRow {
@@ -28,7 +29,7 @@ export function finalRows({ sim, teams, player }: RaceLike, retired = false): Fi
         finish === null && !out ? "–" : `${i + 1}`,
         team.name,
         out ? "DNF" : finish === null ? "ще їде" : formatTime(finish),
-        finish === null || leader === null || i === 0 ? "" : formatGap(finish - leader),
+        finish === null || leader === null || i === 0 ? "" : formatGapMs(toMs(finish), toMs(leader)),
         best === null || out ? "–" : formatTime(best),
       ],
     };

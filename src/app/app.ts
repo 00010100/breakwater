@@ -1,5 +1,7 @@
 import { GameAudio } from "../game/audio/sound";
 import { type CarId, carOf } from "../game/content/cars";
+import { spotsFor } from "../game/content/driftSpots";
+import { tuneCar } from "../game/content/upgrades";
 import { PRICES } from "../game/content/economy";
 import { type LiveryId, type PaintId, paintOf } from "../game/content/paints";
 import { CUPS } from "../game/content/cups";
@@ -42,6 +44,7 @@ import type { StickFeel } from "./platform/stick";
 import { type Place, Session } from "./session";
 import { loadSettings, type Quality, saveSettings, TEACH_RACES } from "./settings";
 import { TrackShelf } from "./tracks";
+import { DriftLesson } from "./driftLesson";
 import { TrialRide } from "./trialRide";
 import { type AccountActions, AccountSheet, type AccountView } from "./ui/account";
 import { CAMERA_NAME, CameraSheet, distanceText } from "./ui/cameraSheet";
@@ -61,6 +64,8 @@ import { Sheet } from "./ui/sheet";
 import { MODULE_NAME } from "./ui/words";
 
 const QUALITIES: readonly Quality[] = ["auto", "simple", "full"];
+/** Где учат дрифту. */
+const LESSON_TRACK: TrackId = "terminal-07";
 const NO_TRACK = "Не вдалося завантажити трасу. Перевір інтернет і спробуй ще раз.";
 /** Почему комната закрылась или не открылась. Про своё же второе окно спрашивает сама комната. */
 const ROOM_CLOSED: Record<Exclude<RoomRefusal, "elsewhere" | "racing"> | "track", string> = {
@@ -126,8 +131,8 @@ export function startApp(root: HTMLElement): void {
   /** Трасса, которую просили последней: её сцена и останется. */
   let wanted: TrackId = "";
   let mounting: Promise<void> | null = null;
-  /** Испытание, которое сейчас на экране. null — едет гонка с ботами. */
-  let trial: TrialRide | null = null;
+  /** Испытание или урок дрифта, которые сейчас на экране. null — едет гонка с ботами. */
+  let trial: TrialRide | DriftLesson | null = null;
   let duel: DuelOutcome | null = null;
   /** Играют в другом окне: в сетевой гонке машину этого окна ведёт сервер. */
   let away = false;
@@ -376,6 +381,23 @@ export function startApp(root: HTMLElement): void {
     hud.bind(trial.race, true, trial.rival);
     hud.reset(false, profile.setup.loadout);
     present(trial.race, view);
+  };
+
+  /** Урок дрифта: одна дуга, подсказки и разбор каждой попытки. */
+  const beginLesson = (): void => {
+    const kit = stage && shelf.ready(stage.track);
+    const [spot] = stage ? spotsFor(stage.track, "plain") : [];
+    if (!stage || !kit || !spot) return;
+    dropTrial();
+    book.leave();
+    run = null;
+    const lesson = new DriftLesson(kit.track, tuneCar(carOf(profile.data.car), profile.levels()), profile.data.paint, spot);
+    trial = lesson;
+    stage.view.show(lesson.race);
+    stage.view.ghost = null;
+    hud.bind(lesson.race, true);
+    hud.reset(false, profile.setup.loadout);
+    present(lesson.race, stage.view);
   };
 
   /** Испытание проехано: показать время, а по вызову ещё и отправить на проверку. */
@@ -647,7 +669,8 @@ export function startApp(root: HTMLElement): void {
     restart: () => {
       // Гонку кубка после финиша не переигрывают.
       if (!stage || loading || table.race) return;
-      if (trial) beginTrial();
+      if (trial instanceof DriftLesson) beginLesson();
+      else if (trial) beginTrial();
       else if (!book.final && !book.counting(stage.match)) void race();
     },
     home: () => go("home"),
@@ -935,6 +958,15 @@ export function startApp(root: HTMLElement): void {
       const from = session.place === "race" ? " з наступного заїзду" : "";
       notice.say(settings.drift ? `Дрифт${from}: у повороті коротко натисни гальмо і кермуй далі` : `Дрифт вимкнено${from}`);
     },
+    /** Урок идёт на трассе, где дуга длинная и ровная. */
+    learnDrift(): void {
+      if (loading || table.busy) return;
+      settleStage();
+      void ready(LESSON_TRACK).then(beginLesson, (error: unknown) => {
+        console.error(error);
+        notice.say(NO_TRACK, "bad");
+      });
+    },
     nextQuality(): void {
       settings.quality = QUALITIES[(QUALITIES.indexOf(settings.quality) + 1) % QUALITIES.length];
       eased = "full";
@@ -1085,7 +1117,12 @@ export function startApp(root: HTMLElement): void {
     else if (trial) {
       const before = trial.record;
       trial.step(commands);
-      if (!before && trial.record) finishTrial(trial);
+      if (trial instanceof DriftLesson) {
+        if (trial.restarted) {
+          prev = carsNow(trial.race);
+          scene.reset();
+        }
+      } else if (!before && trial.record) finishTrial(trial);
     } else {
       run?.tape.push(commands);
       match.step(commands);
@@ -1308,6 +1345,7 @@ export function startApp(root: HTMLElement): void {
         if (watching && (table.room?.result || (net.watched.race.finish !== null && !net.watchNext()))) watching = false;
         roomSheet.frame(table, shots, feats, seconds, calm, true, watching);
       }
+      else if (trial instanceof DriftLesson) hud.say(trial.word.text, 0.2, trial.word.tone);
       else if (trial) duelResults.frame(duel, seconds, calm);
       else {
         if (rushing) hud.say("Визначаємо місця…", 0.4);

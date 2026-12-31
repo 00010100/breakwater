@@ -219,7 +219,7 @@ describe("мина против ракеты", () => {
       expect(world).toContain("intercept");
       expect(range.sim.arsenal.traps).toEqual([]);
       expect(range.cars.map((r) => r.fighter.armour)).toEqual([100, 100]);
-      expect(shots).toMatchObject({ fired: 1, caught: 1, hit: 0, missed: 0, blocked: 0 });
+      expect(shots).toMatchObject({ fired: 1, caught: 1, hit: 0, walls: 0, spent: 0, blocked: 0 });
     }
   });
 
@@ -308,6 +308,22 @@ describe("предупреждение", () => {
       if (now) expect(now.eta!).toBeLessThan((last = Math.min(last, now.eta! + 1e-6)) + 1e-6);
     }
     expect(last).toBeLessThan(0.05);
+  });
+
+  it("опаснее та, что ударит раньше, а не та, что ближе; улетающая и та, что за стеной, не угрожают", () => {
+    const range = new Shooting([{ at: 20 }, { at: 92 }]);
+    range.step(fire);
+    const [rocket] = range.rockets;
+    const me = range.cars[1];
+    const { heading, x, y } = me.car;
+    const behind = (id: number, metres: number, speed: number, turn = 0): typeof rocket => ({
+      ...rocket, id, def: { ...rocket.def, speed }, heading: heading + turn, x: x - Math.sin(heading) * metres, y: y - Math.cos(heading) * metres, left: 200, life: 5,
+    });
+    const own = Math.hypot(me.car.vx, me.car.vy);
+    const ids = (rockets: (typeof rocket)[]) => incoming(range.sim.track, rockets, me).map((t) => t.id);
+    expect(ids([behind(1, 20, own + 10), behind(2, 30, own + 60)])).toEqual([2, 1]);
+    expect(ids([behind(3, 20, own + 60, Math.PI)])).toEqual([]);
+    expect(ids([{ ...behind(4, 0, own + 60, Math.PI / 2), x: x - Math.sin(heading + Math.PI / 2) * 40, y: y - Math.cos(heading + Math.PI / 2) * 40 }])).toEqual([]);
   });
 
   it("перехватчик предупреждает свою цель, остальных нет", () => {

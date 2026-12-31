@@ -1,6 +1,11 @@
-/** «1:54,43» */
+import { toMs } from "../../online/laps";
+
+/**
+ * «1:54,43». Сначала целые миллисекунды, те же, что хранит сервер, и только
+ * потом сотые: иначе экран заезда и история разошлись бы на сотую.
+ */
 export const formatTime = (seconds: number): string => {
-  const hundredths = Math.floor(seconds * 100 + 1e-6);
+  const hundredths = Math.floor(toMs(seconds) / 10);
   const m = Math.floor(hundredths / 6000);
   const s = Math.floor((hundredths % 6000) / 100);
   const h = hundredths % 100;

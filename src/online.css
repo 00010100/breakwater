@@ -173,6 +173,10 @@
   white-space: pre-line;
 }
 
+.room-sheet .details:empty {
+  display: none;
+}
+
 .room-sheet .state {
   color: var(--text);
 }

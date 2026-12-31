@@ -7,11 +7,11 @@ import type { ResultRow, RoomRules, RoomView, SeatView, SeriesView } from "../..
 import { inviteLink } from "../online/invite";
 import type { NetRace } from "../online/netRace";
 import type { Table } from "../online/room";
-import { button, el, setText } from "./dom";
+import { button, details, el, setText } from "./dom";
 import { FINAL_HEAD, finalRows } from "./finals";
 import { cssColor, formatGapMs, formatMs, pointsText } from "./format";
 import { LinkRow } from "./share";
-import { featsText, lapsText, shotsText } from "./words";
+import { bestText, featsText, lapsText, shotsMore, shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -43,7 +43,8 @@ export class RoomSheet {
   private readonly left: HTMLElement;
   private readonly right: HTMLElement;
   private readonly rules: { root: HTMLElement; rows: Record<RuleId, HTMLElement> };
-  private readonly more: HTMLElement;
+  private readonly brief: HTMLElement;
+  private readonly more: { root: HTMLDetailsElement; list: HTMLElement };
   private readonly state: HTMLElement;
   private readonly link: LinkRow;
   private readonly leave: HTMLButtonElement;
@@ -78,7 +79,8 @@ export class RoomSheet {
       rows: { format: row("Формат", "format"), track: row("Траса", "track"), bots: row("Вільні місця", "bots"), level: row("Боти", "level"), own: row("Машини", "own") },
     };
     this.right = el("div", "final standings", side);
-    this.more = el("div", "text details", card);
+    this.brief = el("div", "text details", card);
+    this.more = details(card, this.root, "Деталі заїзду");
     this.state = el("div", "text state", card);
     const foot = el("div", "row", card);
     this.leave = button("second small", foot, "До меню", () => this.press(actions.leaveRoom));
@@ -144,7 +146,8 @@ export class RoomSheet {
     this.link.set(null);
     this.rules.root.classList.add("off");
     this.right.classList.add("off");
-    this.more.classList.add("off");
+    this.more.root.classList.add("off");
+    setText(this.brief, "");
     this.go.dataset.wait = "";
     this.setAside(null);
     draw();
@@ -251,9 +254,13 @@ export class RoomSheet {
     const paid = pay ? [pay.reward > 0 ? `+${pay.reward} кредитів, усього ${pay.credits}` : "без нагороди", pay.rating ? `рейтинг ${pay.rating.now} (${signed(pay.rating.change)})` : ""].filter(Boolean).join(" · ") : "";
     setText(this.facts, !result ? trackInfo(room.start!.track).name : result.state === "saved" ? `Збережено · ${paid}` : result.state === "saving" ? "Зберігаємо результат…" : "Сервер не зміг записати цей заїзд. Нагороди за нього немає");
     const [myShots, myFeats] = result ? [result.shots, result.feats] : [shots, feats];
-    const details = [result ? lapsText(result.laps) : "", race ? shotsText(race.player.fighter.loadout.front.kind, myShots) : "", featsText(myFeats)[0]].filter(Boolean);
-    this.more.classList.toggle("off", details.length === 0);
-    setText(this.more, details.join("\n"));
+    // Коротко на виду, остальное по нажатию: на телефоне рядом ещё таблица кубка.
+    const brief = [result ? bestText(result.laps) : "", shotsText(myShots)].filter(Boolean);
+    const lines = [...(result ? lapsText(result.laps) : []), ...shotsMore(myShots), ...featsText(myFeats)];
+    this.more.root.classList.toggle("off", !result);
+    setText(this.brief, brief.join("\n"));
+    this.more.list.textContent = "";
+    for (const text of lines) el("div", "", this.more.list, text);
     if (series) this.drawSeries(series);
 
     const over = series !== null && series.done === series.of;

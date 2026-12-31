@@ -1313,59 +1313,48 @@ button:focus-visible {
   border-width: 0 2px 2px 0;
 }
 
-/* Ракета летит в игрока: два узких шеврона у его машины. */
-.alert {
+/* Ракета летит в игрока: мишень у бампера. Подложки нет, под каждой линией лежит тёмная. */
+.danger {
   position: absolute;
+  z-index: 1;
   top: 0;
   left: 0;
   display: none;
-  width: 28px;
-  height: 18px;
-  opacity: 0.75;
+  width: 30px;
+  height: 30px;
   pointer-events: none;
 }
 
-.alert.small {
-  width: 22px;
-  height: 14px;
+.danger.small {
+  width: 24px;
+  height: 24px;
 }
 
-.alert.on {
+.danger.on {
   display: block;
 }
 
-.alert svg {
+.danger svg {
   display: block;
+  overflow: visible;
   width: 100%;
   height: 100%;
 }
 
-.alert[data-stage="near"] {
-  opacity: 0.9;
+.danger b {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  display: none;
+  width: 15px;
+  background: var(--ink);
+  color: #fff;
+  text-align: center;
+  font: italic 900 12px/15px var(--font);
 }
 
-.alert[data-stage="soon"],
-.alert[data-stage="now"] {
-  opacity: 1;
-}
-
-.alert[data-stage="soon"] svg {
-  animation: alert 0.22s linear infinite alternate;
-}
-
-.alert[data-stage="now"] svg {
-  animation: alert 0.1s linear infinite alternate;
-  filter: drop-shadow(0 0 2px #fff);
-}
-
-@keyframes alert {
-  from {
-    opacity: 1;
-  }
-
-  to {
-    opacity: 0.35;
-  }
+.danger b.on {
+  display: block;
 }
 
 /* Ближайший соперник за кадром. */
@@ -1557,6 +1546,20 @@ button:focus-visible {
 
 .skid.on {
   display: flex;
+}
+
+.skid.perfect .tick {
+  animation: perfect 0.35s ease-out;
+}
+
+@keyframes perfect {
+  from {
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.85);
+  }
+
+  to {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  }
 }
 
 .skid.busy {
@@ -1865,6 +1868,15 @@ kbd {
 .weapon .badge svg {
   width: 16px;
   height: 16px;
+}
+
+/* Мина готова, а сзади ракета: сейчас самое время. */
+.weapon.urgent .face {
+  background: #ff3b24;
+}
+
+.weapon.urgent .icon {
+  color: #fff;
 }
 
 .weapon[data-state="energy"] .badge {
@@ -2415,6 +2427,7 @@ kbd {
 .results .shots {
   color: var(--muted);
   font-size: 15px;
+  white-space: pre-line;
 }
 
 .results .shots:empty {
@@ -2426,6 +2439,17 @@ kbd {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.35;
+}
+
+/* Строк много: на широком экране в две колонки, и кнопки остаются на месте. */
+.more .list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+}
+
+.more.off {
+  display: none;
 }
 
 .more summary {
@@ -2951,6 +2975,10 @@ kbd {
 }
 
 /* Заезд на время: оружия нет, без призрака нет и места. */
+.alone .lap {
+  margin-left: 0;
+}
+
 .solo .power,
 .solo .targets,
 .solo .weapon,
@@ -3746,7 +3774,8 @@ kbd {
     font-size: 13px;
   }
 
-  /* Раскрытые подробности на низком экране встают на место награды. */
+  /* Раскрытые подробности на низком экране встают на место таблицы и награды. */
+  .detailed .columns,
   .more[open] ~ .prize {
     display: none;
   }

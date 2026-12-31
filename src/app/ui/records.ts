@@ -6,7 +6,7 @@ import type { ArchiveLine, Leaderboard, RaceDetails, RaceFilter, RaceLine, RaceM
 import { refusalText } from "../online/api";
 import { button, Choice, el } from "./dom";
 import { dateText, formatGapMs, formatMs, pointsText } from "./format";
-import { featsText, lapsText, shotsText } from "./words";
+import { bestText, featsText, lapsText, shotsMore, shotsText } from "./words";
 
 /** Откуда берутся записи: всё это хранит сервер. */
 export interface Records {
@@ -199,8 +199,8 @@ export class RecordsSheet {
       const gap = p.time === null || leader === null || p.place === 1 ? "" : formatGapMs(p.time, leader);
       line(p.me ? "line me" : "line", [String(p.place), `${p.name}${p.bot ? " · бот" : car}`, p.time === null ? "DNF" : formatMs(p.time), gap, p.best === null ? "–" : formatMs(p.best)]);
     }
-    const front = r.shots ? shotsText("rocket", r.shots) : "";
-    for (const text of [lapsText(r.laps), front, ...(r.feats ? featsText(r.feats) : [])].filter(Boolean)) el("div", "text", list, text);
+    const shots = r.shots ? [shotsText(r.shots), ...shotsMore(r.shots)] : [];
+    for (const text of [bestText(r.laps), ...lapsText(r.laps), ...shots, ...(r.feats ? featsText(r.feats) : [])].filter(Boolean)) el("div", "text", list, text);
   }
 
   // ─── Сетевые кубки ────────────────────────────────────────────────────

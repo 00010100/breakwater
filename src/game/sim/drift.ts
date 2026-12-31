@@ -24,6 +24,14 @@ export interface Bend {
 const CALM: Push = { thrust: 1, top: 1 };
 
 /**
+ * Что с заносом случилось в этом такте. Начался (go), кончился ускорением (won)
+ * или не вышел, и тогда почему: тормоз короче или длиннее нужного, мала
+ * скорость, руль прямо, дорога прямая, развернуло, руль увели навстречу, не
+ * сорвалась, помешали борт или масло, выровнялась рано.
+ */
+export type DriftNote = "go" | "won" | "short" | "long" | "slow" | "wheel" | "straight" | "spun" | "counter" | "weak" | "rough" | "early";
+
+/**
  * Дрифт одной машины. Короткое нажатие тормоза в повороте срывает её в занос,
  * дальше угол держит руль. За управляемое скольжение копится ускорение, оно
  * включается само, когда машина выровнялась. Один поворот — одно ускорение.
@@ -45,6 +53,8 @@ export class Drift {
   private won = 0;
   /** За поворот в эту сторону уже заплачено. */
   private paid = 0;
+  /** Для подсказок. На ход машины не влияет, поэтому в снимок не идёт. */
+  note: DriftNote | null = null;
 
   constructor(on: boolean) {
     this.on = on;
@@ -71,7 +81,8 @@ export class Drift {
   }
 
   /** Сорвать занос: накопленное пропадает. Ускорение, которое уже работает, остаётся. */
-  spoil(): void {
+  spoil(why: DriftNote = "rough"): void {
+    if (this.way !== 0) this.note = why;
     this.way = 0;
     this.time = 0;
     this.calm = 0;
@@ -81,6 +92,7 @@ export class Drift {
   /** Начало такта. rough — машину сейчас ведёт не водитель: масло, мина, борт. true — занос начался. */
   step(car: CarState, cmd: Commands, bend: Bend, rough: boolean, dt: number): boolean {
     if (!this.on) return false;
+    this.note = null;
     this.boost = Math.max(0, this.boost - dt);
     const { forward, lateral } = localVelocity(car);
     const side = Math.abs(bend.curvature) * DRIFT.radius >= 1 ? Math.sign(bend.curvature) : 0;
@@ -94,14 +106,18 @@ export class Drift {
   private enter(forward: number, cmd: Commands, side: number, dt: number): boolean {
     const [least, most] = DRIFT.tap;
     if (cmd.brake) {
-      if (this.pressed === 0 && forward < DRIFT.speed) this.pressed = -1;
+      if (this.pressed === 0 && forward < DRIFT.speed) [this.pressed, this.note] = [-1, "slow"];
       if (this.pressed >= 0) this.pressed += dt;
       return false;
     }
     const held = this.pressed;
     this.pressed = 0;
     // Такты не попадают ровно в границу: полтакта туда-сюда прощаем.
-    if (held < least - dt / 2 || held > most + dt / 2 || Math.abs(cmd.steer) < DRIFT.steer || Math.sign(cmd.steer) !== side) return false;
+    if (held === 0) return false;
+    const miss: DriftNote | null = held < 0 ? this.note : held < least - dt / 2 ? "short" : held > most + dt / 2 ? "long" : side === 0 ? "straight" : Math.abs(cmd.steer) < DRIFT.steer || Math.sign(cmd.steer) !== side ? "wheel" : null;
+    this.note = miss;
+    if (miss !== null || held < 0) return false;
+    this.note = "go";
     this.way = side;
     this.time = 0;
     this.waiting = 0;
@@ -113,17 +129,20 @@ export class Drift {
     // Тормоз удерживают: это обычное торможение.
     this.pressed = cmd.brake ? this.pressed + dt : 0;
     const slip = atan2(-lateral * this.way, forward);
-    if (this.pressed > DRIFT.tap[1] || slip > DRIFT.spun || slip < -DRIFT.slip[0]) return this.spoil();
+    if (this.pressed > DRIFT.tap[1]) return this.spoil("long");
+    if (slip > DRIFT.spun) return this.spoil("spun");
+    if (slip < -DRIFT.slip[0]) return this.spoil("counter");
     const [least, most] = DRIFT.slip;
     if (this.waiting >= 0) {
       this.waiting = slip >= least ? -1 : this.waiting + dt;
-      if (this.waiting > DRIFT.patience) this.spoil();
+      if (this.waiting > DRIFT.patience) this.spoil("weak");
       return;
     }
     if (slip >= least && slip <= most && onward && side === this.way) this.time += dt;
     this.calm = Math.abs(slip) <= DRIFT.out ? this.calm + dt : 0;
     if (this.calm < DRIFT.calm - dt / 2) return;
     const { level } = this;
+    this.note = level > 0 ? "won" : "early";
     if (level > 0 && this.paid !== this.way) {
       this.boost = DRIFT.stages[level - 1].seconds;
       this.won = level;

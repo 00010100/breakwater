@@ -1,30 +1,16 @@
 import type { RaceLike } from "../../game/match";
 import type { Guard } from "../../game/render/camera";
-import { type Threat, threatsTo } from "../../game/sim/threats";
+import { threatsTo } from "../../game/sim/threats";
+import { type Danger, DangerWatch } from "./danger";
+import { DangerMark, MARK_SIZE } from "./dangerMark";
 import { el, icon, setText } from "./dom";
 import { cssColor } from "./format";
 import { ICONS } from "./icons";
 import { type Box, coarse, type ScreenView, type Spot } from "./screen";
 
-/** Размер предупреждения, пиксели: на телефоне и на компьютере. */
-const SIZE = { small: [22, 14], big: [28, 18] } as const;
-/** Просвет до машины и до края экрана, пиксели. */
-const GAP = 8;
+/** Просвет между кузовом и мишенью и до края экрана, пиксели. */
+const GAP = 10;
 const EDGE = 6;
-/** До попадания меньше стольких секунд: сигнал бледный, мигает, горит. */
-const NEAR = 1.2;
-const SOON = 0.8;
-const NOW = 0.35;
-/** Угрозы ближе этого угла друг к другу — одно направление. */
-const SAME = Math.PI / 4;
-const MARKS = 3;
-/** Толщина шевронов: когда только целятся, издалека, скоро и вот-вот. */
-const STROKE = { aim: 1.6, far: 1.8, near: 2.4, soon: 3.4, now: 3.4 } as const;
-type Stage = keyof typeof STROKE;
-
-/** Что показать про угрозу. */
-export const stageOf = ({ eta, flying }: Pick<Threat, "eta" | "flying">): Stage =>
-  !flying || eta === null ? "aim" : eta <= NOW ? "now" : eta <= SOON ? "soon" : eta <= NEAR ? "near" : "far";
 
 /** Соперник за кадром ближе этого к краю кадра не показывается: он вот-вот въедет сам, метры. */
 const EDGE_NEAR = 4;
@@ -36,87 +22,87 @@ const toPixels = (b: Box, w: number, h: number): Box => ({ left: b.left * w, rig
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(min, max), Math.max(min, v));
 
+/** Шаг, с которым примеряем места вокруг машины, пиксели. */
+const STEP = 6;
+/** Мишень держится за прежнее место: на такую долю дальше уйти она ещё согласна. */
+const KEEP = 0.35;
+
 /**
- * Куда поставить предупреждение: у края машины со стороны угрозы, но не на
- * кузове, не за экраном и не под кнопками.
+ * Куда поставить мишень: у края машины в сторону dir. Если там край экрана или
+ * кнопки, то на ближайшее к нему свободное место вокруг машины. was — где она
+ * стояла только что.
  */
-export function placeAlert(car: Box, dir: Spot, [mw, mh]: readonly [number, number], w: number, h: number, guard: Guard | null): Spot {
+export function placeAlert(car: Box, dir: Spot, size: number, w: number, h: number, guard: Guard | null, was: Spot | null = null): Spot {
+  const half = size / 2;
+  const far = GAP + half;
   const [cx, cy] = [(car.left + car.right) / 2, (car.top + car.bottom) / 2];
-  const out = Math.min((car.right - car.left) / 2 / Math.max(1e-6, Math.abs(dir.x)), (car.bottom - car.top) / 2 / Math.max(1e-6, Math.abs(dir.y)));
-  const far = out + GAP + mh / 2;
-  let x = clamp(cx + dir.x * far, EDGE + mw / 2, w - EDGE - mw / 2);
-  let y = clamp(cy + dir.y * far, EDGE + mh / 2, h - EDGE - mh / 2);
-  const reach = Math.max(mw, mh) / 2;
-  const onCar = x > car.left - reach && x < car.right + reach && y > car.top - mh / 2 && y < car.bottom + mh / 2;
-  if (onCar) {
-    // Снизу места нет: встаём сбоку, со стороны угрозы. Если там кнопки, а с другой стороны чисто — с другой.
-    const left = car.left - GAP - mw / 2;
-    const right = car.right + GAP + mw / 2;
-    const clear = (at: number) => at - mw / 2 >= EDGE && at + mw / 2 <= w - EDGE && !(guard && y + mh / 2 > guard.left.top * h && at - mw / 2 < guard.left.edge * w) && !(guard && y + mh / 2 > guard.right.top * h && at + mw / 2 > guard.right.edge * w);
-    const sides = (dir.x || w / 2 - cx) < 0 ? [left, right] : [right, left];
-    x = clamp(sides.find(clear) ?? sides[0], EDGE + mw / 2, w - EDGE - mw / 2);
-  }
-  for (const side of ["left", "right"] as const) {
-    if (!guard) break;
-    const { edge, top } = guard[side];
-    const under = side === "left" ? x - mw / 2 < edge * w : x + mw / 2 > edge * w;
-    if (under && y + mh / 2 > top * h) y = top * h - EDGE - mh / 2;
-  }
-  return { x, y };
+  const [rx, ry] = [(car.right - car.left) / 2 + far, (car.bottom - car.top) / 2 + far];
+  const out = Math.min(rx / Math.max(1e-6, Math.abs(dir.x)), ry / Math.max(1e-6, Math.abs(dir.y)));
+  const ideal = { x: cx + dir.x * out, y: cy + dir.y * out };
+  const clear = ({ x, y }: Spot): boolean =>
+    x - half >= EDGE && x + half <= w - EDGE && y - half >= EDGE && y + half <= h - EDGE &&
+    !(guard && y + half > guard.left.top * h && x - half < guard.left.edge * w) &&
+    !(guard && y + half > guard.right.top * h && x + half > guard.right.edge * w);
+  const away = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y);
+  let best: Spot | null = null;
+  let least = Infinity;
+  const fit = (spot: Spot): void => {
+    if (!clear(spot)) return;
+    const cost = away(spot, ideal) + (was ? KEEP * away(spot, was) : 0);
+    if (cost < least) [best, least] = [spot, cost];
+  };
+  fit(ideal);
+  for (let x = -rx; x <= rx; x += STEP) for (const y of [-ry, ry]) fit({ x: cx + x, y: cy + y });
+  for (let y = -ry; y <= ry; y += STEP) for (const x of [-rx, rx]) fit({ x: cx + x, y: cy + y });
+  // Вокруг машины всё занято: остаётся ближняя точка экрана.
+  return best ?? { x: clamp(ideal.x, EDGE + half, w - EDGE - half), y: clamp(ideal.y, EDGE + half, h - EDGE - half) };
 }
 
-/** Шевроны у машины игрока и стрелка на ближайшего соперника за кадром. */
+/** Мишень у машины игрока, когда в неё летит ракета, и стрелка на ближайшего соперника за кадром. */
 export class Alerts {
-  private readonly marks: { root: HTMLElement; paths: SVGPathElement[]; stage: string }[];
+  private readonly mark: DangerMark;
+  private readonly watch = new DangerWatch();
   private readonly beyond: { root: HTMLElement; arrow: HTMLElement; dot: HTMLElement; text: HTMLElement };
-  private readonly small = coarse();
+  private readonly size: number;
+  /** Где мишень стояла на прошлом кадре. */
+  private at: Spot | null = null;
 
   constructor(parent: HTMLElement) {
-    this.marks = Array.from({ length: MARKS }, () => {
-      const root = el("div", `alert${this.small ? " small" : ""}`, parent);
-      root.innerHTML = `<svg viewBox="0 0 28 18" aria-hidden="true"><path fill="none" stroke="#ff3b24" stroke-width="2" d="M3 9L14 2L25 9"/><path fill="none" stroke="#ff3b24" stroke-width="2" d="M3 16L14 9L25 16"/></svg>`;
-      return { root, paths: [...root.querySelectorAll("path")], stage: "" };
-    });
+    const small = coarse();
+    this.size = small ? MARK_SIZE.small : MARK_SIZE.big;
+    this.mark = new DangerMark(parent, small);
     const root = el("div", "beyond", parent);
     this.beyond = { root, arrow: icon(ICONS.next, root), dot: el("i", "dot", root), text: el("span", "", root) };
   }
 
-  /** guard — где на экране кнопки. */
-  frame(race: RaceLike, screen: ScreenView, guard: Guard | null): void {
+  /** guard — где на экране кнопки. Возвращает ракету, которая ударит раньше всех. */
+  frame(race: RaceLike, screen: ScreenView, guard: Guard | null, frameSeconds: number): Danger | null {
     const { sim, player } = race;
+    const { car } = player;
     const [w, h] = [window.innerWidth, window.innerHeight];
+    const rockets = sim.arsenal.rockets;
+    const threats = player.race.finish === null ? threatsTo(sim, player) : [];
+    const danger = this.watch.update(threats, new Set(rockets.map((r) => r.id)), car, frameSeconds);
     const found = screen.boxOf(sim.racers.indexOf(player));
-    const threats = found && player.race.finish === null ? threatsTo(sim, player) : [];
-    const groups: { dir: Spot; threat: Threat }[] = [];
-    // Ближайшая по времени первая: она и задаёт вид своего направления.
-    for (const threat of threats) {
-      const dir = this.towards(race, screen, threat);
-      if (!groups.some((g) => Math.abs(Math.atan2(g.dir.x * dir.y - g.dir.y * dir.x, g.dir.x * dir.x + g.dir.y * dir.y)) < SAME)) groups.push({ dir, threat });
+    if (!danger || !found) {
+      this.at = null;
+      this.mark.hide();
+    } else {
+      // Мишень держится у заднего бампера, а когда ракета спереди — у переднего.
+      const ahead = danger.ahead ? 1 : -1;
+      const bumper = this.towards(race, screen, { x: car.x + ahead * 9 * Math.sin(car.heading), y: car.y + ahead * 9 * Math.cos(car.heading) });
+      this.at = placeAlert(toPixels(found, w, h), bumper, this.size, w, h, guard, this.at);
+      this.mark.draw(danger, this.at, this.towards(race, screen, danger));
     }
-    this.marks.forEach((mark, i) => {
-      const group = groups[i];
-      mark.root.classList.toggle("on", group !== undefined);
-      if (!group || !found) return;
-      const stage = stageOf(group.threat);
-      if (stage !== mark.stage) {
-        mark.stage = stage;
-        mark.root.dataset.stage = stage;
-        // Пока только целятся, шеврон один.
-        mark.paths.forEach((p, k) => {
-          p.setAttribute("stroke-width", String(stage === "aim" && k === 1 ? 0 : STROKE[stage]));
-          p.setAttribute("stroke", stage === "now" ? "#ff1500" : "#ff4a30");
-        });
-      }
-      const { x, y } = placeAlert(toPixels(found, w, h), group.dir, this.small ? SIZE.small : SIZE.big, w, h, guard);
-      // Остриё смотрит на машину: туда летит ракета.
-      const turn = Math.atan2(-group.dir.x, group.dir.y);
-      mark.root.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%) rotate(${turn.toFixed(2)}rad)`;
-    });
-    this.showBeyond(race, screen, guard, w, h, threats.some((t) => t.flying));
+    this.showBeyond(race, screen, guard, w, h, danger !== null);
+    return danger;
   }
 
   hide(): void {
-    for (const { root } of [...this.marks, this.beyond]) root.classList.remove("on");
+    this.watch.clear();
+    this.at = null;
+    this.mark.hide();
+    this.beyond.root.classList.remove("on");
   }
 
   /** Направление на экране от машины игрока к точке сцены. */

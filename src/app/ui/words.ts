@@ -2,8 +2,8 @@ import { BUKSYR, type CarDef, type CarId, KASHALOT, SHERSHEN, SKAT } from "../..
 import { ALT_COOLDOWN, type CarLevels, type Level, loadoutOf, type PartId, recoverSeconds, sprintSeconds, tuneCar } from "../../game/content/upgrades";
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
-import { atCars, type Feats, type Shots } from "../../game/shots";
-import type { LapLine, Void } from "../../online/laps";
+import { atCars, type Feats, type Shots, useful } from "../../game/shots";
+import { counted, fastest, type LapLine, type Void } from "../../online/laps";
 import { formatMs } from "./format";
 import type { IconName } from "./icons";
 
@@ -22,33 +22,44 @@ export const MODULE_TEXT: Record<ModuleId, string> = {
   mine: `Спрацьовує одразу за бампером: знімає ${TRAPS.mine.damage} броні й ${percent(1 - TRAPS.mine.drag.keep)} % швидкості. Чужу ракету збиває. Залишається до кінця заїзду.`,
 };
 
-/** Счёт переднего модуля за заезд одной строкой. */
-export function shotsText(front: ModuleId, shots: Shots): string {
-  const { fired, hit, blocked, caught, swatted, breached, damage, crates } = shots;
-  if (fired === 0) return "";
-  const loot = crates > 0 ? `Ящиків збито: ${crates}` : "";
-  const aimed = atCars(shots);
-  if (aimed === 0) return loot;
-  const some = (n: number, text: string) => (n > 0 ? ` · ${text} ${n}` : "");
-  const held = some(blocked, "у захист") + some(caught, "збито мінами") + some(swatted, "збито хвилею");
-  return `${front === "rocket" ? "Ракети" : "Дробовик"}: пострілів ${aimed} · влучань ${hit} (${percent(hit / aimed)} %)${held} · пробоїв ${breached} · знято ${Math.round(damage)} броні${loot && ` · ${loot}`}`;
+/** «3/11 (27 %)», а когда делить не на что — прочерк. */
+export const shareText = (part: number, of: number): string => (of === 0 ? "–" : `${part}/${of} (${percent(part / of)} %)`);
+
+/** Выстрелы одной строкой: сколько было и от скольких был толк. */
+export const shotsText = (shots: Shots): string =>
+  shots.fired === 0 ? "" : `Постріли: ${shots.fired} · корисні ${shareText(useful(shots), shots.fired)} · знято ${Math.round(shots.damage)} броні`;
+
+/** Куда ушли выстрелы и точность по машинам. */
+export function shotsMore(shots: Shots): string[] {
+  const { fired, hit, blocked, caught, swatted, walls, spent, breached, crates } = shots;
+  if (fired === 0) return [];
+  const ends: [string, number][] = [["у машини", hit], ["у ящики", crates], ["у щит", blocked], ["перехоплено", caught + swatted], ["у стіну", walls], ["повз", spent]];
+  const aside = crates > 0 ? `, без ${crates} по ящиках` : "";
+  return [
+    `Куди влучили: ${ends.filter(([, n]) => n > 0).map(([name, n]) => `${name} ${n}`).join(" · ")}${breached > 0 ? ` · пробоїв ${breached}` : ""}`,
+    `Бойова точність: ${shareText(hit, atCars(shots))}${aside}`,
+  ];
 }
 
-const VOID_TEXT: Record<Void, string> = { alone: "поза заліком: суперники вже фінішували" };
+const VOID_TEXT: Record<Void, string> = { alone: "поза заліком після фінішу суперників" };
 
-/** Круги заезда по порядку и почему какой-то не в счёт. */
-export function lapsText(laps: readonly LapLine[]): string {
-  if (laps.length === 0) return "";
-  return `Кола: ${laps
-    .map(({ time, void: why, returns }) => {
-      const notes = [why && VOID_TEXT[why], returns > 0 && `повернень на трасу: ${returns}`].filter(Boolean).join(", ");
-      return formatMs(time) + (notes ? ` (${notes})` : "");
-    })
-    .join(" · ")}`;
+/** Самый быстрый круг и тот, что пошёл в зачёт. Одинаковые — одной строкой. */
+export function bestText(laps: readonly LapLine[]): string {
+  const [fast, best] = [fastest(laps), counted(laps)];
+  if (fast === null) return "";
+  if (fast === best) return `Найшвидше коло ${formatMs(fast)}`;
+  return `Найшвидше коло заїзду ${formatMs(fast)} · Залікове коло ${best === null ? "–" : formatMs(best)}`;
 }
+
+/** Круги по порядку и почему какой-то не в счёт. */
+export const lapsText = (laps: readonly LapLine[]): string[] =>
+  laps.map(({ time, void: why, returns }, i) => {
+    const notes = [why ? VOID_TEXT[why] : "у заліку", returns > 0 && `повернень на трасу: ${returns}`].filter(Boolean);
+    return `Коло ${i + 1}: ${formatMs(time)} · ${notes.join(" · ")}`;
+  });
 
 /** Подробности заезда строками: перехваты, ловушки, ящики. */
-export function featsText({ intercepts, mines, oils, swept, swats, items, picked, used, dumped }: Feats): string[] {
+export function featsText({ intercepts, mines, oils, swept, swats, seekers, sought, shocked, picked, used, dumped }: Feats): string[] {
   const count = new Map<ItemId, number>();
   for (const id of picked) count.set(id, (count.get(id) ?? 0) + 1);
   // «ЕМІ» — сокращение, остальное в середине строки пишется с маленькой буквы.
@@ -56,7 +67,8 @@ export function featsText({ intercepts, mines, oils, swept, swats, items, picked
   const list = [...count].map(([id, n]) => word(ITEM_NAME[id]) + (n > 1 ? ` ×${n}` : "")).join(", ");
   return [
     `Пастки: на твоїх мінах ${mines} · на мастилі ${oils} · ракет збито міною ${intercepts}`,
-    `Ящики: підібрано ${picked.length} · застосовано ${used} · викинуто ${dumped}${items > 0 ? ` · влучань предметами ${items}` : ""}`,
+    ...(seekers > 0 ? [`Перехоплювачі: влучили ${shareText(sought, seekers)}`] : []),
+    `Ящики: підібрано ${picked.length} · застосовано ${used} · викинуто ${dumped}${shocked > 0 ? ` · ЕМІ дістав машин ${shocked}` : ""}`,
     ...(swept + swats > 0 ? [`Хвиля: відкинуто машин ${swept} · збито ракет ${swats}`] : []),
     ...(list ? [`Дісталося: ${list}`] : []),
   ];

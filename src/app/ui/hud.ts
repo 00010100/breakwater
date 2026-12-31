@@ -5,7 +5,6 @@ import type { Fighter } from "../../game/sim/fighter";
 import { localVelocity } from "../../game/sim/car";
 import type { Guard } from "../../game/render/camera";
 import { gapSeconds } from "../../game/sim/standings";
-import { threatsTo } from "../../game/sim/threats";
 import { type Cause, type Denial, landed, type SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
@@ -20,6 +19,7 @@ import { ICONS } from "./icons";
 import { DriftGauge } from "./driftGauge";
 import { MiniMap } from "./minimap";
 import { Alerts } from "./alerts";
+import type { Danger } from "./danger";
 import { NO_SCREEN, type ScreenView, type Spot } from "./screen";
 import { StickView } from "./stick";
 import { Streaks } from "./streaks";
@@ -47,7 +47,7 @@ const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає заря�
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");
 
 /** Сколько секунд держать короткое сообщение. */
-const NOTE_SECONDS = 1.4;
+const NOTE_SECONDS = 1;
 /** Сколько секунд после старта видно «Старт!». */
 const GO_SECONDS = 0.8;
 /** Новое сообщение не перебивает более важное: об угрозе говорим раньше, чем о заряде. */
@@ -55,6 +55,10 @@ const RANK = { warn: 4, bad: 3, guard: 3, "": 2, good: 1, charge: 1 } as const;
 type Tone = keyof typeof RANK;
 /** Слово «Ракета!» появляется за столько секунд до попадания и живёт, пока она летит. */
 const THREAT = { from: 1.2, seconds: 0.15 };
+/** За столько до удара подсвечиваем кнопку готовой мины, секунды. */
+const MINE_AT = 0.6;
+/** По сети нажатие доходит позже, поэтому подсвечиваем раньше, но не больше чем на столько. */
+const LAG_MOST = 0.15;
 /** Световой след от сбитого ящика к третьему слоту: сколько летит и сколько за ним огоньков. */
 const COMET = { seconds: 0.4, tail: 5, lag: 0.05 };
 /** Отрыв не меняется дольше этого — он уже промежуточный, секунды. */
@@ -106,6 +110,8 @@ export class Hud {
   private readonly pads: HTMLElement;
   private readonly steer: SteerPads;
   private readonly stick: StickView;
+  /** Сколько нажатие идёт до сервера, секунды. */
+  private lag = 0;
   private readonly map: MiniMap;
   private readonly weapons: WeaponHud;
   private names = new Map<string, string>();
@@ -237,6 +243,7 @@ export class Hud {
 
   /** Связь в сетевой гонке. seconds — путь до сервера и обратно, null — связи нет или гонка не сетевая. */
   setNet(seconds: number | null): void {
+    this.lag = Math.min(LAG_MOST, (seconds ?? 0) / 2);
     setText(this.net, seconds === null ? "" : `${Math.round(seconds * 1000)} мс`);
     this.net.classList.toggle("bad", seconds !== null && seconds > 0.2);
   }
@@ -278,7 +285,7 @@ export class Hud {
     for (const e of events) {
       if (e.type === "lap") {
         const patch = events.find((q) => q.type === "patched");
-        this.say(`Коло ${formatTime(e.record.time)}${patch ? ` · броня +${patch.armour}` : ""}`, 2.5);
+        this.say(`Коло ${formatTime(e.record.time)}${e.record.eased ? " · поза заліком" : ""}${patch ? ` · броня +${patch.armour}` : ""}`, 2.5);
       }
       if (e.type === "patched" && !events.some((q) => q.type === "lap")) this.say(`Броня +${e.armour}`, NOTE_SECONDS, "good");
       if (e.type === "strip") this.say("+ заряд", NOTE_SECONDS, "charge");
@@ -297,7 +304,7 @@ export class Hud {
       if (e.type === "discharged") this.say(`ЕМІ · уражено ${e.hits}/${e.of}`, NOTE_SECONDS, "good");
       if (e.type === "swatted") this.say("Ракету збито хвилею!", NOTE_SECONDS, "guard");
       if (e.type === "hurt" && e.result === "blocked") this.say("Щит витримав", NOTE_SECONDS, "guard");
-      if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", 1.4, "bad");
+      if (e.type === "hurt" && e.result === "breach") this.say("Пробій броні!", NOTE_SECONDS, "bad");
       if (e.type === "hurt" && e.result === "hit") {
         this.say(e.cause === "oil" ? oiled(e.slowed) : `${HURT[e.cause]} · ${this.names.get(e.by)}`, NOTE_SECONDS, "bad");
       }
@@ -373,11 +380,10 @@ export class Hud {
     if (this.solo) this.showRival(match);
     else {
       this.showTable(match, frameSeconds);
-      this.weapons.frame(match, frameSeconds);
       this.targets.frame(match, frameSeconds, screen);
     }
     this.showHold(player.fighter);
-    this.skid.frame(player.drift);
+    if (this.skid.frame(player.drift) === 2 && !this.solo) this.say("Ідеальний дрифт!", NOTE_SECONDS, "good");
     this.streaks.frame(player, frameSeconds === 0 || resume > 0);
     this.drawFlight(frameSeconds);
     if (this.teach && !this.told && race.time > CRATES_AT) {
@@ -399,8 +405,9 @@ export class Hud {
 
     if (this.solo) this.alerts.hide();
     else {
-      this.alerts.frame(match, screen, this.corners);
-      if (frameSeconds > 0) this.warn(match);
+      const danger = this.alerts.frame(match, screen, this.corners, frameSeconds);
+      this.weapons.frame(match, frameSeconds, danger !== null && !danger.ahead && danger.eta <= MINE_AT + this.lag);
+      if (frameSeconds > 0) this.warn(match, danger);
     }
     if (player.wrongWay && race.finish === null) {
       this.say("Не туди! Розвертайся", 0.3, "warn");
@@ -411,9 +418,9 @@ export class Hud {
   }
 
   /** Словами говорим о том, что вот-вот ударит: о ракете и о чужом разряде ЭМИ. */
-  private warn({ sim, player }: RaceLike): void {
+  private warn({ sim, player }: RaceLike, danger: Danger | null): void {
     if (player.race.finish !== null) return;
-    const rocket = threatsTo(sim, player).find((t) => t.flying && t.eta! <= THREAT.from);
+    const rocket = danger && danger.eta <= THREAT.from ? danger : null;
     const charge = sim.field.charges.find((c) => c.owner !== player);
     if (rocket) this.say(rocket.homing ? "Перехоплювач!" : "Ракета!", THREAT.seconds, "bad");
     else if (charge) this.say(`Зараз ударить ЕМІ · ${this.names.get(charge.owner.id)}`, THREAT.seconds, "warn");

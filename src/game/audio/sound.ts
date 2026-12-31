@@ -45,10 +45,10 @@ const HALF_DISTANCE = 16;
 const HEARING = 70;
 /** Границы передач, м/с: по ним меняются обороты мотора. */
 const GEARS = [0, 8, 15, 23, 34];
-/** Пауза между предупреждениями, секунды: в машину целятся, ракета вот-вот попадёт. Пока она далеко, хватает значка у машины. */
-const WARN_EVERY = { aimed: 0.8, soon: 0.18 };
-/** «Вот-вот» — это меньше стольких секунд до попадания. */
-const SOON = 0.8;
+/** Пауза между сигналами, пока в машину целятся, секунды. */
+const AIMED_EVERY = 0.8;
+/** О ракете предупреждаем звуком за столько секунд до попадания. */
+const SOON = 1.2;
 
 /** Скорость воспроизведения мотора: обороты растут внутри передачи и падают на следующей. */
 export function engineRate(speed: number): number {
@@ -78,6 +78,8 @@ export class GameAudio {
   private skid!: { source: AudioBufferSourceNode; gain: GainNode };
   private lastCount = 0;
   private sinceWarning = Infinity;
+  /** О какой ракете уже предупредили. */
+  private warned: number | null = null;
   /** Сколько «Шаленства» оставалось на прошлом кадре. */
   private frenzy = 0;
 
@@ -220,11 +222,15 @@ export class GameAudio {
     }
 
     this.sinceWarning += frameSeconds;
-    const threats = threatsTo(sim, player);
-    const soon = threats.some((t) => t.flying && t.eta! < SOON);
-    if (!soon && (threats.length === 0 || threats[0].flying)) return;
-    if (this.sinceWarning < (soon ? WARN_EVERY.soon : WARN_EVERY.aimed)) return;
+    const [threat] = threatsTo(sim, player);
+    if (!threat) return;
+    if (threat.flying) {
+      // Про каждую ракету один негромкий сигнал. Дальше частоту ведёт мишень.
+      if (threat.eta! > SOON || threat.id === this.warned) return;
+      this.warned = threat.id;
+      this.play("warning", 0.5);
+    } else if (this.sinceWarning >= AIMED_EVERY) this.play("warning", 0.3);
+    else return;
     this.sinceWarning = 0;
-    this.play("warning", soon ? 0.8 : 0.35);
   }
 }

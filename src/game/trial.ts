@@ -2,7 +2,7 @@ import type { CarDef } from "./content/cars";
 import { type PaintId, paintOf } from "./content/paints";
 import { PLAYER, type TeamDef } from "./content/rivals";
 import { COUNTDOWN_SECONDS, LAPS, type RaceLike } from "./match";
-import type { Racer } from "./sim/racer";
+import type { Racer, RacerEntry } from "./sim/racer";
 import { Simulation } from "./sim/sim";
 import type { Track } from "./sim/track";
 import { type Commands, createCommands, noPresses } from "./sim/types";
@@ -14,9 +14,13 @@ export class Trial implements RaceLike {
   private readonly commands = createCommands();
   private car: CarDef;
 
-  constructor(track: Track, car: CarDef) {
+  private readonly from: RacerEntry["grid"];
+
+  /** from и countdown — откуда и как скоро ехать. Без них с решётки, как в гонке. */
+  constructor(track: Track, car: CarDef, { from = track.def.grid[0], countdown = COUNTDOWN_SECONDS, drift = false } = {}) {
     this.car = car;
-    this.sim = new Simulation(track, [], { laps: LAPS, countdown: COUNTDOWN_SECONDS });
+    this.from = from;
+    this.sim = new Simulation(track, [], { laps: LAPS, countdown, drift });
     this.restart();
   }
 
@@ -37,6 +41,6 @@ export class Trial implements RaceLike {
 
   restart(car: CarDef = this.car): void {
     this.car = car;
-    this.sim.restart([{ id: PLAYER.id, def: car, grid: this.sim.track.def.grid[0] }]);
+    this.sim.restart([{ id: PLAYER.id, def: car, grid: this.from }]);
   }
 }

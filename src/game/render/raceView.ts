@@ -45,6 +45,8 @@ const REAR_FADE = [3, 7] as const;
 const DENT_SPEED = 11;
 /** Выше этого у машин ничего нет, метры. */
 const ROOF = 2.3;
+/** Низ кузова: под ним уже дорога, метры. */
+const SILL = 0.3;
 const corner = new THREE.Vector3();
 
 /**
@@ -317,7 +319,7 @@ export class RaceView {
     const c = Math.cos(at.heading);
     camera.updateMatrixWorld();
     let [left, right, top, bottom] = [Infinity, -Infinity, -Infinity, Infinity];
-    for (const h of [0, ROOF]) {
+    for (const h of [SILL, ROOF]) {
       for (const across of [-def.width / 2, def.width / 2]) {
         for (const along of [-def.length / 2, def.length / 2]) {
           const p = corner.set(at.x + c * across + s * along, h, s * across - at.y - c * along).project(camera);

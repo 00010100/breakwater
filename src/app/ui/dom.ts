@@ -32,6 +32,14 @@ export const setText = (node: HTMLElement, text: string): void => {
   if (node.textContent !== text) node.textContent = text;
 };
 
+/** Подробности по нажатию. Пока они открыты, на root стоит detailed: на телефоне им уступает таблица. */
+export function details(parent: HTMLElement, root: HTMLElement, title: string): { root: HTMLDetailsElement; list: HTMLElement } {
+  const node = el("details", "more", parent);
+  el("summary", "", node, title);
+  node.addEventListener("toggle", () => root.classList.toggle("detailed", node.open));
+  return { root: node, list: el("div", "list", node) };
+}
+
 /** Выбор одного из нескольких вариантов в ряд. */
 export class Choice<T extends string> {
   readonly root: HTMLElement;

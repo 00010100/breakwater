@@ -1,11 +1,12 @@
 import type { Match } from "../../game/match";
 import type { Feats, Shots } from "../../game/shots";
+import { counted, fastest, lapLine } from "../../online/laps";
 import type { CupOutcome, Outcome } from "../raceBook";
-import { button, el, icon, setText } from "./dom";
+import { button, details, el, icon, setText } from "./dom";
 import { FINAL_HEAD, finalRows } from "./finals";
 import { cssColor, pointsText } from "./format";
 import { ICONS } from "./icons";
-import { featsText, shotsText } from "./words";
+import { bestText, featsText, lapsText, shotsMore, shotsText } from "./words";
 
 /** Столько секунд после финиша кнопка не нажимается: палец ещё лежит на руле. */
 const GUARD_SECONDS = 0.7;
@@ -50,9 +51,7 @@ export class Results {
     this.table = el("div", "final", tables);
     this.cup = el("div", "final standings", tables);
     this.shots = el("div", "shots", card);
-    const root = el("details", "more", card);
-    el("summary", "", root, "Деталі заїзду");
-    this.more = { root, list: el("div", "list", root) };
+    this.more = details(card, this.root, "Деталі заїзду");
     const prize = el("div", "prize", card);
     icon(ICONS.nut, prize);
     this.prize = { root: prize, reward: el("b", "", prize), total: el("span", "", prize), words: el("span", "news", prize) };
@@ -94,11 +93,13 @@ export class Results {
       return;
     }
 
-    setText(this.shots, shotsText(player.fighter.loadout.front.kind, shots));
+    const laps = player.race.laps.map(lapLine);
+    // Самый быстрый круг мог не пойти в зачёт: тогда показываем оба.
+    setText(this.shots, [fastest(laps) === counted(laps) ? "" : bestText(laps), shotsText(shots)].filter(Boolean).join("\n"));
     // Таблица меняется, только когда финиширует ещё одна машина.
     const rows = finalRows(match, outcome.retired);
-    const details = featsText(feats);
-    const key = JSON.stringify([rows, outcome, details]);
+    const lines = [...lapsText(laps), ...shotsMore(shots), ...featsText(feats)];
+    const key = JSON.stringify([rows, outcome, lines]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -134,7 +135,7 @@ export class Results {
     }
 
     this.more.list.textContent = "";
-    for (const text of details) el("div", "", this.more.list, text);
+    for (const text of lines) el("div", "", this.more.list, text);
 
     const { prize } = this;
     setText(prize.reward, outcome.reward === null ? outcome.why : `+${outcome.reward}`);

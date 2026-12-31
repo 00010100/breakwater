@@ -7,16 +7,24 @@ export class DriftGauge {
   private readonly root: HTMLElement;
   private readonly fills: HTMLElement[];
   private readonly widths = ["", ""];
+  /** Ускорение, которое работало на прошлом кадре, и сколько его оставалось. */
+  private was = { running: 0, boost: 0 };
 
   constructor(parent: HTMLElement) {
     this.root = el("div", "skid", parent);
     this.fills = DRIFT.stages.map(() => el("i", "", el("div", "tick", this.root)));
   }
 
-  frame(drift: Drift): void {
+  /** Возвращает уровень ускорения, которое включилось в этом кадре. 0 — ничего нового. */
+  frame(drift: Drift): number {
     const { on, sliding, time, boost, running } = drift;
     this.root.classList.toggle("on", on);
-    if (!on) return;
+    if (!on) return 0;
+    const won = running > 0 && (this.was.running === 0 || boost > this.was.boost) ? running : 0;
+    this.was = { running, boost };
+    // Вспышка — за второй уровень, она короткая и только на самой шкале.
+    if (won === 2) this.root.classList.add("perfect");
+    else if (running === 0) this.root.classList.remove("perfect");
     this.root.classList.toggle("busy", sliding || running > 0);
     this.root.classList.toggle("boost", running > 0 && !sliding);
     let from = 0;
@@ -29,5 +37,6 @@ export class DriftGauge {
       this.fills[i].style.width = width;
       this.fills[i].classList.toggle("full", width === "100%");
     });
+    return won;
   }
 }
