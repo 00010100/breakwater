@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { ITEMS } from "../content/items";
+import type { Footing } from "../sim/relief";
+import { layOn } from "./effects";
 
 /** Оболочка вокруг кузова: полуоси, метры. */
 const SIZE = { x: 1.8, y: 2.2, z: 3 };
@@ -12,6 +14,8 @@ const POP = { seconds: 0.28, grow: 0.45 };
 export interface Shell {
   x: number;
   y: number;
+  z: number;
+  on: Readonly<Footing>;
   heading: number;
   /** Сколько секунд ещё держится щит. */
   shield: number;
@@ -127,11 +131,11 @@ export class Shells {
   update(cars: readonly Shell[], frameSeconds: number): void {
     this.time.value += frameSeconds;
     let used = 0;
-    const add = ({ x, y, heading }: Shell, k: number, power: number, rage: number) => {
+    const add = ({ x, y, z, on, heading }: Shell, k: number, power: number, rage: number) => {
       if (used >= this.power.count) return;
-      this.at.set(x, 0, -y);
+      this.at.set(x, z, -y);
       this.size.set(SIZE.x * k, SIZE.y * k, SIZE.z * k);
-      this.mesh.setMatrixAt(used, this.matrix.compose(this.at, this.turn.setFromAxisAngle(this.up, -heading), this.size));
+      this.mesh.setMatrixAt(used, this.matrix.compose(this.at, layOn(this.turn.setFromAxisAngle(this.up, -heading), on), this.size));
       this.power.setX(used, power);
       this.rage.setX(used, rage);
       used += 1;

@@ -30,7 +30,7 @@ export type Slot = ModuleSlot | "item";
 /** Чем попали. */
 export type Cause = "rocket" | "shotgun" | "mine" | "oil" | "impulse" | "interceptor" | "emp";
 /** Почему слот не сработал. */
-export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "jammed" | "room";
+export type Denial = "locked" | "energy" | "cooldown" | "empty" | "full" | "breach" | "jammed" | "room" | "air";
 /** hit — броня выдержала, breach — пробой, immune — машина под защитой после пробоя, blocked — погасил щит. */
 export type HitResult = "hit" | "breach" | "immune" | "blocked";
 /** Попадание подействовало. */
@@ -39,6 +39,11 @@ export const landed = (result: HitResult): boolean => result === "hit" || result
 export interface CarState {
   x: number;
   y: number;
+  /** Высота колёс и скорость подъёма, метры и м/с. На плоской трассе — нули. */
+  z: number;
+  vz: number;
+  /** Сколько секунд машина в воздухе. 0 — на дороге. */
+  air: number;
   /** Направление носа, радианы. 0 — вдоль +y, по часовой стрелке. */
   heading: number;
   /** Скорость в мировых координатах, м/с. */
@@ -133,6 +138,9 @@ export type SimEvent =
   | { type: "bump" }
   | { type: "finish" }
   | { type: "return" }
+  /** Колёса оторвались от дороги и снова её коснулись: сколько секунд летела и как быстро падала. */
+  | { type: "leap" }
+  | { type: "land"; air: number; fall: number }
   /** Заряд восстановился сам. */
   | { type: "charge" }
   | { type: "denied"; slot: Slot; reason: Denial }
@@ -161,24 +169,24 @@ export type SimEvent =
   /** Пробой закончился, броня снова полная. */
   | { type: "repaired" };
 
-/** Событие в точке трассы: для эффектов и звука. */
+/** Событие в точке трассы: для эффектов и звука. z — высота дороги в ней. */
 export type WorldEvent =
-  | { type: "launch"; x: number; y: number; by: string }
+  | { type: "launch"; x: number; y: number; z?: number; by: string }
   /** Выстрел дробью: куда долетел каждый заряд и попал ли он в машину. */
-  | { type: "shot"; x: number; y: number; heading: number; by: string; ends: { x: number; y: number; hit: boolean }[] }
-  | { type: "drop"; x: number; y: number; by: string; trap: TrapId }
+  | { type: "shot"; x: number; y: number; z?: number; heading: number; by: string; ends: { x: number; y: number; z?: number; hit: boolean }[] }
+  | { type: "drop"; x: number; y: number; z?: number; by: string; trap: TrapId }
   /** Машина открыла ящик. */
-  | { type: "crate"; x: number; y: number; by: string; how: Grab }
+  | { type: "crate"; x: number; y: number; z?: number; by: string; how: Grab }
   /** Машина применила предмет. */
-  | { type: "use"; x: number; y: number; by: string; item: ItemId }
+  | { type: "use"; x: number; y: number; z?: number; by: string; item: ItemId }
   /** Разряд ЭМИ: до этого было только предупреждение. */
-  | { type: "discharge"; x: number; y: number; by: string }
+  | { type: "discharge"; x: number; y: number; z?: number; by: string }
   /** Волна машины by сбила ракету машины of. */
-  | { type: "swat"; x: number; y: number; by: string; of: string }
+  | { type: "swat"; x: number; y: number; z?: number; by: string; of: string }
   /** Мина машины by взорвалась вместе с ракетой машины of. */
-  | { type: "intercept"; x: number; y: number; by: string; of: string; cause: "rocket" | "interceptor" }
+  | { type: "intercept"; x: number; y: number; z?: number; by: string; of: string; cause: "rocket" | "interceptor" }
   /** Взрыв. by — чьё это было оружие, hit — рядом оказалась машина, wall — ракета врезалась в стену. */
-  | { type: "blast"; x: number; y: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean; wall?: true };
+  | { type: "blast"; x: number; y: number; z?: number; by: string; cause: "rocket" | "mine" | "interceptor"; hit: boolean; wall?: true };
 
 /** Нажатия, которые срабатывают один раз. */
 export type Presses = Omit<Commands, "steer" | "brake">;

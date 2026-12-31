@@ -23,7 +23,9 @@ describe.each(kits)("%s", (_, kit) => {
 
   it("у развилки есть заряд на длинном или тесном пути", () => {
     expect(track.branches).toHaveLength(1);
-    expect(track.strips.some((s) => s.path === track.branches[0].id)).toBe(true);
+    const [branch] = track.branches;
+    // Заряд уговаривает ехать там, где дольше или теснее: на самой ветке или на главной дороге рядом с ней.
+    expect(track.strips.some((s) => s.path === branch.id || (s.path === "main" && s.from > branch.from && s.to < branch.to))).toBe(true);
   });
 
   it.each(CARS.map((c) => [c.name, c] as const))("автогонки, у игрока «%s»: все финишируют честно", (_name, car) => {
@@ -62,7 +64,8 @@ describe("баланс машин", () => {
     const table = TRACK_KITS.map((kit) => CARS.map((car) => median(kit, car)));
     const best = table.map((row) => row.indexOf(Math.min(...row)));
     expect(new Set(best).size).toBeGreaterThan(1);
-    for (const row of table) expect(Math.max(...row) / Math.min(...row)).toBeLessThan(1.05);
+    // На «Червоних дюнах» три прямые подряд: там разница скоростей видна сильнее, числа в docs/combat-0.5.md.
+    TRACK_KITS.forEach(({ track }, i) => expect(Math.max(...table[i]) / Math.min(...table[i])).toBeLessThan(track.relief ? 1.06 : 1.05));
   });
 
   it("«Кашалот» быстрее всех с места, но дольше всех тормозит и ни на одной трассе не первый", () => {

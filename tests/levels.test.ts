@@ -63,7 +63,7 @@ describe("шанс атаки", () => {
     for (let i = 0; i < count; i++) {
       let fired = false;
       for (let t = 0; t < 60 * (seconds + gap); t++) {
-        self.aim = t < 60 * seconds ? { target, heading: 0, distance: 20 } : null;
+        self.aim = t < 60 * seconds ? { target, heading: 0, climb: 0, distance: 20 } : null;
         gunner.watch(self as Racer, 1 / 60);
         out.fire = false;
         if (t % 6 === 0) gunner.think(self as Racer, 0.1, [], 0, 0, false, null, out);

@@ -9,6 +9,34 @@ export interface TrackPoint {
   verge?: number;
 }
 
+/**
+ * Высота дороги на метре пути. Между точками она меняется плавно. Две точки на
+ * одном метре — обрыв вниз: так кончается трамплин.
+ */
+export interface HeightPoint {
+  at: number;
+  z: number;
+  /** Уклон в самой точке, метры на метр. По умолчанию дорога здесь ровная. */
+  slope?: number;
+  /** Поперечный наклон, метры на метр. Плюс — правый край ниже. */
+  bank?: number;
+}
+
+/** Отрезок пути. */
+export interface StretchDef {
+  /** "main" или id ветки. */
+  path: string;
+  from: number;
+  to: number;
+}
+
+/** Прыжок: где начинается подъём на трамплин, где отрыв и на каком отрезке после него приземляются. */
+export interface JumpDef extends StretchDef {
+  lip: number;
+  /** Медленнее этого до площадки не долететь, м/с. */
+  speed: number;
+}
+
 /** Вторая ветка развилки. Начало и конец лежат на центральной линии. */
 export interface BranchDef {
   id: string;
@@ -18,6 +46,8 @@ export interface BranchDef {
   to: number;
   /** Точки между началом и концом. */
   points: readonly TrackPoint[];
+  /** Высоты по метрам ветки. На концах — те же, что у главного пути. */
+  heights?: readonly HeightPoint[];
 }
 
 /** Полоса подзарядки: даёт заряд один раз за круг. */
@@ -102,10 +132,17 @@ export interface TrackDef {
   /** Покрытие для экрана выбора гонки. */
   surface: string;
   /** Из чего собрано окружение. */
-  theme: "port" | "quarry";
+  theme: "port" | "quarry" | "neon" | "dunes" | "pass";
+  /** Что на обочине. Песок держит машину мягче грунта: мотор тянет на десятую слабее, а предел скорости прежний. */
+  verge?: "sand";
   /** Замкнутая центральная линия. Первая точка — линия финиша. */
   points: readonly TrackPoint[];
   branches: readonly BranchDef[];
+  /** Высоты по метрам главного пути. Без них трасса плоская. */
+  heights?: readonly HeightPoint[];
+  /** Участки на опорах, под которыми проходит другая дорога: у них свой этаж. */
+  decks?: readonly StretchDef[];
+  jumps?: readonly JumpDef[];
   /** Обязательные ворота по порядку, метры. Первые (0) — финиш. */
   gates: readonly number[];
   strips: readonly ChargeStripDef[];

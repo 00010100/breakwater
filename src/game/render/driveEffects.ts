@@ -1,3 +1,4 @@
+import { FLOOR } from "../sim/relief";
 import type { Simulation } from "../sim/sim";
 import type { SimEvent } from "../sim/types";
 import type { CarPose } from "./carFleet";
@@ -54,7 +55,9 @@ export class DriveEffects {
   onEvents(pose: CarPose, events: readonly SimEvent[]): void {
     const { particles: p } = this;
     const { x, y } = pose;
+    p.on = { ...pose.on, z: pose.z };
     for (const e of events) {
+      if (e.type === "land") this.thud(pose, e.fall);
       if (e.type === "bump") this.sparks(x, y, 0.7, 7, 7);
       if (e.type === "strip") {
         p.spawn({ x, y, h: 0.1, life: 0.55, from: 2, to: 8, sprite: SPRITE.ring, color: 0x7ff0ff, fade: 0x1b9fd0, alpha: 0.95, glow: 1, flat: true, rise: 0 });
@@ -67,6 +70,17 @@ export class DriveEffects {
         p.spawn({ x, y, h: 0.1, life: 0.6, from: 7, to: 2, sprite: SPRITE.ring, color: 0xffffff, alpha: 0.8, glow: 0.6, flat: true, rise: 0.2 });
       }
     }
+  }
+
+  /** Приземление: пыль из-под всех колёс, при жёстком ещё и искры из-под днища. */
+  private thud({ x, y, vx, vy }: CarPose, fall: number): void {
+    const { particles: p } = this;
+    const hard = Math.min(1, fall / 7);
+    for (let i = 0; i < 8 + 10 * hard; i++) {
+      const a = p.random() * Math.PI * 2;
+      p.spawn({ x: x + Math.cos(a) * 1.2, y: y + Math.sin(a) * 1.6, h: 0.2, vx: vx * 0.35 + Math.cos(a) * 4, vy: vy * 0.35 + Math.sin(a) * 4, vh: 0.6, life: 0.45 + p.random() * 0.35, from: 0.7, to: 2 + hard, sprite: SPRITE.smoke, color: 0xd9cbb4, fade: 0xb9aa94, alpha: 0.3 + 0.2 * hard, drag: 2.6, rise: 0.1 });
+    }
+    if (hard > 0.5) this.sparks(x, y, 0.15, Math.round(10 * hard), 9);
   }
 
   /** Пламя за машиной: у труб яркое, дальше тает. */
@@ -92,6 +106,7 @@ export class DriveEffects {
     poses.forEach((c, i) => {
       const { car, location, dirt, def, fighter, race, drift: skid } = sim.racers[i];
       const { wheel: tyre } = shapeOf(def.id);
+      p.on = { ...c.on, z: c.z };
       const s = Math.sin(c.heading);
       const k = Math.cos(c.heading);
       const forward = c.vx * s + c.vy * k;
@@ -100,18 +115,18 @@ export class DriveEffects {
       this.speed[i] = forward;
       const slide = Math.min(1, Math.max(0, (Math.abs(side) - SLIDE.from) / (SLIDE.full - SLIDE.from)));
       const locked = slowing > LOCK && forward > 6 && sim.countdown === 0 ? 0.55 : 0;
-      const force = c.ghost ? 0 : Math.max(slide, locked);
+      const force = c.ghost || c.air > 0 ? 0 : Math.max(slide, locked);
       const wheel = (across: number, along: number) => ({ x: c.x + k * across + s * along, y: c.y - s * across + k * along });
       for (const q of [-1, 1]) {
         const at = wheel(q * tyre.x, -tyre.z);
         // На грунте чёрных следов нет, там пыль.
         const trace = fighter.slide > 0 && forward > 2 ? Math.max(force, OILY) : force;
-        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, dirt > 0.4 ? 0 : trace);
+        skids.mark(i * 2 + (q > 0 ? 1 : 0), at.x, at.y, dirt > 0.4 || c.air > 0 ? 0 : trace, { ...c.on, z: c.on.z + (at.x - c.x) * c.on.gx + (at.y - c.y) * c.on.gy });
       }
 
       // Дым копится по времени: при любой частоте кадров его одинаково.
-      const dusty = dirt > 0.15 && forward > 5 && !c.ghost ? dirt : 0;
-      const rate = dusty > 0 ? 14 + dusty * 22 : force > 0.05 ? 16 + force * 26 : this.dust && forward > 9 && !c.ghost ? 9 : 0;
+      const dusty = c.air === 0 && dirt > 0.15 && forward > 5 && !c.ghost ? dirt : 0;
+      const rate = dusty > 0 ? 14 + dusty * 22 : force > 0.05 ? 16 + force * 26 : this.dust && c.air === 0 && forward > 9 && !c.ghost ? 9 : 0;
       let due = (this.smoke[i] ?? 0) + rate * dt;
       while (due >= 1) {
         due -= 1;
@@ -142,5 +157,6 @@ export class DriveEffects {
         this.sparks(at.x, at.y, 0.6, 2, 5);
       }
     });
+    p.on = FLOOR;
   }
 }

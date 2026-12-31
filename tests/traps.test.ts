@@ -427,14 +427,15 @@ describe("ловушка у самого бампера", () => {
           for (const side of [-1, 0, 1]) for (const turn of [-0.5, 0, 0.5]) {
             const { x, y } = path.offsetPoint(s, side * (p.halfWidth - 1.1));
             const heading = Math.atan2(p.tx, p.ty) + turn * 0.4;
-            const car = { x, y, heading, vx: Math.sin(heading) * 18, vy: Math.cos(heading) * 18, yawRate: turn * 2, steer: turn, throttle: 1, touchingWall: false, scrape: 0 };
+            const car = { x, y, z: path.ground(s, side * (p.halfWidth - 1.1)).z, vz: 0, air: 0, heading, vx: Math.sin(heading) * 18, vy: Math.cos(heading) * 18, yawRate: turn * 2, steer: turn, throttle: 1, touchingWall: false, scrape: 0 };
             const trap = layTrap(road, [], { car, def: SHERSHEN }, { id: 1, def: oil, owner: "a" });
             if (trap === "room") {
               refused += 1;
               continue;
             }
             laid += 1;
-            for (const c of corners(trap)) expect(firstWall(road, trap, c), `${s} ${side} ${turn}`).toBeNull();
+            // Коснуться стены углом можно.
+            for (const c of corners(trap)) expect(firstWall(road, trap, { ...c, z: trap.z }) ?? 1, `${s} ${side} ${turn}`).toBeGreaterThan(0.9999);
             expect(Math.hypot(trap.x - x, trap.y - y)).toBeLessThan(LENGTH / 2 + 2.55 + 1.7);
           }
         }

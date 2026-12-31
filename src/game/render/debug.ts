@@ -27,6 +27,8 @@ export class DebugOverlay {
   private readonly at = new Float32Array(LINE_LIMIT * 6);
   private readonly tints = new Float32Array(LINE_LIMIT * 6);
   private lines = 0;
+  /** Высота, на которой рисуются следующие отрезки. */
+  private z = 0;
   /** Где машины были такт и два назад. */
   private readonly past: { x: number; y: number }[][] = [];
   private readonly dir = new THREE.Vector3();
@@ -56,7 +58,7 @@ export class DebugOverlay {
 
   private line(x0: number, y0: number, x1: number, y1: number, tint: Tint): void {
     if (this.lines >= LINE_LIMIT) return;
-    this.at.set([x0, 0.12, -y0, x1, 0.12, -y1], this.lines * 6);
+    this.at.set([x0, this.z + 0.12, -y0, x1, this.z + 0.12, -y1], this.lines * 6);
     this.tints.set([...tint, ...tint], this.lines * 6);
     this.lines += 1;
   }
@@ -74,6 +76,7 @@ export class DebugOverlay {
     if (!this.group.visible) return;
     this.lines = 0;
     racers.forEach(({ car, def }, i) => {
+      this.z = car.z;
       this.frame(car.x, car.y, car.heading, def.width, def.length, TINT.body);
       const past = (this.past[i] ??= []);
       const [s, c] = [(Math.sin(car.heading) * def.length) / 2, (Math.cos(car.heading) * def.length) / 2];
@@ -81,7 +84,8 @@ export class DebugOverlay {
       past.unshift({ x: car.x, y: car.y });
       past.length = Math.min(past.length, 2);
     });
-    for (const { x, y, heading, def } of traps) {
+    for (const { x, y, z, heading, def } of traps) {
+      this.z = z;
       const tint = TINT[def.kind];
       // Крестик — точка сброса.
       for (const [dx, dy] of [[0.3, 0.3], [0.3, -0.3]]) this.line(x - dx, y - dy, x + dx, y + dy, tint);
@@ -101,18 +105,18 @@ export class DebugOverlay {
       this.points.copyWithin(0, 3);
       this.count--;
     }
-    this.points.set([car.x, 0.1, -car.y], this.count * 3);
+    this.points.set([car.x, car.z + 0.1, -car.y], this.count * 3);
     this.count++;
   }
 
-  update(car: CarState, x: number, y: number, heading: number): void {
+  update(car: CarState, x: number, y: number, heading: number, z = 0): void {
     if (!this.group.visible) return;
-    this.nose.position.set(x, 1.9, -y);
+    this.nose.position.set(x, z + 1.9, -y);
     this.nose.setDirection(this.dir.set(Math.sin(heading), 0, -Math.cos(heading)));
     const speed = Math.hypot(car.vx, car.vy);
     this.velocity.visible = speed > 0.5;
     if (this.velocity.visible) {
-      this.velocity.position.set(x, 1.9, -y);
+      this.velocity.position.set(x, z + 1.9, -y);
       this.velocity.setDirection(this.dir.set(car.vx / speed, 0, -car.vy / speed));
       this.velocity.setLength(2 + speed * 0.3, 1, 0.7);
     }

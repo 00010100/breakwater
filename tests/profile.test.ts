@@ -233,6 +233,19 @@ describe("таблица кубка", () => {
     expect(lose.data.cups[0].prize).toBeNull();
   });
 
+  it("кубок горизонту: свои трассы и свой приз, портовый при этом ждёт", () => {
+    const p = new Profile(memoryStore());
+    stage(p, 0);
+    const { tracks } = cupDef("horizon");
+    p.choosePack("horizon");
+    tracks.forEach((_, i) => stage(p, i, ORDER, "h"));
+    expect(p.data.cups[0]).toMatchObject({ id: "h", prize: "granted", stages: tracks.map((track) => ({ track })) });
+    expect(p.data.liveries).toEqual(["factory", "horizon"]);
+    // Начатая серия первого кубка на месте.
+    expect(Object.keys(p.data.runs)).toEqual(["port"]);
+    expect(p.data.runs.port?.stages).toHaveLength(1);
+  });
+
   it("второй выигранный кубок приза не повторяет", () => {
     const p = new Profile(memoryStore());
     for (const id of ["a", "b"]) CUP_TRACKS.forEach((_, i) => stage(p, i, ORDER, id));

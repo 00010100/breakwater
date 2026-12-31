@@ -169,6 +169,31 @@ describe("гонка вдвоём при плохой связи", () => {
     live.dispose();
   }, 90_000);
 
+  /** Мост над дорогой, прыжок через вади и виадук: этаж и полёт обязаны совпасть с сервером. */
+  it.each(TRACK_KITS.filter((k) => k.track.relief).map((k) => [k.name, k] as const))("%s: высота у всех та же, что на сервере", (_, kit) => {
+    const floors: number[] = [];
+    const { live, screens } = rideNet(kit, raceOf(kit.id, { seed: 7, humans: 3 }), {
+      rtt: 100,
+      jitter: 25,
+      loss: 0.02,
+      keys: true,
+      meanwhile(_t, all, { sim }) {
+        // Экран впереди сервера на путь письма: за это время по высоте далеко не уехать, а мост выше на пять метров.
+        for (const s of all) sim.racers.forEach((r, i) => i !== s.seat && floors.push(Math.abs(r.car.z - s.race.sim.racers[i].car.z)));
+      },
+    });
+    const truth = orderOf(live).slice(0, 3);
+    for (const s of screens) {
+      expect(percentile(s.own, 0.95)).toBeLessThan(0.3);
+      expect(percentile(s.rivals, 0.95)).toBeLessThan(1);
+      s.race.receive(live.snapshots()[s.seat]!);
+      s.race.settle();
+      expect(orderOf(s.race).slice(0, 3)).toEqual(truth);
+    }
+    expect(percentile(floors, 0.95)).toBeLessThan(1);
+    live.dispose();
+  }, 90_000);
+
   it("соперники в прошлом отстают на метры: поэтому показываем их сейчас", () => {
     const error = (view: "now" | "past") =>
       percentile(rideNet(TRACK_KITS[0], start(), { rtt: 100, view, seconds: 30 }).screens.flatMap((s) => s.rivals), 0.5);

@@ -1,6 +1,18 @@
 import * as THREE from "three";
 import { asphaltTile, buildPortAtlas, concreteTile, type PortAtlas, rubberTile, waterNoise, wornPaint } from "./textures";
 
+/**
+ * Свет, который прибавляется к тому, что под ним: пятна фонарей, фары, отблески. Цвет вершин идёт
+ * на экран как есть: от этого пятно гаснет к краю ровно, а не обрывается.
+ */
+export function lightMaterial(): THREE.MeshBasicMaterial {
+  const light = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  patch(light, "light", (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <colorspace_fragment>", "");
+  });
+  return light;
+}
+
 /** Общие числа всех материалов порта: меняются раз в кадр. */
 export interface PortUniforms {
   time: THREE.IUniform<number>;
@@ -8,8 +20,13 @@ export interface PortUniforms {
   view: THREE.IUniform<THREE.Vector3>;
   /** Отрезок дороги, который ничто не должно закрывать: машина и путь перед ней (x, z, x, z). */
   focus: THREE.IUniform<THREE.Vector4>;
+  /** Высота дороги у машины и впереди: мост над ней мешает, а мост, по которому едут, — нет. */
+  base: THREE.IUniform<THREE.Vector2>;
 }
 
+/** С какой высоты над дорогой предмет мешает: стена у дороги и полотно моста, метры. */
+const LOW = [0.6, 1.4] as const;
+const HIGH = [2.6, 3.4] as const;
 /** Радиус окна вокруг машины: внутри постройки почти прозрачны, снаружи нет. */
 const CLEAR = { inner: 5.5, outer: 9.5, keep: 0.16 };
 
@@ -35,6 +52,7 @@ export class PortMaterials {
     time: { value: 0 },
     view: { value: new THREE.Vector3(0, -1, 0) },
     focus: { value: new THREE.Vector4() },
+    base: { value: new THREE.Vector2() },
   };
   /** Низкие предметы: дорогу не закрывают. */
   readonly low: THREE.MeshLambertMaterial;
@@ -98,6 +116,15 @@ export class PortMaterials {
     });
   }
 
+  /** Копия материала для того, что бывает над машиной: полотно моста, потолок тоннеля. Освобождает её тот, кто взял. */
+  over<T extends THREE.Material>(material: T): T {
+    const copy = material.clone();
+    copy.onBeforeCompile = material.onBeforeCompile;
+    copy.customProgramCacheKey = material.customProgramCacheKey;
+    this.clearView(copy, HIGH);
+    return copy;
+  }
+
   /** Крупные пятна поверх мелкого рисунка: повтор плитки не бросается в глаза. */
   private vary(material: THREE.MeshLambertMaterial, key: string, scale: number, from: number, to: number): void {
     patch(material, `port-${key}`, (shader) => {
@@ -113,26 +140,34 @@ export class PortMaterials {
    * Передний план, закрывающий дорогу, рассеивается точками. Луч взгляда
    * продолжается до земли: если он попадает рядом с машиной, точка мешает.
    */
-  private clearView(material: THREE.MeshLambertMaterial): void {
-    patch(material, "port-tall", (shader) => {
-      Object.assign(shader.uniforms, { uView: this.uniforms.view, uFocus: this.uniforms.focus });
+  private clearView(material: THREE.Material, [from, to]: readonly [number, number] = LOW): void {
+    // Свой рисунок материала остаётся: окно вырезается после него.
+    const paint = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    patch(material, `${key === String(paint) ? "" : key}-clear-${from}`, (shader) => {
+      paint.call(material, shader, undefined as never);
+      Object.assign(shader.uniforms, { uView: this.uniforms.view, uFocus: this.uniforms.focus, uBase: this.uniforms.base });
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>\n${WORLD.pars}`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>\n${WORLD.vertex}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${WORLD.pars}\nuniform vec3 uView;\nuniform vec4 uFocus;`)
+        .replace("#include <common>", `#include <common>\n${WORLD.pars}\nuniform vec3 uView;\nuniform vec4 uFocus;\nuniform vec2 uBase;`)
         .replace(
           "#include <map_fragment>",
           /* glsl */ `#include <map_fragment>
           {
             // С перспективой у каждой точки свой луч. Луч выше горизонта земли не достаёт.
             vec3 ray = isOrthographic ? uView : normalize(vPlace - cameraPosition);
-            vec2 hit = vPlace.xz - ray.xz * (vPlace.y / min(ray.y, -0.01));
             vec2 ahead = uFocus.zw - uFocus.xy;
-            float t = clamp(dot(hit - uFocus.xy, ahead) / max(dot(ahead, ahead), 0.01), 0.0, 1.0);
+            float run = max(dot(ahead, ahead), 0.01);
+            // На склоне дорога впереди на другой высоте: сначала находим место на ней, потом меряем от него.
+            float t = clamp(dot(vPlace.xz - uFocus.xy, ahead) / run, 0.0, 1.0);
+            float rise = vPlace.y - mix(uBase.x, uBase.y, t);
+            vec2 hit = vPlace.xz - ray.xz * (rise / min(ray.y, -0.01));
+            t = clamp(dot(hit - uFocus.xy, ahead) / run, 0.0, 1.0);
             float d = length(hit - uFocus.xy - ahead * t);
             float solid = max(smoothstep(${CLEAR.inner.toFixed(1)}, ${CLEAR.outer.toFixed(1)}, d), ${CLEAR.keep});
-            solid = max(solid, 1.0 - smoothstep(0.6, 1.4, vPlace.y));
+            solid = max(solid, 1.0 - smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, rise));
             float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
             if (grain > solid) discard;
           }`,

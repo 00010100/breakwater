@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Route } from "../ai/route";
 import type { ChargeStripDef } from "../content/types";
+import type { Vec3 } from "../sim/relief";
 import type { Path, Vec2 } from "../sim/spline";
 import { pathOf, type Track, type Wall } from "../sim/track";
 import { flat, ribbon, type RibbonPoint } from "./geometry";
@@ -43,7 +44,7 @@ interface Cell {
   tall: Model | null;
 }
 
-/** Копит разметку на земле: четырёхугольники с цветом. */
+/** Копит разметку на земле: четырёхугольники с цветом. h — на сколько краска выше дороги под своей точкой. */
 export class Paint {
   private readonly pos: number[] = [];
   private readonly uv: number[] = [];
@@ -51,14 +52,14 @@ export class Paint {
   private readonly index: number[] = [];
   private readonly shade = new THREE.Color();
 
-  quad(points: readonly Vec2[], h: number, tint: number): void {
+  quad(points: readonly Vec3[], h: number, tint: number): void {
     const at = this.pos.length / 3;
     this.shade.setHex(tint);
     // Лицом вверх, в каком бы порядке ни дали точки.
     const [a, b, c, d] = points;
     const up = (c.x - a.x) * (d.y - b.y) - (c.y - a.y) * (d.x - b.x) > 0;
     for (const p of up ? points : [...points].reverse()) {
-      this.pos.push(p.x, h, -p.y);
+      this.pos.push(p.x, (p.z ?? 0) + h, -p.y);
       this.uv.push(p.x / 5, p.y / 5);
       this.color.push(this.shade.r, this.shade.g, this.shade.b);
     }
@@ -69,10 +70,10 @@ export class Paint {
   along(path: Path, s: number, length: number, offset: number, width: number, h: number, tint: number): void {
     this.quad(
       [
-        path.offsetPoint(s, offset - width / 2),
-        path.offsetPoint(s, offset + width / 2),
-        path.offsetPoint(s + length, offset + width / 2),
-        path.offsetPoint(s + length, offset - width / 2),
+        path.spot(s, offset - width / 2),
+        path.spot(s, offset + width / 2),
+        path.spot(s + length, offset + width / 2),
+        path.spot(s + length, offset - width / 2),
       ],
       h,
       tint,
@@ -171,10 +172,13 @@ export abstract class World {
   private sinceFlicker = 0;
   /** Материалы только этой трассы: общие живут дальше. */
   protected readonly own: THREE.Material[] = [];
+  /** Из чего дорога и всё, что на ней нарисовано. */
+  protected surface: { road: THREE.Material; rubber: THREE.Material; paint: THREE.Material };
 
   constructor(materials: PortMaterials) {
     this.materials = materials;
     this.kit = new PortKit(materials.atlas);
+    this.surface = materials;
   }
 
   dispose(): void {
@@ -196,6 +200,9 @@ export abstract class World {
       strip.material.opacity = 0.8 + 0.2 * beat;
     }
   }
+
+  /** Крыша над машиной игрока. Нужна только там, где есть тоннели. */
+  cover(_at: { path: string; s: number }, _above: boolean, _frameSeconds: number): void {}
 
   /** Сварка вспыхивает сериями, маяк мигает раз в три секунды. eye — где игрок. */
   flicker(particles: Particles, eye: Vec2, frameSeconds: number): void {
@@ -223,8 +230,8 @@ export abstract class World {
   /** Щит со стрелками у внешнего края поворота, лицом к дороге. */
   protected board(path: Path, s: number, side: 1 | -1, beyond: number, board: Model, h = 0, scale = 1): void {
     const { tx, ty, halfWidth } = path.at(s);
-    const p = path.offsetPoint(s, side * (halfWidth + beyond));
-    this.add(side > 0 ? board : board.mirrored(), placed(p.x, p.y, Math.atan2(ty, tx) + (side > 0 ? Math.PI : 0), h, scale));
+    const p = path.spot(s, side * (halfWidth + beyond));
+    this.add(side > 0 ? board : board.mirrored(), placed(p.x, p.y, Math.atan2(ty, tx) + (side > 0 ? Math.PI : 0), p.z + h, scale));
   }
 
   protected mesh(geometry: THREE.BufferGeometry, material: THREE.Material, casts = false): THREE.Mesh {
@@ -238,11 +245,15 @@ export abstract class World {
 
   /** Слить предмет с остальными в его клетке карты. */
   protected add(model: Model, matrix: THREE.Matrix4, tall = false): void {
-    const key = `${Math.floor(matrix.elements[12] / CELL)},${Math.floor(matrix.elements[14] / CELL)}`;
+    this.slot(matrix.elements[12], -matrix.elements[14], tall).merge(model, matrix);
+  }
+
+  /** Общий предмет клетки карты, в которой лежит точка x, y. */
+  protected slot(x: number, y: number, tall = false): Model {
+    const key = `${Math.floor(x / CELL)},${Math.floor(-y / CELL)}`;
     let cell = this.cells.get(key);
     if (!cell) this.cells.set(key, (cell = { low: null, tall: null }));
-    const slot = tall ? "tall" : "low";
-    (cell[slot] ??= this.kit.model()).merge(model, matrix);
+    return (cell[tall ? "tall" : "low"] ??= this.kit.model());
   }
 
   protected flush(): void {
@@ -251,7 +262,7 @@ export abstract class World {
       if (cell.tall) this.mesh(cell.tall.build(), this.materials.tall, true);
     }
     this.cells.clear();
-    this.mesh(this.paint.geometry(), this.materials.paint).renderOrder = 2;
+    this.mesh(this.paint.geometry(), this.surface.paint).renderOrder = 2;
   }
 
   /** Накатанные следы шин вдоль гоночных линий. */
@@ -259,7 +270,7 @@ export abstract class World {
     const pos: number[] = [];
     const uv: number[] = [];
     const index: number[] = [];
-    const strip = (line: readonly Vec2[], shift: number, width: number, phase: number) => {
+    const strip = (line: readonly (Vec3 & { bank?: number })[], shift: number, width: number, phase: number) => {
       const base = pos.length / 3;
       let s = phase;
       line.forEach((p, i) => {
@@ -271,10 +282,11 @@ export abstract class World {
         if (i > 0) s += Math.hypot(p.x - line[i - 1].x, p.y - line[i - 1].y);
         for (const [side, u] of [[-1, 0], [1, 1]]) {
           const d = shift + (side * width) / 2;
-          pos.push(p.x + nx * d, 0.03, -(p.y + ny * d));
+          pos.push(p.x + nx * d, (p.z ?? 0) - (p.bank ?? 0) * d + 0.03, -(p.y + ny * d));
           uv.push(u, s / 14);
         }
-        if (i > 0) {
+        // Через обрыв трамплина следов нет.
+        if (i > 0 && Math.abs((p.z ?? 0) - (line[i - 1].z ?? 0)) < 0.7) {
           const k = base + i * 2;
           index.push(k - 2, k - 1, k, k - 1, k + 1, k);
         }
@@ -285,14 +297,15 @@ export abstract class World {
       // Ветку рисуем только там, где она отходит: общий участок уже накатан.
       const from = branch ? branch.from - 12 : 0;
       const to = branch ? branch.from + branch.path.length + 12 : route.length;
-      const line: Vec2[] = [];
-      for (let r = from; r <= to; r += 2) line.push(route.point(r, route.ideal(r)));
+      const line: (Vec3 & { bank?: number })[] = [];
+      // На подъёмах точки чаще: иначе след на гребне уходил бы под асфальт.
+      for (let r = from; r <= to; r += track.relief ? 1 : 2) line.push({ ...route.point(r, route.ideal(r)), ...(track.relief ? route.ground(r, route.ideal(r)) : {}) });
       if (!branch) line.push(line[0]);
       for (const [shift, width] of [[-0.8, 0.5], [0.8, 0.5], [-2.1, 0.4], [1.9, 0.35], [0, 3.4]]) strip(line, shift, width, shift * 3);
     }
     const g = flat(pos, index);
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    this.mesh(g, this.materials.rubber).renderOrder = 1;
+    this.mesh(g, this.surface.rubber).renderOrder = 1;
   }
 
   /** Осевая, стрелки, финиш и места на старте. */
@@ -312,10 +325,10 @@ export abstract class World {
           const o = -main.at(s).paved * 0.45;
           paint.quad(
             [
-              main.offsetPoint(s + k, o + side * 1.1),
-              main.offsetPoint(s + k + 0.7, o + side * 1.1),
-              main.offsetPoint(s + k + 1.9, o),
-              main.offsetPoint(s + k + 1.2, o),
+              main.spot(s + k, o + side * 1.1),
+              main.spot(s + k + 0.7, o + side * 1.1),
+              main.spot(s + k + 1.9, o),
+              main.spot(s + k + 1.2, o),
             ],
             0.045,
             white,
@@ -349,8 +362,8 @@ export abstract class World {
     const thick = 1.3;
     for (let s = strip.from, n = 0; s + depth + thick <= strip.to; s += 3.2, n++) {
       const add = (ds: number, off: number) => {
-        const p = path.offsetPoint(s + ds, strip.offset + off);
-        pos.push(p.x, 0.055, -p.y);
+        const p = path.spot(s + ds, strip.offset + off);
+        pos.push(p.x, p.z + 0.055, -p.y);
       };
       // Каждый пятый знак — батарейка: полоса даёт заряд, а не скорость.
       if (n % 5 === 2 && s + BATTERY.length + 1 <= strip.to) {
@@ -381,7 +394,7 @@ export abstract class World {
     const glow: RibbonPoint[] = [];
     for (let s = strip.from - 1; s <= strip.to + 1; s += 1.5) {
       const p = path.at(s);
-      glow.push({ ...path.offsetPoint(s, strip.offset), tx: p.tx, ty: p.ty });
+      glow.push({ ...path.spot(s, strip.offset), tx: p.tx, ty: p.ty });
     }
     const soft = new THREE.MeshBasicMaterial({ color: 0x1b8fb0, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
     this.own.push(soft);

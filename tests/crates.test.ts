@@ -76,10 +76,11 @@ describe("ряды ящиков", () => {
   it.each(TRACK_KITS.map((k) => [k.name, k.track] as const))("%s: ряд виден с дороги за 1,5 с на полном ходу, стоит не на развилке и не на полосе заряда", (_, t) => {
     const top = Math.max(...CARS.map((c) => c.maxSpeed));
     for (const { at, spots, id } of t.rows) {
-      for (const b of t.branches) expect(at > b.from - 10 && at < b.to + 25, id).toBe(false);
+      // Там, где дороги расходятся и сходятся, ящика нет. Между ними на открытой дороге он может стоять.
+      for (const b of t.branches) for (const fork of [b.from, b.to]) expect(at > fork - 10 && at < fork + 25, id).toBe(false);
       for (const s of t.strips) if (s.path === "main") expect(at > s.from - 8 && at < s.to + 8, id).toBe(false);
       for (let d = 4; d <= 1.5 * top; d += 4) {
-        const eye = t.main.at(at - d);
+        const eye = t.main.spot(at - d, 0);
         for (const q of spots) expect(firstWall(t, eye, q), `${id}, ${d} м до ряда`).toBeNull();
       }
     }

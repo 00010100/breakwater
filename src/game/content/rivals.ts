@@ -124,7 +124,7 @@ export const RIVALS: readonly RivalDef[] = [
     car: "skat",
     // Агрессор: бережёт ракету для прямой.
     fight: { front: "rocket", trap: "mine", aim: 0.5, straightOnly: true, reserve: 0, tail: 3 },
-    pace: { "terminal-07": [0.67, 0.74, 0.81], "dry-dock": [0.62, 0.72, 0.78], quarry: [0.68, 0.76, 0.82] },
+    pace: { "terminal-07": [0.67, 0.74, 0.81], "dry-dock": [0.62, 0.72, 0.78], quarry: [0.68, 0.76, 0.82], "neon-city": [0.69, 0.78, 0.87], "red-dunes": [0.61, 0.69, 0.78], "cloud-pass": [0.71, 0.8, 0.87] },
   },
   {
     id: "yakir",
@@ -133,7 +133,7 @@ export const RIVALS: readonly RivalDef[] = [
     car: "buksyr",
     // Защитник: держит заряд на масло и льёт его под преследователя.
     fight: { front: "rocket", trap: "oil", aim: 0.7, straightOnly: false, reserve: 1, tail: 2 },
-    pace: { "terminal-07": [0.6, 0.7, 0.8], "dry-dock": [0.56, 0.7, 0.84], quarry: [0.67, 0.77, 0.85] },
+    pace: { "terminal-07": [0.6, 0.7, 0.8], "dry-dock": [0.56, 0.7, 0.84], quarry: [0.67, 0.77, 0.85], "neon-city": [0.63, 0.74, 0.89], "red-dunes": [0.53, 0.62, 0.78], "cloud-pass": [0.66, 0.79, 0.93] },
   },
   {
     id: "baklan",
@@ -142,7 +142,7 @@ export const RIVALS: readonly RivalDef[] = [
     car: "shershen",
     // Технарь: дробовик для ближнего боя, мина тому, кто висит сзади.
     fight: { front: "shotgun", trap: "mine", aim: 0.55, straightOnly: false, reserve: 0, tail: 2 },
-    pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.78], quarry: [0.66, 0.74, 0.8] },
+    pace: { "terminal-07": [0.68, 0.77, 0.87], "dry-dock": [0.58, 0.67, 0.78], quarry: [0.66, 0.74, 0.8], "neon-city": [0.69, 0.8, 0.92], "red-dunes": [0.59, 0.69, 0.81], "cloud-pass": [0.7, 0.79, 0.89] },
   },
 ];
 

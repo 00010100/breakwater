@@ -3,9 +3,11 @@ import { ITEMS } from "../content/items";
 import { TRAPS } from "../content/weapons";
 import type { Racer } from "../sim/racer";
 import type { Simulation } from "../sim/sim";
-import { locate, pathOf, type Track } from "../sim/track";
+import { FLOOR, type Footing } from "../sim/relief";
+import { footingOf, locate, pathOf, type Track } from "../sim/track";
 import type { WorldEvent } from "../sim/types";
 import { Batch, painted, ring } from "./effects";
+import type { CarPose } from "./carFleet";
 import { harmOf } from "./damage";
 import { ITEM_TINT } from "./itemArt";
 import { Litter } from "./litter";
@@ -57,6 +59,8 @@ interface Chunk {
   spin: number;
   size: number;
   color: number;
+  /** Высота дороги под ним. */
+  floor: number;
   /** Крупная деталь падает сюда и остаётся до конца заезда. */
   rest: { x: number; y: number } | null;
 }
@@ -152,6 +156,7 @@ export class CombatMesh {
 
   onEvents(events: readonly WorldEvent[]): void {
     for (const e of events) {
+      this.particles.on = this.under(e);
       if (e.type === "launch") this.launch(e.x, e.y);
       if (e.type === "shot") this.shot(e);
       if (e.type === "crate") this.unpack(e.x, e.y);
@@ -169,6 +174,15 @@ export class CombatMesh {
       }
       if (e.type === "blast") this.blast(e.x, e.y, e.cause === "mine" || e.hit, e.cause === "mine" ? MINE_BLAST : 2.6);
     }
+    this.particles.on = FLOOR;
+  }
+
+  /** Дорога под точкой. Вспышка в воздухе остаётся в воздухе. */
+  private under({ x, y, z = 0 }: { x: number; y: number; z?: number }): Readonly<Footing> {
+    const { track } = this;
+    if (!track?.relief) return FLOOR;
+    const road = footingOf(track, locate(track, x, y, z));
+    return Math.abs(road.z - z) < 1 ? road : { z, gx: 0, gy: 0 };
   }
 
   private launch(x: number, y: number): void {
@@ -248,7 +262,7 @@ export class CombatMesh {
       const s = v * (0.35 + 0.65 * p.random());
       return { vx: Math.cos(a) * s, vy: Math.sin(a) * s };
     };
-    this.litter.burn(x, y, radius * (big ? 0.95 : 0.7));
+    this.litter.burn(x, y, radius * (big ? 0.95 : 0.7), p.on);
     p.spawn({ x, y, h: 0.1, life: 0.3, from: radius * 1.2, to: radius * 4.2, sprite: SPRITE.dot, color: COLORS.fire, alpha: 0.8, glow: 1, flat: true, rise: 0, extra: true });
     p.spawn({ x, y, h: 0.12, life: 0.34, from: radius * 0.7, to: radius * 2.3, sprite: SPRITE.ring, color: COLORS.flash, fade: COLORS.fire, alpha: 0.95, glow: 0.7, flat: true, rise: 0 });
     for (let i = 0; i < (big ? 9 : 5); i++) {
@@ -262,8 +276,9 @@ export class CombatMesh {
   }
 
   /** Пробой: белая вспышка на кузове, красное кольцо и куски обшивки. Столкновений у них нет. */
-  breach({ x, y, vx, vy }: { x: number; y: number; vx: number; vy: number }, color: number): void {
+  breach({ x, y, z, on, vx, vy }: Pick<CarPose, "x" | "y" | "z" | "on" | "vx" | "vy">, color: number): void {
     const { particles: p } = this;
+    p.on = { ...on, z };
     const along = { vx: vx * 0.8, vy: vy * 0.8, drag: 1 };
     p.spawn({ x, y, h: 1.3, ...along, life: 0.2, from: 7.5, to: 3.5, sprite: SPRITE.flash, color: 0xffffff, fade: COLORS.fire, alpha: 1, glow: 1, rise: 0 });
     p.spawn({ x, y, h: 0.12, ...along, life: 0.45, from: 2.5, to: 12, sprite: SPRITE.ring, color: 0xffd0c4, fade: COLORS.danger, alpha: 1, glow: 0.7, flat: true, rise: 0 });
@@ -271,6 +286,7 @@ export class CombatMesh {
     // Крупные детали отлетают к обочине и остаются там, мелкие исчезают.
     for (let i = 0; i < 3; i++) this.shed(x + vx * 0.35, y + vy * 0.35, i === 0 ? SCRAP.dark : color, x, y);
     if (this.shards) this.scatter(x, y, vx, vy, 7, [SCRAP.dark, color, color]);
+    p.on = FLOOR;
   }
 
   /** Ящик открыт: панели и уголки разлетаются, вспышка у земли. На дороге ничего не остаётся. */
@@ -286,7 +302,7 @@ export class CombatMesh {
     for (let i = 0; i < n && this.chunks.length < CHUNK_LIMIT; i++) {
       const a = p.random() * Math.PI * 2;
       const v = 4 + p.random() * 6;
-      this.chunks.push({ x, y, h: 1, vx: vx * 0.6 + Math.sin(a) * v, vy: vy * 0.6 + Math.cos(a) * v, vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.2 + p.random() * 0.3, color: colors[i % colors.length], rest: null });
+      this.chunks.push({ x, y, floor: p.on.z, h: p.on.z + 1, vx: vx * 0.6 + Math.sin(a) * v, vy: vy * 0.6 + Math.cos(a) * v, vh: 4 + p.random() * 5, age: 0, spin: p.random() * 9, size: 0.2 + p.random() * 0.3, color: colors[i % colors.length], rest: null });
     }
   }
 
@@ -294,40 +310,43 @@ export class CombatMesh {
   private shed(x: number, y: number, color: number, fromX: number, fromY: number): void {
     if (!this.track) return;
     const { particles: p } = this;
-    const { path: id, s, offset } = locate(this.track, x, y);
+    const { path: id, s, offset } = locate(this.track, x, y, p.on.z);
     const path = pathOf(this.track, id);
     const at = path.closed ? path.wrap(s + (p.random() - 0.5) * 7) : s;
     const side = Math.sign(offset) || 1;
     const rest = path.offsetPoint(at, side * (path.at(at).halfWidth - 0.45 - p.random() * 0.5));
     const [vx, vy] = [(rest.x - fromX) / CHUNK_SECONDS, (rest.y - fromY) / CHUNK_SECONDS];
-    const chunk: Chunk = { x: fromX, y: fromY, h: 1.1, vx, vy, vh: 6 + p.random() * 3, age: 0, spin: p.random() * 9, size: 0.75 + p.random() * 0.45, color, rest };
+    const floor = path.ground(at, side * path.at(at).halfWidth).z;
+    const chunk: Chunk = { x: fromX, y: fromY, floor, h: p.on.z + 1.1, vx, vy, vh: 6 + p.random() * 3, age: 0, spin: p.random() * 9, size: 0.75 + p.random() * 0.45, color, rest };
     if (this.shards && this.chunks.length < CHUNK_LIMIT) this.chunks.push(chunk);
     else this.settle(chunk);
   }
 
-  private settle({ rest, size, spin, color }: Chunk): void {
+  private settle({ rest, size, spin, color, floor }: Chunk): void {
     if (!rest) return;
-    this.litter.part({ ...rest, h: size * 0.16, heading: spin, tilt: 0.22 * Math.sin(spin * 5), size: [size, size * 0.24, size * 0.7], color });
+    this.litter.part({ ...rest, h: floor + size * 0.16, heading: spin, tilt: 0.22 * Math.sin(spin * 5), size: [size, size * 0.24, size * 0.7], color });
   }
 
   /** Удар о борт: содранная краска на бетоне и сорванный щит ограждения рядом. */
-  dent(x: number, y: number, heading: number, side: number, color: number): void {
+  dent(x: number, y: number, z: number, heading: number, side: number, color: number): void {
     const { particles: p } = this;
     const [s, c] = [Math.sin(heading), Math.cos(heading)];
     const at = (along: number, across: number) => ({ x: x + s * along + c * across * side, y: y + c * along - s * across * side });
-    this.litter.part({ ...at(0, -0.05), h: 0.62, heading, tilt: 0, size: [0.08, 0.34, 2.1 + p.random()], color: 0x1c1d20 });
-    this.litter.part({ ...at(0.5, -0.04), h: 0.46, heading, tilt: 0, size: [0.09, 0.1, 1.4 + p.random()], color });
-    if (p.random() < 0.5) this.litter.part({ ...at(-0.6, -0.55), h: 0.13, heading: heading + 0.5 + p.random(), tilt: 0.28, size: [0.34, 0.06, 1.25], color: 0xd9581c });
+    this.litter.part({ ...at(0, -0.05), h: z + 0.62, heading, tilt: 0, size: [0.08, 0.34, 2.1 + p.random()], color: 0x1c1d20 });
+    this.litter.part({ ...at(0.5, -0.04), h: z + 0.46, heading, tilt: 0, size: [0.09, 0.1, 1.4 + p.random()], color });
+    if (p.random() < 0.5) this.litter.part({ ...at(-0.6, -0.55), h: z + 0.13, heading: heading + 0.5 + p.random(), tilt: 0.28, size: [0.34, 0.06, 1.25], color: 0xd9581c });
   }
 
   /** Щит погасил удар: голубое кольцо и искры от оболочки. */
-  guarded({ x, y, vx, vy }: { x: number; y: number; vx: number; vy: number }): void {
+  guarded({ x, y, z, on, vx, vy }: Pick<CarPose, "x" | "y" | "z" | "on" | "vx" | "vy">): void {
     const { particles: p } = this;
+    p.on = { ...on, z };
     p.spawn({ x, y, h: 0.12, vx: vx * 0.9, vy: vy * 0.9, life: 0.4, from: 4, to: 10, sprite: SPRITE.ring, color: 0xe4f7ff, fade: ITEM_TINT.shield, alpha: 1, glow: 0.9, flat: true, rise: 0 });
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       p.spawn({ x: x + Math.sin(a) * 1.8, y: y + Math.cos(a) * 2.6, h: 0.5 + p.random() * 1.4, vx: vx * 0.9 + Math.sin(a) * 5, vy: vy * 0.9 + Math.cos(a) * 5, vh: 1 + p.random() * 2, life: 0.3 + p.random() * 0.25, from: 0.5, to: 0.12, sprite: SPRITE.dot, color: 0xe4f7ff, fade: ITEM_TINT.shield, alpha: 1, glow: 1, drag: 2, rise: 0 });
     }
+    p.on = FLOOR;
   }
 
   /** Сноп искр. */
@@ -344,7 +363,7 @@ export class CombatMesh {
   update(
     sim: Simulation,
     player: Racer,
-    cars: readonly { x: number; y: number; heading: number }[],
+    cars: readonly CarPose[],
     alpha: number,
     frameSeconds: number,
   ): void {
@@ -354,6 +373,7 @@ export class CombatMesh {
     this.drawRockets(sim, alpha);
     this.drawBreaches(sim, cars, frameSeconds);
     this.drawJams(sim, cars, frameSeconds);
+    this.particles.on = FLOOR;
     this.drawDials(sim, cars);
     this.drawDebris(frameSeconds);
     for (const b of this.batches) b.end();
@@ -367,8 +387,8 @@ export class CombatMesh {
       c.y += c.vy * left;
       c.vh -= 18 * dt;
       c.h += c.vh * dt;
-      if (c.h < 0.1) {
-        c.h = 0.1;
+      if (c.h < c.floor + 0.1) {
+        c.h = c.floor + 0.1;
         c.vh = Math.abs(c.vh) * 0.35;
         if (!c.rest) {
           c.vx *= 0.6;
@@ -387,6 +407,8 @@ export class CombatMesh {
       // Ловушек к третьему кругу много: далёкие в кадр не попадают.
       if (Math.hypot(t.x - player.car.x, t.y - player.car.y) > TRAPS_SEEN) continue;
       const k = Math.min(1, 0.3 + t.age * 5);
+      const on = footingOf(sim.track, t.location);
+      this.oil.on = this.mines.on = this.lamps.on = this.rings.on = on;
       if (t.def.kind === "oil") {
         const { width, length } = TRAPS.oil;
         this.oil.add(t.x, t.y, 0.066, t.heading, (k * t.def.width) / width, 1, (k * t.def.length) / length, 0xffffff);
@@ -410,6 +432,10 @@ export class CombatMesh {
     for (const r of sim.arsenal.rockets) {
       const x = r.px + (r.x - r.px) * alpha;
       const y = r.py + (r.y - r.py) * alpha;
+      const z = r.pz + (r.z - r.pz) * alpha;
+      // Ракета наклонена туда, куда летит.
+      const on = { z, gx: r.climb * Math.sin(r.heading), gy: r.climb * Math.cos(r.heading) };
+      this.rockets.on = p.on = on;
       const s = Math.sin(r.heading);
       const c = Math.cos(r.heading);
       // У самой камеры ракета закрыла бы машину: рисуем её мельче, а летит она как летела.
@@ -435,34 +461,38 @@ export class CombatMesh {
         this.trails.set(r.id, { x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t });
       }
     }
+    p.on = FLOOR;
   }
 
-  private drawDials(sim: Simulation, cars: readonly { x: number; y: number; heading: number }[]): void {
+  private drawDials(sim: Simulation, cars: readonly CarPose[]): void {
     const { seconds, warn } = ITEMS.frenzy;
     sim.racers.forEach(({ fighter: { frenzy }, race }, i) => {
       if (frenzy === 0 || race.finish !== null) return;
-      const { x, y, heading } = cars[i];
+      const { x, y, z, on, heading } = cars[i];
       const lit = Math.ceil((frenzy / seconds) * DIAL.dashes);
       const blink = frenzy < warn && Math.sin(frenzy * 50) < 0;
       for (let k = 0; k < lit && !blink; k++) {
         const a = heading + (k / DIAL.dashes) * Math.PI * 2;
-        this.dial.add(x + Math.sin(a) * DIAL.radius, y + Math.cos(a) * DIAL.radius, 0.09, a, 1, 1, 1, k % 2 ? 0xff2a5a : 0xffa52a);
+        const [dx, dy] = [Math.sin(a) * DIAL.radius, Math.cos(a) * DIAL.radius];
+        this.dial.on = { ...on, z: z + dx * on.gx + dy * on.gy };
+        this.dial.add(x + dx, y + dy, 0.09, a, 1, 1, 1, k % 2 ? 0xff2a5a : 0xffa52a);
       }
     });
   }
 
   /** Пока держит ЭМИ, по кузову бегают искры. */
-  private drawJams(sim: Simulation, cars: readonly { x: number; y: number }[], frameSeconds: number): void {
+  private drawJams(sim: Simulation, cars: readonly CarPose[], frameSeconds: number): void {
     const { particles: p } = this;
     if (Math.floor(this.clock * 26) === Math.floor((this.clock - frameSeconds) * 26)) return;
     sim.racers.forEach((r, i) => {
       if (r.fighter.emp === 0) return;
+      p.on = { ...cars[i].on, z: cars[i].z };
       p.spawn({ x: cars[i].x + (p.random() - 0.5) * 2, y: cars[i].y + (p.random() - 0.5) * 3, h: 1.3 + p.random() * 0.9, vx: r.car.vx, vy: r.car.vy, life: 0.12, from: 0.7, to: 0.2, sprite: SPRITE.flash, color: 0xffffff, fade: ITEM_TINT.emp, alpha: 1, glow: 1, rise: 0 });
     });
   }
 
   /** Броня на исходе: тонкий дымок из-под капота. Он сносится назад и дорогу не закрывает. */
-  private wisp({ x, y, heading }: { x: number; y: number; heading: number }, { car, def }: Racer): void {
+  private wisp({ x, y, heading }: CarPose, { car, def }: Racer): void {
     const { particles: p } = this;
     const nose = def.length * 0.3;
     const at = { x: x + Math.sin(heading) * nose + (p.random() - 0.5) * 0.7, y: y + Math.cos(heading) * nose + (p.random() - 0.5) * 0.7 };
@@ -470,9 +500,10 @@ export class CombatMesh {
   }
 
   /** За пробитой машиной тянется чёрный дым с огнём. */
-  private drawBreaches(sim: Simulation, cars: readonly { x: number; y: number; heading: number }[], frameSeconds: number): void {
+  private drawBreaches(sim: Simulation, cars: readonly CarPose[], frameSeconds: number): void {
     const { particles: p } = this;
     sim.racers.forEach((r, i) => {
+      p.on = { ...cars[i].on, z: cars[i].z };
       const due = (rate: number) => Math.floor(this.clock * rate) !== Math.floor((this.clock - frameSeconds) * rate);
       if (r.fighter.breach === 0) {
         if (harmOf(r.fighter.armour / r.fighter.maxArmour, false) === 2 && !r.gone && due(9)) this.wisp(cars[i], r);

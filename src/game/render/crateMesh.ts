@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { CRATE_HALF } from "../content/items";
 import { openAhead } from "../sim/crates";
 import type { Racer } from "../sim/racer";
+import { FLOOR, footing } from "../sim/relief";
 import type { Simulation } from "../sim/sim";
 import { Batch, painted, ring } from "./effects";
 import { mixRgb, Picture, type RGB, segment, smoothstep } from "./textures";
@@ -98,9 +99,11 @@ export class CrateMesh {
     for (const row of crates.rows) {
       const { tx, ty } = track.main.at(row.at);
       const along = Math.atan2(tx, ty);
+      const road = track.relief ? footing(track.main.ground(row.at), tx, ty) : FLOOR;
       const mine = player.fighter.item === null && openAhead(player, row);
       for (const crate of row.crates) {
-        const { x, y, wait } = crate;
+        const { x, y, z, wait } = crate;
+        for (const b of this.batches) b.on = track.relief ? { ...road, z } : FLOOR;
         const i = n++;
         // Крутится и покачивается только картинка: сам ящик стоит ровно.
         const heading = along + (this.clock * Math.PI * 2) / TURN_SECONDS + i * 0.7;

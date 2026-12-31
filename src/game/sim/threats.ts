@@ -2,7 +2,8 @@ import { cos, hypot, sin } from "./math";
 import type { Racer } from "./racer";
 import type { Rocket } from "./arsenal";
 import type { Simulation } from "./sim";
-import { firstWall, type Track } from "./track";
+import { REACH } from "./relief";
+import { sees, type Track } from "./track";
 
 /** Откуда машине грозит ракета. */
 export interface Threat {
@@ -47,8 +48,10 @@ export function incoming(track: Track, rockets: readonly Rocket[], me: Racer): T
     const t = (dx * rx + dy * ry) / run;
     if (t <= 0 || t > Math.min(rocket.life, rocket.left / speed)) continue;
     if (hypot(dx - rx * t, dy - ry * t) > def.width / 2 + rocket.def.radius + NEAR_MISS) continue;
-    const meet = { x: car.x + car.vx * t, y: car.y + car.vy * t };
-    if (firstWall(track, rocket, meet) !== null) continue;
+    const meet = { x: car.x + car.vx * t, y: car.y + car.vy * t, z: car.z + car.vz * t };
+    // Ракета пройдёт выше машины: по мосту над ней или через гребень.
+    if (rocket.z + rocket.climb * speed * t - meet.z > REACH.shot[1] + NEAR_MISS) continue;
+    if (!sees(track, rocket, meet)) continue;
     out.push({ id: rocket.id, x, y, flying: true, homing: false, eta: Math.max(0, t - def.length / 2 / Math.sqrt(run)) });
   }
   return out.sort((a, b) => a.eta! - b.eta!);

@@ -1,5 +1,6 @@
-import type { TrackPoint } from "../content/types";
+import type { HeightPoint, TrackPoint } from "../content/types";
 import { atan2, hypot } from "./math";
+import { type Ground, LEVEL, Profile, REACH, type Vec3 } from "./relief";
 
 export interface Vec2 {
   x: number;
@@ -106,9 +107,13 @@ export class Path {
   readonly closed: boolean;
   /** Точное расстояние между соседними точками выборки. */
   readonly step: number;
+  /** Высоты. null — путь плоский. */
+  readonly profile: Profile | null;
+  /** Высота каждой точки выборки. */
+  private readonly heights: Float64Array | null;
 
   /** ends — направления в начале и конце незамкнутого пути. */
-  constructor(points: readonly TrackPoint[], ends?: { start: Vec2; end: Vec2 }) {
+  constructor(points: readonly TrackPoint[], ends?: { start: Vec2; end: Vec2 }, heights?: readonly HeightPoint[]) {
     this.closed = !ends;
     const n = points.length;
     const spans = this.closed ? n : n - 1;
@@ -181,6 +186,8 @@ export class Path {
       const turn = atan2(a.ty * b.tx - a.tx * b.ty, a.tx * b.tx + a.ty * b.ty);
       sample.curvature = turn / (2 * R * this.step);
     });
+    this.profile = heights ? new Profile(heights, this.length, this.closed) : null;
+    this.heights = this.profile && Float64Array.from(this.samples, (_, i) => this.profile!.at(i * this.step).z);
   }
 
   private sampleAt(i: number): PathSample {
@@ -221,11 +228,25 @@ export class Path {
     return { x: p.x + p.ty * offset, y: p.y - p.tx * offset };
   }
 
-  /** Ближайшая точка пути: расстояние от начала и сдвиг вправо. */
-  project(x: number, y: number): { s: number; offset: number; distance: number } {
+  /** Поверхность дороги на метре s, в offset метрах вправо от середины. */
+  ground(s: number, offset = 0): Readonly<Ground> {
+    if (!this.profile) return LEVEL;
+    const g = this.profile.at(this.wrap(s));
+    return offset === 0 || g.bank === 0 ? g : { ...g, z: g.z - g.bank * offset };
+  }
+
+  /** Та же точка, что offsetPoint, вместе с высотой дороги. */
+  spot(s: number, offset: number): Required<Vec3> {
+    return { ...this.offsetPoint(s, offset), z: this.ground(s, offset).z };
+  }
+
+  /** Ближайшая точка пути: расстояние от начала и сдвиг вправо. z — только на этой высоте: у моста под ним своя дорога. */
+  project(x: number, y: number, z?: number): { s: number; offset: number; distance: number } {
     let best = 0;
     let bestD = Infinity;
+    const heights = z === undefined ? null : this.heights;
     for (let i = 0; i < this.samples.length; i++) {
+      if (heights && Math.abs(heights[i] - z!) > REACH.level[1]) continue;
       const p = this.samples[i];
       const px = p.x - x;
       const py = p.y - y;

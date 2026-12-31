@@ -2,6 +2,7 @@ import type { Racer } from "../sim/racer";
 import { MAIN, pathOf, type Track } from "../sim/track";
 import type { CarState } from "../sim/types";
 import type { CameraSubject } from "./camera";
+import { roadAt } from "./roadFollow";
 
 /** На сколько секунд вперёд смотреть на поворот трассы. */
 const TURN_LEAD_SECONDS = 0.5;
@@ -13,9 +14,9 @@ const TURN_LEAD_SECONDS = 0.5;
 export function cameraSubject(
   track: Track,
   racer: Pick<Racer, "car" | "location" | "def">,
-  pose: Pick<CarState, "x" | "y" | "vx" | "vy" | "heading"> = racer.car,
+  pose: Pick<CarState, "x" | "y" | "z" | "vx" | "vy" | "heading"> = racer.car,
 ): CameraSubject {
-  const { x, y, vx, vy } = pose;
+  const { x, y, z, vx, vy } = pose;
   const { path: id, s: at } = racer.location;
   const path = pathOf(track, id);
   const here = path.at(at);
@@ -30,5 +31,11 @@ export function cameraSubject(
   }
   const p = on.at(ahead);
   const offset = (x - here.x) * here.ty - (y - here.y) * here.tx;
-  return { x, y, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, offset, along, body: { heading: pose.heading, width: racer.def.width, length: racer.def.length } };
+  return { x, y, z, vx, vy, trackHeading: Math.atan2(p.tx, p.ty), track, path: id, s, offset, along, body: { heading: pose.heading, width: racer.def.width, length: racer.def.length } };
+}
+
+/** Высота дороги через столько метров хода вперёд. */
+export function levelAhead({ track, path, s, along }: CameraSubject, seconds: number): number {
+  const on = roadAt(track, path, s + along * seconds);
+  return on.path.ground(on.s).z;
 }

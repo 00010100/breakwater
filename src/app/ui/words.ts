@@ -3,6 +3,7 @@ import { ALT_COOLDOWN, type CarLevels, type Level, loadoutOf, type PartId, recov
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
 import { atCars, type Feats, type Shots, useful } from "../../game/shots";
+import type { Track } from "../../game/sim/track";
 import { counted, fastest, type LapLine, type Void } from "../../online/laps";
 import { formatMs } from "./format";
 import type { IconName } from "./icons";
@@ -137,4 +138,15 @@ export function moduleEffect(id: ModuleId, level: Level): string {
   if (level === 1) return change("Перезарядка", cooldown(1), cooldown(2), " с");
   if (level === 2) return `Далі: ${ALT[id].name.toLowerCase()}, ${ALT[id].text}`;
   return `Перезарядка ${cooldown(3)} с`;
+}
+
+/** Приметы трассы на карточке: что в ней особенного, кроме длины. */
+export function sights({ def, branches, main }: Track): { icon: IconName; text: string }[] {
+  const heights = def.heights?.map((p) => p.z) ?? [];
+  const climb = heights.length > 0 ? Math.max(...heights) - Math.min(...heights) : 0;
+  return [
+    ...(climb > 2.5 && main.profile ? [{ icon: "height" as const, text: `перепад ${Math.round(climb)} м` }] : []),
+    ...(def.jumps?.length ? [{ icon: "jump" as const, text: "трамплін" }] : []),
+    ...(branches.length > 0 ? [{ icon: "fork" as const, text: "розвилка" }] : []),
+  ];
 }

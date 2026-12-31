@@ -9,6 +9,7 @@ import { cameraSubject } from "../src/game/render/subject";
 import type { World } from "../src/game/render/world";
 import { buildWorld } from "../src/game/render/worlds";
 import type { Path } from "../src/game/sim/spline";
+import { segment } from "../src/game/render/textures";
 import { TRACK_KITS } from "./helpers";
 
 /** Высота, на которой предмет над дорогой заденет машину или закроет её. */
@@ -22,6 +23,10 @@ interface RoadPoint {
   x: number;
   y: number;
   half: number;
+  /** Высота дороги и куда она идёт. */
+  z: number;
+  tx: number;
+  ty: number;
 }
 
 /** Точки середины дороги по клеткам: быстро ответить, попадает ли точка на полотно. */
@@ -32,7 +37,7 @@ class Road {
     for (const path of paths) {
       for (let s = 0; s <= path.length; s += 0.5) {
         const p = path.at(s);
-        const point = { x: p.x, y: p.y, half: p.halfWidth };
+        const point = { x: p.x, y: p.y, half: p.halfWidth, z: path.ground(s).z, tx: p.tx, ty: p.ty };
         const reach = Math.ceil((p.halfWidth + 1) / CELL);
         const cx = Math.floor(p.x / CELL);
         const cy = Math.floor(p.y / CELL);
@@ -48,11 +53,15 @@ class Road {
     }
   }
 
-  /** На сколько метров точка зашла на дорогу. Ноль — стоит вне её. */
-  depth(x: number, y: number): number {
+  /** На сколько метров точка на высоте h зашла на дорогу. Ноль — стоит вне её, под мостом или высоко над машинами. */
+  depth(x: number, y: number, h: number): number {
     const near = this.cells.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? [];
     let best = 0;
-    for (const p of near) best = Math.max(best, p.half - Math.hypot(p.x - x, p.y - y));
+    for (const p of near) {
+      // Смотрим поперёк дороги: за краем трамплина она уже на другой высоте.
+      if (h < p.z + LOW || h > p.z + HIGH || Math.abs((p.x - x) * p.tx + (p.y - y) * p.ty) > 0.5) continue;
+      best = Math.max(best, p.half - Math.hypot(p.x - x, p.y - y));
+    }
     return best;
   }
 }
@@ -69,6 +78,8 @@ describe.each(kits)("окружение: %s", (_, { track, routes }) => {
   it("на дороге нет ничего выше бордюра", () => {
     const road = new Road([track.main, ...track.branches.map((b) => b.path)]);
     const found = new Set<string>();
+    // Обрыв трамплина сам стоит поперёк дороги.
+    const onLedge = (x: number, y: number) => track.ledges.some(({ a: p, b: q }) => segment(x, y, p.x, p.y, q.x, q.y) < 1);
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     for (const { geometry } of solid()) {
@@ -79,14 +90,13 @@ describe.each(kits)("окружение: %s", (_, { track, routes }) => {
       for (let i = 0; i < count; i++) {
         a.fromBufferAttribute(position, vertex(i));
         b.fromBufferAttribute(position, vertex(i % 3 === 2 ? i - 2 : i + 1));
-        if (Math.max(a.y, b.y) < LOW || Math.min(a.y, b.y) > HIGH) continue;
         const steps = Math.max(1, Math.ceil(a.distanceTo(b)));
         for (let k = 0; k <= steps; k++) {
           const t = k / steps;
           const h = a.y + (b.y - a.y) * t;
           const x = a.x + (b.x - a.x) * t;
           const y = -(a.z + (b.z - a.z) * t);
-          if (h > LOW && h < HIGH && road.depth(x, y) > EDGE) found.add(`${Math.round(x / 4) * 4}, ${Math.round(y / 4) * 4}`);
+          if (road.depth(x, y, h) > EDGE && !onLedge(x, y)) found.add(`${Math.round(x / 4) * 4}, ${Math.round(y / 4) * 4}, ${Math.round(h)}`);
         }
       }
     }
@@ -99,7 +109,7 @@ describe.each(kits)("окружение: %s", (_, { track, routes }) => {
     const ray = new THREE.Raycaster();
     const { x, y } = track.main.at(0);
     const parked = {
-      car: { x, y, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 0, touchingWall: false, scrape: 0 },
+      car: { x, y, z: 0, vz: 0, air: 0, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 0, touchingWall: false, scrape: 0 },
       location: { path: "main", s: 0, offset: 0, progress: 0 },
       def: SHERSHEN,
     };
@@ -110,7 +120,7 @@ describe.each(kits)("окружение: %s", (_, { track, routes }) => {
       const back = rig.camera.getWorldDirection(new THREE.Vector3()).negate();
       for (const row of track.rows) {
         for (const spot of row.spots) {
-          ray.set(new THREE.Vector3(spot.x, 1, -spot.y), back);
+          ray.set(new THREE.Vector3(spot.x, spot.z + 1, -spot.y), back);
           expect(ray.intersectObjects(blocks, false), `${mode}, ряд ${row.id}`).toEqual([]);
         }
       }

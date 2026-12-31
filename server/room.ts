@@ -426,13 +426,13 @@ export class Room {
 
   // ─── Часы ─────────────────────────────────────────────────────────────
 
-  /** Всё, что идёт по часам. */
-  update(now: number): void {
+  /** Всё, что идёт по часам. Отдаёт, на сколько мс опоздал такт гонки. null — ни одного такта не было. */
+  update(now: number): number | null {
     this.now = now;
     this.dropAbsent(now);
     if (this.phase === "loading") {
       if (now - this.loadingSince > LOADING_MS) this.go(now);
-      return;
+      return null;
     }
     if (this.breakUntil !== null && now >= this.breakUntil) {
       this.prepare(now);
@@ -443,17 +443,19 @@ export class Room {
       }
     }
     const { live } = this;
-    if (!live || this.result) return;
+    if (!live || this.result) return null;
     if (live.settled) {
       live.rush(RUSH_MS);
       if (live.complete) this.finish(live, now);
-      return;
+      return null;
     }
+    const late = this.nextAt <= now ? now - this.nextAt : null;
     if (now - this.nextAt > MAX_LAG_MS) this.nextAt = now;
     while (this.live && !live.settled && this.nextAt <= now) {
       this.nextAt += STEP_MS;
       this.tick(live);
     }
+    return late;
   }
 
   /** Место ушедшего из лобби освобождается. В кубке оно остаётся за ним. */

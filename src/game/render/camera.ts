@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CALM_RIDE, type Ride, RoadFollow, type RoadSubject } from "./roadFollow";
+import { CALM_RIDE, levelOf, type Ride, RoadFollow, type RoadSubject } from "./roadFollow";
 import { firstWall, type Track } from "../sim/track";
 
 /**
@@ -43,8 +43,10 @@ const CHASE = {
   /** Сколько метров дороги за машиной и насколько длинный её участок держит камеру. */
   back: 9.5,
   span: 3,
-  /** Наклон вниз, градусы. Не меняется, поэтому горизонт стоит на месте. */
+  /** Наклон вниз, градусы. На ровной дороге не меняется, поэтому горизонт стоит на месте. */
   pitch: 8.5,
+  /** Какую долю уклона впереди повторяет взгляд, 0 — горизонт неподвижен и на склоне. */
+  climb: 0.75,
   /** Какую долю бокового сдвига машины повторяет камера. */
   side: 0.85,
 };
@@ -60,8 +62,10 @@ const CHASE_HOLD = { slope: 0.56, lowest: 2, side: 0.74 };
  * на ней не стоят, поэтому камера никогда не окажется внутри них. Вблизи
  * пружины жёстче: после удара машина не должна уйти за край кадра.
  */
-const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-CHASE.back - CHASE.span, -CHASE.back + CHASE.span], switchRate: 4, travelRate: 10, sideRate: 6 };
-const CHASE_LOOK: Ride = { ...CHASE_EYE, centre: [2, 20] };
+const CHASE_EYE: Ride = { ...CALM_RIDE, centre: [-CHASE.back - CHASE.span, -CHASE.back + CHASE.span], level: [-20, 4], switchRate: 4, travelRate: 10, sideRate: 6 };
+const CHASE_LOOK: Ride = { ...CHASE_EYE, centre: [2, 20], level: [6, 46] };
+/** Метров между серединами этих участков высоты. */
+const CLIMB_RUN = 34;
 
 /** Дистанция вида сзади: доля обычной. Шаг и границы — для ползунка, колеса и клавиш. */
 export const DISTANCE_RANGE = { min: 0.75, max: 1.4, step: 0.05 } as const;
@@ -109,6 +113,7 @@ export const CHASE_FAR = 420;
 export interface CameraSubject extends RoadSubject {
   x: number;
   y: number;
+  z: number;
   vx: number;
   vy: number;
   /** Направление трассы чуть впереди машины, радианы. 0 — вдоль +y, по часовой стрелке. */
@@ -134,6 +139,9 @@ const DODGE = { margin: 0.012, above: 0.07, rate: 9 };
 /** Крыша самой высокой машины, метры. */
 const BODY_HEIGHT = 1.6;
 
+/** Витрина в меню: машина на старте вполоборота, камера стоит. Метры от машины, угол обзора. */
+const STAND = { ahead: 5.6, side: 5.2, height: 1.9, aim: 0.75, fov: 40 };
+
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
@@ -152,6 +160,8 @@ export class CameraRig {
   private azimuth = -SIDE_ANGLE;
   private readonly focus = new THREE.Vector2();
   private readonly wanted = new THREE.Vector2();
+  /** Высота точки, на которую смотрит кадр, метры. */
+  private level = 0;
   private readonly target = new THREE.Vector3();
   private readonly step = new THREE.Vector3();
   /** Дистанция вида сзади: какую выбрал игрок и какая сейчас. */
@@ -164,6 +174,9 @@ export class CameraRig {
   /** Доля ширины экрана под панелью меню и сдвиг кадра от кнопок. */
   private panel = 0;
   private dodge = 0;
+  /** Доля высоты экрана под панелью меню: она бывает и снизу. */
+  private floor = 0;
+  private standing = false;
   private readonly corner = new THREE.Vector3();
 
   constructor(mode: CameraMode = CAMERA_MODES[0]) {
@@ -172,7 +185,40 @@ export class CameraRig {
   }
 
   get camera(): THREE.OrthographicCamera | THREE.PerspectiveCamera {
-    return this.view === "chase" ? this.deep : this.flat;
+    return this.horizon ? this.deep : this.flat;
+  }
+
+  /** Витрина в меню вместо вида заезда. */
+  set staged(on: boolean) {
+    this.standing = on;
+    this.floor = 0;
+    this.deep.fov = on ? STAND.fov : CHASE.fov + this.wide;
+    this.setAspect(this.aspect);
+  }
+
+  get staged(): boolean {
+    return this.standing;
+  }
+
+  /** Сколько экрана закрыто справа и снизу, доли: машина встаёт посередине остального. */
+  framed(right: number, bottom: number): void {
+    if (right === this.panel && bottom === this.floor) return;
+    this.panel = right;
+    this.floor = bottom;
+    this.shift();
+  }
+
+  /** Поставить камеру перед машиной. */
+  stand({ x, y, z, body }: CameraSubject): void {
+    const { deep } = this;
+    const heading = body?.heading ?? 0;
+    const [s, c] = [Math.sin(heading), Math.cos(heading)];
+    // На узком кадре отходим дальше: машина должна влезть целиком.
+    const back = Math.max(1, 1.15 / (this.aspect * (1 - this.panel)));
+    const [ahead, side] = [STAND.ahead * back, STAND.side * back];
+    deep.position.set(x + s * ahead + c * side, z + STAND.height * back, -(y + c * ahead - s * side));
+    deep.lookAt(this.target.set(x + s * 0.4, z + STAND.aim, -(y + c * 0.4)));
+    deep.updateMatrixWorld();
   }
 
   /**
@@ -185,7 +231,7 @@ export class CameraRig {
 
   /** В кадре виден горизонт: нужны небо и дымка. */
   get horizon(): boolean {
-    return this.view === "chase";
+    return this.standing || this.view === "chase";
   }
 
   get mode(): CameraMode {
@@ -209,14 +255,15 @@ export class CameraRig {
     // Камера с перспективой берёт пропорции кадра из этих чисел: ширина должна быть настоящей.
     const width = 1000 * this.aspect;
     const x = width * (this.panel / 2 + this.dodge);
+    const y = 1000 * (this.floor / 2);
     for (const camera of [this.flat, this.deep]) {
-      if (x !== 0) camera.setViewOffset(width, 1000, x, 0, width, 1000);
+      if (x !== 0 || y !== 0) camera.setViewOffset(width, 1000, x, y, width, 1000);
       else if (camera.view?.enabled) camera.clearViewOffset();
     }
   }
 
   /** На какую долю ширины кадр надо сдвинуть, чтобы кузов не зашёл под кнопки. Плюс — картинка влево. */
-  private wantedDodge({ x, y, body }: CameraSubject): number {
+  private wantedDodge({ x, y, z, body }: CameraSubject): number {
     const { guard, camera, corner } = this;
     if (!guard || !body || this.panel > 0) return 0;
     const [s, c] = [Math.sin(body.heading), Math.cos(body.heading)];
@@ -224,7 +271,7 @@ export class CameraRig {
     for (const across of [-body.width / 2, body.width / 2]) {
       for (const along of [-body.length / 2, body.length / 2]) {
         for (const h of [0, BODY_HEIGHT]) {
-          corner.set(x + c * across + s * along, h, s * across - y - c * along).project(camera);
+          corner.set(x + c * across + s * along, z + h, s * across - y - c * along).project(camera);
           // Сдвиг, который уже действует, вычитаем: иначе он гонялся бы сам за собой.
           const u = (corner.x + 1) / 2 + this.dodge;
           left = Math.min(left, u);
@@ -268,7 +315,7 @@ export class CameraRig {
     this.wide += (goal - this.wide) * (1 - Math.exp(-frameSeconds / RUSH.seconds));
     if (Math.abs(goal - this.wide) < 0.005) this.wide = goal;
     const fov = CHASE.fov + this.wide;
-    if (this.view !== "chase" || this.deep.fov === fov) return;
+    if (this.view !== "chase" || this.standing || this.deep.fov === fov) return;
     this.deep.fov = fov;
     this.deep.updateProjectionMatrix();
   }
@@ -293,6 +340,7 @@ export class CameraRig {
       this.azimuth = car.trackHeading - SIDE_ANGLE;
       this.aim(car);
       this.focus.copy(this.wanted);
+      this.level = levelOf(car.track, car.path, car.s, CALM_RIDE.level);
       this.place();
     } else if (this.view === "chase") {
       this.wide = 0;
@@ -314,6 +362,7 @@ export class CameraRig {
       this.azimuth += turn * (1 - Math.exp(-TURN_RATE * frameSeconds));
       this.aim(car);
       this.focus.lerp(this.wanted, 1 - Math.exp(-FOLLOW_RATE * frameSeconds));
+      this.level += (levelOf(car.track, car.path, car.s, CALM_RIDE.level) - this.level) * (1 - Math.exp(-FOLLOW_RATE * frameSeconds));
       this.place();
     } else if (this.view === "chase") {
       this.distance += (this.freeOf(car) - this.distance) * (1 - Math.exp(-frameSeconds / ZOOM_SECONDS));
@@ -332,6 +381,7 @@ export class CameraRig {
   private ride(track: Track): void {
     const { focus, heading } = this.road;
     this.focus.set(focus.x, focus.y);
+    this.level = this.road.z;
     if (this.view === "iso") {
       const start = track.main.at(0);
       this.azimuth = Math.atan2(start.tx, start.ty) - ISO_ANGLE;
@@ -352,7 +402,7 @@ export class CameraRig {
     return freeDistance(this.wantedDistance, (k) => {
       const back = CHASE.back * k;
       const at = this.eye.point(car, [-back - CHASE.span, -back + CHASE.span]);
-      return firstWall(car.track, car, at) !== null;
+      return firstWall(car.track, car, { ...at, z: this.eye.z }) !== null;
     });
   }
 
@@ -376,8 +426,10 @@ export class CameraRig {
     const ahead = dx * tx + dy * ty;
     const usual = CHASE.focus + (CHASE.height - CHASE.focus) * this.distance;
     const height = Math.min(usual, Math.max(CHASE_HOLD.lowest, ahead * CHASE_HOLD.slope));
-    deep.position.set(focus.x, height, -focus.y);
-    this.target.copy(deep.position).add(this.step.set(tx, -CHASE_SLOPE, -ty));
+    deep.position.set(focus.x, this.eye.z + height, -focus.y);
+    // На склоне взгляд мягко поднимается и опускается вместе с дорогой: видно, что за гребнем и куда приземляться.
+    const climb = ((this.look.z - this.eye.z) / CLIMB_RUN) * CHASE.climb;
+    this.target.copy(deep.position).add(this.step.set(tx, climb - CHASE_SLOPE, -ty));
     deep.lookAt(this.target);
     deep.updateMatrixWorld();
   }
@@ -397,10 +449,10 @@ export class CameraRig {
     const pitch = THREE.MathUtils.degToRad(VIEWS[this.view].pitch);
     const back = Math.cos(pitch) * DISTANCE;
     // Сим x/y → мир x/-z.
-    this.target.set(this.focus.x, 0, -this.focus.y);
+    this.target.set(this.focus.x, this.level, -this.focus.y);
     this.flat.position.set(
       this.focus.x - Math.sin(this.azimuth) * back,
-      Math.sin(pitch) * DISTANCE,
+      this.level + Math.sin(pitch) * DISTANCE,
       -(this.focus.y - Math.cos(this.azimuth) * back),
     );
     this.flat.lookAt(this.target);

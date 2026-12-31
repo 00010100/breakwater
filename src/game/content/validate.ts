@@ -1,15 +1,23 @@
+import { REACH } from "../sim/relief";
 import type { Vec2 } from "../sim/spline";
-import { MAIN, pathOf, type Track, type Wall } from "../sim/track";
+import { levelsNear, locate, MAIN, pathOf, type Track, type Wall } from "../sim/track";
 
-const segments = (wall: Wall): [Vec2, Vec2][] =>
-  wall.points.map((p, i) => [p, wall.points[(i + 1) % wall.points.length]]);
+/** Отрезок стены и её этаж. */
+type Piece = [Vec2, Vec2, number];
+const segments = ({ points, closed, level }: Wall): Piece[] =>
+  (closed ? points : points.slice(0, -1)).map((p, i) => [p, points[(i + 1) % points.length], level]);
+
+/** Круче этого дорога не бывает: 8° у трамплина и чуть больше на спусках, метры на метр. */
+const STEEP = 0.16;
+/** Под мостом столько места от дороги до дороги, метры. */
+const CLEARANCE = 5.5;
 
 const side = (a: Vec2, b: Vec2, p: Vec2) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 
-const crosses = ([a, b]: [Vec2, Vec2], [c, d]: [Vec2, Vec2]) =>
-  side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+const crosses = ([a, b, k]: Piece, [c, d, l]: Piece) =>
+  k === l && side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 
-function distanceToSegment(p: Vec2, [a, b]: [Vec2, Vec2]): number {
+function distanceToSegment(p: Vec2, [a, b]: Piece): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
@@ -23,8 +31,9 @@ export function validateTrack(track: Track): string[] {
   const walls = track.walls.flatMap((w) => segments(w));
 
   const wantWalls = 2 + track.branches.length;
-  if (track.walls.length !== wantWalls) {
-    errors.push(`стен ${track.walls.length}, ожидалось ${wantWalls}: ветка не отходит от дороги`);
+  const loops = new Set(track.walls.map((w) => w.id.replace(/-\d+$/, ""))).size;
+  if (loops !== wantWalls) {
+    errors.push(`стен ${loops}, ожидалось ${wantWalls}: ветка не отходит от дороги`);
   }
 
   for (let i = 0; i < walls.length; i++) {
@@ -40,7 +49,8 @@ export function validateTrack(track: Track): string[] {
   for (const id of [MAIN, ...track.branches.map((b) => b.id)]) {
     const path = pathOf(track, id);
     path.samples.forEach((p, i) => {
-      const free = Math.min(...walls.map((w) => distanceToSegment(p, w)));
+      const levels = levelsNear(track, { path: id, s: i * path.step, offset: 0, progress: 0 });
+      const free = Math.min(...walls.filter((w) => levels & (w[2] + 1)).map((w) => distanceToSegment(p, w)));
       // Покрытие свободно целиком, а грунтовую обочину нос острова может немного срезать.
       if (free < Math.min(p.halfWidth - 0.4, p.paved === p.halfWidth ? Infinity : p.paved + 0.5)) {
         errors.push(`${id}, метр ${(i * path.step).toFixed(0)}: до стены ${free.toFixed(1)} м`);
@@ -58,6 +68,8 @@ export function validateTrack(track: Track): string[] {
       errors.push(`на развилке ${b.id} нет ворот`);
     }
   }
+
+  if (track.relief) errors.push(...heights(track));
 
   for (const strip of def.strips) {
     const path = pathOf(track, strip.path);
@@ -81,5 +93,47 @@ export function validateTrack(track: Track): string[] {
       if (apart < 6) errors.push(`места на решётке слишком близко: ${apart.toFixed(1)} м`);
     }
   });
+  return errors;
+}
+
+/** Высоты: ветки сходятся на одном уровне, уклоны посильные, обрывы только вниз, под мостом хватает места. */
+function heights(track: Track): string[] {
+  const errors: string[] = [];
+  const { main } = track;
+  for (const [id, path] of [[MAIN, main] as const, ...track.branches.map((b) => [b.id, b.path] as const)]) {
+    for (let s = 0; s < path.length; s += 1) {
+      const { slope } = path.ground(s);
+      if (Math.abs(slope) > STEEP) {
+        errors.push(`${id}, метр ${s}: уклон ${(slope * 100).toFixed(0)} %`);
+        break;
+      }
+    }
+    for (const c of path.profile?.cliffs ?? []) if (c.bottom >= c.top) errors.push(`${id}, метр ${c.at}: обрыв вверх`);
+  }
+  for (const { id, path } of track.branches) {
+    for (let s = 0; s <= path.length; s += 2) {
+      const p = path.spot(s, 0);
+      const on = main.project(p.x, p.y, p.z);
+      // Пока дороги перекрываются, машина может числиться на любой из них.
+      if (on.distance > main.at(on.s).halfWidth + path.at(s).halfWidth) continue;
+      const step = Math.abs(main.ground(on.s, on.offset).z - p.z);
+      if (step > 0.03) errors.push(`${id}, метр ${s}: дорога на ${step.toFixed(2)} м не совпадает с главным путём`);
+    }
+  }
+  for (const deck of track.decks) {
+    const path = pathOf(track, deck.path);
+    for (let s = deck.from; s <= deck.to; s += 2) {
+      const p = path.spot(s, 0);
+      const under = locate(track, p.x, p.y, 0);
+      const low = pathOf(track, under.path).at(under.s);
+      if (Math.hypot(low.x - p.x, low.y - p.y) > low.halfWidth + path.at(s).halfWidth) continue;
+      const room = p.z - pathOf(track, under.path).ground(under.s).z;
+      if (room < Math.max(CLEARANCE, REACH.level[1])) errors.push(`мост, метр ${s}: под ним ${room.toFixed(1)} м`);
+    }
+  }
+  for (const j of track.def.jumps ?? []) {
+    const lip = pathOf(track, j.path).profile?.cliffs.some((c) => c.at === j.lip);
+    if (!lip || j.from >= j.lip || j.lip >= j.to) errors.push(`прыжок на метре ${j.lip}: нет отрыва`);
+  }
   return errors;
 }

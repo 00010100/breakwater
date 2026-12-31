@@ -4,14 +4,15 @@ import type { Rocket } from "./arsenal";
 import { enterCar, enterCircle } from "./contact";
 import { cos, hypot, sin } from "./math";
 import type { Racer } from "./racer";
-import type { Vec2 } from "./spline";
+import { AIM_CLIMB, climbTo, meets, REACH, type Vec3 } from "./relief";
 import { gapNow } from "./standings";
 import type { StateIO } from "./state";
-import { firstWall, type Track } from "./track";
+import { sees, type Track } from "./track";
 import type { WorldEvent } from "./types";
 
 /** Ящик на своём месте в ряду. Один на всех: кто коснулся первым, тот и взял. */
-export interface Crate extends Vec2 {
+export interface Crate extends Vec3 {
+  z: number;
   offset: number;
   /** Через сколько тактов появится снова. 0 — стоит на дороге. */
   wait: number;
@@ -36,6 +37,8 @@ export interface Prize {
   crate: Crate;
   /** Сколько метров до него от середины машины. */
   distance: number;
+  /** Наклон, с которым ракета в него попадёт. */
+  climb: number;
 }
 
 /** Который это проезд ряда, с 1: тот, на котором машина сейчас, или следующий впереди неё. */
@@ -117,7 +120,7 @@ export class Crates {
       for (const crate of crates) {
         if (crate.wait === 0) continue;
         if (crate.wait > 1) crate.wait -= 1;
-        else if (!this.racers.some((r) => r.race.finish === null && enterCar(r, crate, crate, CRATE_HALF + CLEAR) !== null)) {
+        else if (!this.racers.some((r) => r.race.finish === null && meets(r.car, crate, REACH.crate) && enterCar(r, crate, crate, CRATE_HALF + CLEAR) !== null)) {
           crate.wait = 0;
           crate.turn += 1;
         }
@@ -133,6 +136,7 @@ export class Crates {
       for (const line of this.rows) {
         if (!opens(racer, line, passAt(line, racer.distance))) continue;
         this.each(line, (crate, spot) => {
+          if (!meets(racer.car, crate, REACH.crate)) return;
           const t = enterCar(racer, crate, crate, CRATE_HALF);
           if (t !== null) out.push({ t, racer, row: line.index, spot, rocket: null });
         });
@@ -146,13 +150,14 @@ export class Crates {
    * слот у него пустой, и из ряда на своём следующем проезде он не брал. Иначе
    * ракета летит сквозь ящик.
    */
-  shots(rocket: Rocket, from: Vec2, to: Vec2): Touch[] {
+  shots(rocket: Rocket, from: Vec3, to: Vec3): Touch[] {
     const { owner: racer, def } = rocket;
     const out: Touch[] = [];
     if (rocket.seeker || racer.fighter.item !== null) return out;
     for (const line of this.rows) {
       if (!openAhead(racer, line)) continue;
       this.each(line, (crate, spot) => {
+        if (!meets(to, crate, REACH.shot)) return;
         const t = enterCircle(crate, CRATE_HALF + def.radius, from, to);
         if (t !== null) out.push({ t, racer, row: line.index, spot, rocket });
       });
@@ -207,7 +212,7 @@ export class Crates {
     race.dry = chances === "fourthFar" && !isBoost(item) ? race.dry + 1 : 0;
     fighter.item = item;
     racer.events.push({ type: "pickup", item, rolled, why, row: line.id, chances, place, gap: opener.ahead, how });
-    events.push({ type: "crate", x: crate.x, y: crate.y, by: racer.id, how });
+    events.push({ type: "crate", x: crate.x, y: crate.y, z: crate.z, by: racer.id, how });
   }
 
   /** Место в долю t этого такта: обгон мог случиться внутри него. */
@@ -281,7 +286,7 @@ export class Crates {
 
   /** Ящик прямо на линии огня: стен и машин перед ним нет, и машина может его взять. */
   prizeFor(racer: Racer): Prize | null {
-    const { car, fighter } = racer;
+    const { car, fighter, pitch } = racer;
     const { front } = fighter.loadout;
     if (front.kind !== "rocket" || fighter.item !== null || !racer.canFight) return null;
     const reach = front.range + racer.def.length / 2;
@@ -291,15 +296,17 @@ export class Crates {
       if (!openAhead(racer, line)) continue;
       this.each(line, (crate) => {
         const t = enterCircle(crate, CRATE_HALF + front.radius, car, to);
-        if (t !== null && (!best || t * reach < best.distance)) best = { crate, distance: t * reach };
+        if (t === null || (best && t * reach >= best.distance)) return;
+        const climb = climbTo(car, crate, t * reach);
+        if (Math.abs(climb - pitch) <= AIM_CLIMB) best = { crate, distance: t * reach, climb };
       });
     }
-    const { crate, distance } = (best as Prize | null) ?? { crate: null, distance: 0 };
+    const { crate, distance, climb } = (best as Prize | null) ?? { crate: null, distance: 0, climb: 0 };
     if (!crate) return null;
     const share = distance / reach;
-    const end = { x: car.x + (to.x - car.x) * share, y: car.y + (to.y - car.y) * share };
-    if (firstWall(this.track, car, end) !== null) return null;
-    if (this.racers.some((r) => r !== racer && r.solid && enterCar(r, car, end, front.radius, true) !== null)) return null;
-    return { crate, distance };
+    const end = { x: car.x + (to.x - car.x) * share, y: car.y + (to.y - car.y) * share, z: crate.z };
+    if (!sees(this.track, car, end)) return null;
+    if (this.racers.some((r) => r !== racer && r.solid && meets(r.car, car, REACH.level) && enterCar(r, car, end, front.radius, true) !== null)) return null;
+    return { crate, distance, climb };
   }
 }

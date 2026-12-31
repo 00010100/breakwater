@@ -42,8 +42,8 @@ describe.each(CAMERA_MODES)("камера %s", (mode) => {
           s -= branch.from;
           path = branch.id;
         }
-        const goal = pathOf(track, path).at(s);
-        p.set(goal.x, 0, -goal.y).project(rig.camera);
+        const goal = pathOf(track, path).spot(s, 0);
+        p.set(goal.x, goal.z, -goal.y).project(rig.camera);
         const edge = Math.max(Math.abs(p.x), Math.abs(p.y));
         if (edge > worst.edge) worst = { edge, at: sim.location.progress };
 
@@ -116,7 +116,7 @@ describe("камера не укачивает", () => {
     rig.snap(cameraSubject(track, racer));
     const before = rig.camera.position.clone();
     const { car } = racer;
-    const pushed = { x: car.x, y: car.y, vx: car.vx, vy: car.vy, heading: car.heading };
+    const pushed = { x: car.x, y: car.y, z: car.z, vx: car.vx, vy: car.vy, heading: car.heading };
     // Машину снесло на 3 м вбок за один кадр.
     const side = { x: car.vy, y: -car.vx };
     const k = 3 / Math.hypot(side.x, side.y);
@@ -239,6 +239,9 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
     const rigs = [new CameraRig("iso"), ...DISTANCES.map((d) => Object.assign(new CameraRig("chase"), { reach: d.value }))];
     const p = new THREE.Vector3();
     const tilt = new Set<string>();
+    /** Куда смотрела каждая камера сзади в прошлом кадре и самый резкий поворот вверх-вниз за кадр. */
+    const pitch: number[] = [];
+    let nod = 0;
     let started = false;
     drive(match, 5, true, () => {
       if (sim.countdown > 0) return false;
@@ -253,30 +256,33 @@ describe.each(TRACK_KITS.map((k) => [k.name, k] as const))("крупные ви�
         s += branch.to - branch.path.length;
         path = MAIN;
       }
-      const goal = pathOf(track, path).at(s);
+      const goal = pathOf(track, path).spot(s, 0);
       const where = `${path} ${location.s.toFixed(0)}`;
       for (const rig of rigs) {
         rig.setAspect(16 / 9);
         if (jump) rig.snap(subject);
         else rig.update(subject, 1 / 60);
-        p.set(car.x, 0, -car.y).project(rig.camera);
+        p.set(car.x, car.z, -car.y).project(rig.camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${rig.mode}: машина, ${where}`).toBeLessThan(0.85);
-        p.set(goal.x, 0, -goal.y).project(rig.camera);
+        p.set(goal.x, goal.z, -goal.y).project(rig.camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y)), `${rig.mode}: дорога, ${where}`).toBeLessThan(1);
       }
-      for (const { camera } of rigs.slice(1)) {
-        const under = locate(track, camera.position.x, -camera.position.z);
+      rigs.slice(1).forEach(({ camera }, i) => {
+        const under = locate(track, camera.position.x, -camera.position.z, camera.position.y - 4);
         const { halfWidth } = pathOf(track, under.path).at(under.s);
         expect(halfWidth - Math.abs(under.offset), `камера не над дорогой, ${where}`).toBeGreaterThan(0);
-        expect(firstWall(track, car, { x: camera.position.x, y: -camera.position.z }), `стена перед машиной, ${where}`).toBeNull();
+        expect(firstWall(track, car, { x: camera.position.x, y: -camera.position.z, z: camera.position.y - 4 }), `стена перед машиной, ${where}`).toBeNull();
         camera.getWorldDirection(p);
         tilt.add(p.y.toFixed(4));
-      }
+        if (!jump) nod = Math.max(nod, Math.abs(p.y - pitch[i]));
+        pitch[i] = p.y;
+      });
       return player.race.laps.length >= 2;
     });
     expect(player.race.laps.length).toBeGreaterThanOrEqual(2);
-    // Горизонт не качается.
-    expect(tilt.size).toBe(1);
+    // Горизонт не качается. На подъёмах взгляд идёт за дорогой, но не быстрее 6° в секунду.
+    if (!track.relief) expect(tilt.size).toBe(1);
+    expect(nod).toBeLessThan(0.1 / 60);
     sim.dispose();
   });
 });

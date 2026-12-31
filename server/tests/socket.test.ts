@@ -262,4 +262,24 @@ withDb("сокет живых гонок", () => {
     await db.query("update accounts set tester = false");
     await quiet.close();
   });
+
+  it("выключенные трассы с высотой не открыть и письмом мимо меню", async () => {
+    const flat = await listen({ switches: readSwitches("height=off") });
+    const at = portOf(flat);
+    const refused = async (rules: Partial<RoomRules>) => {
+      const c = await dial(at);
+      c.say(hello(await token(), create(rules)));
+      return c.no();
+    };
+    expect(await refused({ track: "red-dunes" })).toEqual({ t: "no", reason: "off" });
+    expect(await refused({ cup: "horizon" })).toEqual({ t: "no", reason: "off" });
+    const host = await dial(at);
+    host.say(hello(await token(), create()));
+    const { rules } = await host.room();
+    host.say({ t: "rules", rules: { ...rules, track: "neon-city" } });
+    host.say({ t: "rules", rules: { ...rules, bots: !rules.bots } });
+    // Первая перемена не прошла, вторая прошла.
+    expect((await host.room((r) => r.rules.bots !== rules.bots)).rules.track).toBe(rules.track);
+    await flat.close();
+  });
 });

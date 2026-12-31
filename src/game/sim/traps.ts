@@ -2,8 +2,9 @@ import { COMBAT, type OilDef, type RearDef, trapHalfWidth } from "../content/wea
 import { clamp, localVelocity } from "./car";
 import type { Hull, Patch } from "./contact";
 import { atan2, cos, hypot, sin } from "./math";
-import type { Path, Vec2 } from "./spline";
-import { firstWall, locate, pathOf, type Track, type TrackLocation } from "./track";
+import type { Vec3 } from "./relief";
+import type { Path } from "./spline";
+import { firstWall, groundAt, locate, pathOf, type Track, type TrackLocation } from "./track";
 
 /** Масло или мина на дороге. */
 export interface Trap {
@@ -13,6 +14,7 @@ export interface Trap {
   owner: string;
   x: number;
   y: number;
+  z: number;
   /** Куда ехала машина, которая её оставила, радианы: вдоль этого вытянуто пятно. */
   heading: number;
   location: TrackLocation;
@@ -32,18 +34,19 @@ export const headingOf = (turn: number): number => turn * TURN_STEP;
 /** Собрать ловушку в точке. Без heading она лежит вдоль дороги. */
 export function trapAt(
   track: Track,
-  { id, def, owner, heading, age = 0, ...at }: Pick<Trap, "id" | "def" | "owner" | "x" | "y"> & { heading?: number; age?: number },
+  { id, def, owner, heading, age = 0, ...at }: Pick<Trap, "id" | "def" | "owner" | "x" | "y"> & { z?: number; heading?: number; age?: number },
 ): Trap {
   // Координаты сразу такие, какими их передаёт снимок.
   const [x, y] = [Math.fround(at.x), Math.fround(at.y)];
-  const location = locate(track, x, y);
+  const location = locate(track, x, y, at.z);
+  const z = track.relief ? Math.fround(groundAt(track, location).z) : 0;
   const p = pathOf(track, location.path).at(location.s);
   const road = atan2(p.tx, p.ty);
   const along = tidy(heading ?? road);
   // Пятно, которое лежит наискось, закрывает больше дороги.
   const skew = along - road;
   const halfWidth = def.kind === "oil" ? Math.abs(cos(skew)) * trapHalfWidth(def) + (Math.abs(sin(skew)) * def.length) / 2 : trapHalfWidth(def);
-  return { id, def, owner, x, y, heading: along, location, halfWidth, age };
+  return { id, def, owner, x, y, z, heading: along, location, halfWidth, age };
 }
 
 /** Пятно масла на дороге. */
@@ -59,7 +62,7 @@ const ROLLING = 5;
 const TRAIL = { skew: (35 * Math.PI) / 180, bend: 1 / 12 };
 
 /** Где и как ляжет ловушка. */
-export interface Pose extends Vec2 {
+export interface Pose extends Vec3 {
   heading: number;
 }
 
@@ -80,21 +83,21 @@ export function behind({ car, def: body }: Pick<Hull, "car" | "def">, def: RearD
   const back = def.kind === "oil" ? def.behind + def.length / 2 : def.behind;
   // Хорда дуги длиной back: посередине она смотрит на половину её поворота.
   const chord = out - (bend * back) / 2;
-  return { x: tail.x - sin(chord) * back, y: tail.y - cos(chord) * back, heading: out - bend * back };
+  return { x: tail.x - sin(chord) * back, y: tail.y - cos(chord) * back, z: car.z, heading: out - bend * back };
 }
 
 /** Отодвинуть ловушку от борта вбок, чтобы её края в него не уходили. null — здесь она не помещается. */
-function tuck(track: Track, def: RearDef, from: Vec2, pose: Pose): Pose | null {
+function tuck(track: Track, def: RearDef, from: Vec3, pose: Pose): Pose | null {
   if (firstWall(track, from, pose) !== null) return null;
   const [w, l] = def.kind === "oil" ? [def.width / 2, def.length / 2] : [MINE_HALF, MINE_HALF];
   const [fx, fy] = [sin(pose.heading), cos(pose.heading)];
   let aside = 0;
   for (let i = 0; i < 10; i++) {
-    const at = { x: pose.x + fy * aside, y: pose.y - fx * aside };
+    const at = { x: pose.x + fy * aside, y: pose.y - fx * aside, z: pose.z };
     let deep = 0;
     for (const x of [-w, w]) {
       for (const y of [-l, l]) {
-        const t = firstWall(track, at, { x: at.x + fy * x + fx * y, y: at.y - fx * x + fy * y });
+        const t = firstWall(track, at, { x: at.x + fy * x + fx * y, y: at.y - fx * x + fy * y, z: pose.z });
         if (t !== null && (1 - t) * w > Math.abs(deep)) deep = -Math.sign(x) * ((1 - t) * w + 0.02);
       }
     }
@@ -120,8 +123,8 @@ function along(path: Path, a: number, b: number): number {
 }
 
 /** Где ловушка лежит на пути. null — она на другой дороге. У развилки дороги общие. */
-function spotOn(path: Path, trap: Vec2 & { halfWidth: number }): Spot | null {
-  const { s, offset, distance } = path.project(trap.x, trap.y);
+function spotOn(path: Path, trap: Vec3 & { halfWidth: number }): Spot | null {
+  const { s, offset, distance } = path.project(trap.x, trap.y, trap.z);
   if (distance > path.at(s).halfWidth + trap.halfWidth) return null;
   return { s, offset, halfWidth: trap.halfWidth };
 }
@@ -147,7 +150,7 @@ function widest(path: Path, from: number, spots: readonly Spot[]): number {
 }
 
 /** Сколько остаётся проехать в самом узком месте среди всех рядов ловушек, метры. */
-export function narrowest(track: Track, traps: readonly (Vec2 & { halfWidth: number })[]): number {
+export function narrowest(track: Track, traps: readonly (Vec3 & { halfWidth: number })[]): number {
   let least = Infinity;
   for (const path of [track.main, ...track.branches.map((b) => b.path)]) {
     const spots = traps.map((t) => spotOn(path, t)).filter((q) => q !== null);
@@ -169,7 +172,7 @@ export function layTrap(
   traps: readonly Trap[],
   racer: Pick<Hull, "car" | "def">,
   drop: Pick<Trap, "id" | "def" | "owner">,
-  banned: (at: Vec2) => boolean = () => false,
+  banned: (at: Vec3) => boolean = () => false,
 ): Trap | Refusal {
   const { car } = racer;
   // Дуга за кормой упёрлась в стену — тогда прямо за бампером.

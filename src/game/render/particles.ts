@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FLOOR, type Footing } from "../sim/relief";
 import { particleAtlas } from "./textures";
 
 /** Клетки картинки частиц. */
@@ -51,8 +52,11 @@ export class Particles {
   private readonly place: THREE.InstancedBufferAttribute;
   private readonly tone: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
-  private list: (Required<Particle> & { age: number; spin: number })[] = [];
+  private readonly lean: THREE.InstancedBufferAttribute;
+  private list: (Required<Particle> & { age: number; spin: number; floor: number; gx: number; gy: number })[] = [];
   private seed = 1;
+  /** Дорога под следующими частицами: их высота считается от неё. */
+  on: Readonly<Footing> = FLOOR;
 
   constructor(limit: number) {
     this.budget = limit;
@@ -60,7 +64,8 @@ export class Particles {
     this.place = new THREE.InstancedBufferAttribute(new Float32Array(limit * 4), 4);
     this.tone = new THREE.InstancedBufferAttribute(new Float32Array(limit * 4), 4);
     this.look = new THREE.InstancedBufferAttribute(new Float32Array(limit * 4), 4);
-    for (const [name, attr] of [["aPlace", this.place], ["aTone", this.tone], ["aLook", this.look]] as const) {
+    this.lean = new THREE.InstancedBufferAttribute(new Float32Array(limit * 2), 2);
+    for (const [name, attr] of [["aPlace", this.place], ["aTone", this.tone], ["aLook", this.look], ["aLean", this.lean]] as const) {
       attr.setUsage(THREE.DynamicDrawUsage);
       quad.setAttribute(name, attr);
     }
@@ -70,6 +75,7 @@ export class Particles {
         attribute vec4 aPlace;
         attribute vec4 aTone;
         attribute vec4 aLook;
+        attribute vec2 aLean;
         varying vec2 vUv;
         varying vec4 vTone;
         varying float vGlow;
@@ -79,7 +85,7 @@ export class Particles {
           vec2 q = mat2(c, s, -s, c) * position.xy * aPlace.w;
           vec4 p;
           if (aLook.w > 0.5) {
-            p = viewMatrix * vec4(aPlace.x + q.x, aPlace.y, aPlace.z + q.y, 1.0);
+            p = viewMatrix * vec4(aPlace.x + q.x, aPlace.y + dot(q, aLean), aPlace.z + q.y, 1.0);
           } else {
             p = viewMatrix * vec4(aPlace.xyz, 1.0);
             p.xy += q;
@@ -144,6 +150,10 @@ export class Particles {
       rise: 0.08,
       extra: false,
       ...p,
+      h: p.h + this.on.z,
+      floor: this.on.z + (p.flat ? 0 : 0.12),
+      gx: this.on.gx,
+      gy: this.on.gy,
       age: 0,
       spin: this.random() * Math.PI * 2,
     });
@@ -154,7 +164,7 @@ export class Particles {
   }
 
   update(dt: number): void {
-    const { place, tone, look } = this;
+    const { place, tone, look, lean } = this;
     let n = 0;
     for (const p of this.list) {
       p.age += dt;
@@ -164,7 +174,7 @@ export class Particles {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vh -= p.fall * dt;
-      p.h = Math.max(p.flat ? 0 : 0.12, p.h + p.vh * dt);
+      p.h = Math.max(p.floor, p.h + p.vh * dt);
       p.vx *= slow;
       p.vy *= slow;
       p.vh *= slow;
@@ -176,14 +186,15 @@ export class Particles {
       const alpha = p.alpha * Math.min(1, t / Math.max(0.001, p.rise)) * (1 - t) ** 1.3;
       tone.setXYZW(n, r + (tint.r - r) * t, g + (tint.g - g) * t, b + (tint.b - b) * t, alpha);
       look.setXYZW(n, p.spin + (p.flat ? 0 : t * 0.7), p.sprite, p.glow, p.flat ? 1 : 0);
+      lean.setXY(n, p.gx, -p.gy);
       n++;
     }
     this.list = this.list.filter((p) => p.age < p.life);
     this.mesh.count = n;
     this.mesh.visible = n > 0;
-    for (const attr of [place, tone, look]) {
+    for (const attr of [place, tone, look, lean]) {
       attr.clearUpdateRanges();
-      attr.addUpdateRange(0, n * 4);
+      attr.addUpdateRange(0, n * attr.itemSize);
       attr.needsUpdate = true;
     }
   }
@@ -214,7 +225,7 @@ export class SkidMarks {
   private readonly material: THREE.ShaderMaterial;
   private readonly time = { value: 0 };
   /** Последняя точка следа каждого колеса. null — колесо не скользит. */
-  private readonly last = new Map<number, { x: number; y: number; ax: number; ay: number; bx: number; by: number }>();
+  private readonly last = new Map<number, { x: number; y: number; ax: number; ay: number; az: number; bx: number; by: number; bz: number }>();
 
   constructor() {
     const index: number[] = [];
@@ -266,7 +277,7 @@ export class SkidMarks {
       g.setAttribute("aBorn", born);
       g.setIndex(this.index);
       g.setDrawRange(0, 0);
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * SKID_CELL, 0, -(j + 0.5) * SKID_CELL), SKID_CELL * 0.75 + 5);
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3((i + 0.5) * SKID_CELL, 0, -(j + 0.5) * SKID_CELL), SKID_CELL * 0.75 + 16);
       const mesh = new THREE.Mesh(g, this.material);
       mesh.renderOrder = 3;
       this.group.add(mesh);
@@ -275,15 +286,15 @@ export class SkidMarks {
     return tile;
   }
 
-  /** Колесо wheel скользит в точке x, y с силой 0–1. 0 обрывает след. */
-  mark(wheel: number, x: number, y: number, force: number): void {
+  /** Колесо wheel скользит в точке x, y с силой 0–1. 0 обрывает след. on — дорога под колесом. */
+  mark(wheel: number, x: number, y: number, force: number, { z, gx, gy }: Readonly<Footing> = FLOOR): void {
     if (force <= 0.02) {
       this.last.delete(wheel);
       return;
     }
     const from = this.last.get(wheel);
     if (!from) {
-      this.last.set(wheel, { x, y, ax: x, ay: y, bx: x, by: y });
+      this.last.set(wheel, { x, y, ax: x, ay: y, az: z, bx: x, by: y, bz: z });
       return;
     }
     const dx = x - from.x;
@@ -298,14 +309,14 @@ export class SkidMarks {
     const nx = (dy / len) * (SKID_WIDTH / 2);
     const ny = (-dx / len) * (SKID_WIDTH / 2);
     const start = from.ax === from.bx && from.ay === from.by;
-    const a = start ? [from.x - nx, from.y - ny] : [from.ax, from.ay];
-    const b = start ? [from.x + nx, from.y + ny] : [from.bx, from.by];
-    const c = [x - nx, y - ny];
-    const d = [x + nx, y + ny];
+    const a = start ? [from.x - nx, from.y - ny, from.az] : [from.ax, from.ay, from.az];
+    const b = start ? [from.x + nx, from.y + ny, from.bz] : [from.bx, from.by, from.bz];
+    const c = [x - nx, y - ny, z - gx * nx - gy * ny];
+    const d = [x + nx, y + ny, z + gx * nx + gy * ny];
     const { mesh, pos, born, used } = this.tile(x, y);
     const i = used % SKID_LIMIT;
-    [a, b, c, d].forEach(([px, py], k) => {
-      pos.setXYZ(i * 4 + k, px, 0.062, -py);
+    [a, b, c, d].forEach(([px, py, pz], k) => {
+      pos.setXYZ(i * 4 + k, px, pz + 0.062, -py);
       born.setXY(i * 4 + k, this.time.value, force * 0.5);
     });
     pos.addUpdateRange(i * 12, 12);
@@ -314,6 +325,6 @@ export class SkidMarks {
     born.needsUpdate = true;
     this.tile(x, y).used += 1;
     mesh.geometry.setDrawRange(0, Math.min(SKID_LIMIT, used + 1) * 6);
-    this.last.set(wheel, { x, y, ax: c[0], ay: c[1], bx: d[0], by: d[1] });
+    this.last.set(wheel, { x, y, ax: c[0], ay: c[1], az: c[2], bx: d[0], by: d[1], bz: d[2] });
   }
 }

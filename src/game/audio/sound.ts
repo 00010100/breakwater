@@ -189,6 +189,8 @@ export class GameAudio {
       if (e.type === "swapped") this.play("pickup", 0.6, 0.8);
       if (e.type === "intercept") this.play("shieldHit");
       if (e.type === "touch" || e.type === "bump") this.play("clank", 0.3, 0.55);
+      // Приземление: глухой удар тем громче, чем быстрее машина падала.
+      if (e.type === "land" && e.fall > 1) this.play("clank", Math.min(0.55, e.fall * 0.08), 0.42);
       if (e.type === "charge") this.play("charge", 0.5);
       if (e.type === "strip") this.play("charge", 1, 1.12);
       if (e.type === "repaired") this.play("repaired");

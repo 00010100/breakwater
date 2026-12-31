@@ -126,3 +126,19 @@ export function drive(
   const dl = l - lateral;
   return { steer, throttle, dvx: fx * df + fy * dl, dvy: fy * df - fx * dl, dYaw };
 }
+
+/** Что в воздухе остаётся от руля: доля обычного поворота и того, как быстро нос его набирает. */
+const AIR = { turn: 0.35, accel: 0.08 };
+
+/**
+ * Полёт: шины ни за что не держатся, поэтому ни газ, ни тормоз скорость не
+ * меняют, а руль едва доворачивает нос. Колёса при этом крутятся как обычно.
+ */
+export function glide(def: CarDef, car: CarState, cmd: Commands, dt: number): DriveForces {
+  const want = clamp(cmd.steer, -1, 1);
+  const steer = approach(car.steer, want, def.steerIn * dt);
+  const { forward } = localVelocity(car);
+  const yaw = Math.sign(forward) * steer * maxYawRate(def, forward, false) * AIR.turn;
+  const most = def.yawAccel * AIR.accel * dt;
+  return { steer, throttle: 1, dvx: 0, dvy: 0, dYaw: clamp(yaw - car.yawRate, -most, most) };
+}

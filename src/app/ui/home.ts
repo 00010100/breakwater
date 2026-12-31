@@ -1,7 +1,9 @@
 import { type LevelId, LEVELS, PLAYER } from "../../game/content/rivals";
 import { CUPS, cupDef } from "../../game/content/cups";
 import { type TrackId, trackInfo, TRACKS } from "../../game/content/tracks";
-import { CUP_POINTS, placeIn, pointsIn } from "../../game/cup";
+import { bestCup, CUP_POINTS, placeIn, pointsIn } from "../../game/cup";
+import type { Track } from "../../game/sim/track";
+import { openCups, openTracks } from "../../online/features";
 import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { TrackShelf } from "../tracks";
@@ -12,7 +14,7 @@ import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
 import { MiniMap } from "./minimap";
 import { OnlinePane, type OnlineView } from "./onlinePane";
-import { MODULE_NAME } from "./words";
+import { MODULE_NAME, sights } from "./words";
 
 const HOW_DUEL = "Проїдь три кола на час. Друг поїде на такій самій машині проти твого привида.";
 
@@ -25,6 +27,8 @@ interface CupRound {
   map: MiniMap;
   name: HTMLElement;
   about: HTMLElement;
+  surface: HTMLElement;
+  sights: HTMLElement;
   place: HTMLElement;
   drawn: TrackId;
 }
@@ -43,6 +47,7 @@ export class HomeDeck {
   private readonly name: HTMLElement;
   private readonly length: HTMLElement;
   private readonly surface: HTMLElement;
+  private readonly sights: HTMLElement;
   private readonly best: HTMLElement;
   private readonly dots: HTMLElement[];
   private readonly rounds: CupRound[];
@@ -85,6 +90,7 @@ export class HomeDeck {
     this.name = el("div", "title", about);
     this.length = el("div", "facts", about);
     this.surface = el("div", "facts", about);
+    this.sights = el("div", "sights", about);
     this.best = el("div", "facts best", about);
     const dots = el("div", "steps", about);
     this.dots = TRACKS.map(() => el("i", "", dots));
@@ -103,7 +109,7 @@ export class HomeDeck {
     const rounds = el("div", "rounds", board);
     this.rounds = cupDef(null).tracks.map(() => {
       const root = el("div", "round", rounds);
-      return { root, map: new MiniMap(root), name: el("span", "", root), about: el("small", "", root), place: el("em", "", root), drawn: "" };
+      return { root, map: new MiniMap(root), name: el("span", "", root), about: el("small", "", root), surface: el("small", "surface", root), sights: el("div", "sights", root), place: el("em", "", root), drawn: "" };
     });
     const foot = el("div", "score", board);
     this.score = el("span", "", foot);
@@ -152,16 +158,22 @@ export class HomeDeck {
     fillPurse(this.wallet, profile);
     const { data } = profile;
     const at = TRACKS.findIndex((t) => t.id === data.track);
-    this.dots.forEach((dot, i) => dot.classList.toggle("on", i === at));
+    const tracks = openTracks(net.features);
+    this.dots.forEach((dot, i) => {
+      dot.classList.toggle("on", i === at);
+      dot.classList.toggle("off", !tracks.includes(TRACKS[i]));
+    });
+    this.pack.root.classList.toggle("single", openCups(net.features).length < 2);
     setText(this.name, trackInfo(data.track).name);
     const kit = this.shelf.ready(data.track);
     setText(this.length, `${this.laps} кола${kit ? ` · ${Math.round(kit.track.main.length)} м` : ""}`);
     setText(this.surface, kit ? kit.track.def.surface : "Завантажуємо…");
-    const best = data.best[data.track];
-    setText(this.best, best === undefined ? "Ще без кола" : `Найкраще ${formatTime(best)}`);
+    const lap = data.best[data.track];
+    setText(this.best, lap === undefined ? "Ще без кола" : `Найкраще ${formatTime(lap)}`);
     if (kit && this.drawn !== data.track) {
       this.drawn = data.track;
       this.map.setTrack(kit.track);
+      drawSights(this.sights, kit.track, true);
     }
 
     const { cupRace, cupRows, cupTracks } = profile;
@@ -178,11 +190,13 @@ export class HomeDeck {
       if (track && round.drawn !== id) {
         round.drawn = id;
         map.setTrack(track);
+        drawSights(round.sights, track);
       }
       root.classList.toggle("next", i === cupRace);
       const done = row.places[i];
       setText(place, done ? `${done} місце · ${pointsText(CUP_POINTS[done - 1])}` : "");
-      setText(about, done || !track ? "" : `${Math.round(track.main.length)} м`);
+      setText(about, track ? `${Math.round(track.main.length)} м` : "");
+      setText(round.surface, track?.def.surface ?? "");
     });
     setText(this.score, cupRace > 0 ? `У кубку: ${mine + 1} місце, ${pointsText(row.points)}` : `${CUP_POINTS.join("–")} · нічию вирішує останній етап`);
     this.drop.classList.toggle("on", cupRace > 0);
@@ -190,7 +204,8 @@ export class HomeDeck {
     this.last.table.classList.toggle("off", cupRace === 0);
     const last = data.cups.find((c) => c.cup === data.pack);
     this.last.root.classList.toggle("off", cupRace > 0);
-    setText(this.last.title, last ? "Останній кубок" : "Результат кубка");
+    const best = last && bestCup(data.cups, PLAYER.id, last.level, data.pack);
+    setText(this.last.title, !last ? "Результат кубка" : best && best !== last ? `Останній · найкращий ${placeIn(best, PLAYER.id)} місце` : "Останній кубок");
     setText(this.last.text, last ? `${placeIn(last, PLAYER.id)} місце · ${pointsText(pointsIn(last, PLAYER.id))}` : "залишиться в історії");
     this.root.classList.toggle("with-cup", mode === "cup");
     // Заезд на время идёт без соперников, а начатый кубок сложность не меняет.
@@ -203,6 +218,18 @@ export class HomeDeck {
       setText(this.fitted[i].name, MODULE_NAME[id]);
     });
     fillStart(this.go, profile, mode, dared);
+  }
+}
+
+/** Значки примет трассы. words — ещё и словами: там, где есть место. */
+function drawSights(parent: HTMLElement, track: Track, words = false): void {
+  parent.textContent = "";
+  for (const { icon: name, text } of sights(track)) {
+    const item = el("span", "", parent);
+    item.title = text;
+    icon(ICONS[name], item);
+    if (words) el("small", "", item, text);
+    else item.setAttribute("aria-label", text);
   }
 }
 

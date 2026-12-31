@@ -198,14 +198,14 @@ export function drive(match: Match, seed: number, strong = true, until = () => m
 export const flying = (owner: Racer, homing: Racer | null = null): Rocket => {
   const { x, y, heading } = owner.car;
   const def = homing ? ITEMS.interceptor : ROCKET;
-  return { id: 900, def, owner, x, y, px: x, py: y, heading, seeker: homing !== null, homing, left: def.range, life: def.life };
+  return { id: 900, def, owner, x, y, px: x, py: y, z: 0, pz: 0, climb: 0, heading, seeker: homing !== null, homing, left: def.range, life: def.life };
 };
 
 /** Стоящая машина, у которой ловушка def ляжет серединой точно в at. */
 export const dropper = (def: RearDef, at: Vec2, heading: number, body: CarDef = SHERSHEN): Pick<Hull, "car" | "def"> => {
   const back = body.length / 2 + def.behind + (def.kind === "oil" ? def.length / 2 : 0);
   const [x, y] = [at.x + Math.sin(heading) * back, at.y + Math.cos(heading) * back];
-  return { def: body, car: { x, y, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 } };
+  return { def: body, car: { x, y, z: 0, vz: 0, air: 0, heading, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 } };
 };
 
 const idle = createCommands();

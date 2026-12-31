@@ -8,6 +8,6 @@ export default defineConfig({
     outDir: "dist-server",
     target: "node20",
     minify: false,
-    rollupOptions: { input: { main: "server/main.ts", worker: "server/worker.ts", telegram: "server/tools/telegram.ts" } },
+    rollupOptions: { input: { main: "server/main.ts", worker: "server/worker.ts", telegram: "server/tools/telegram.ts", load: "server/tools/load.ts" } },
   },
 });

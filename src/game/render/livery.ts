@@ -7,7 +7,7 @@ import { clamp01, fbm, hexRgb, mix, mixRgb, noise, Picture, type RGB, smoothstep
 
 // Раскраска машин: полосы, стыки панелей, потёртости и грязь. В заводской
 // ливрее краска в картинке белая, цвет команды умножается на неё из вершин.
-// В ливрее портовой команды цветов несколько, поэтому они сразу в картинке.
+// В ливреях за кубки цветов несколько, поэтому они сразу в картинке.
 
 /** Какая часть машины попадает в картинку, метры. Длинная машина задаёт свою длину сама. */
 const X = 1.05;
@@ -36,7 +36,7 @@ const line = (x: number, at: number, w: number) => 1 - smoothstep(w * 0.5, w, Ma
 export interface LiveryStyle {
   car: CarId;
   design: LiveryId;
-  /** Цвет кузова: нужен только портовой ливрее. */
+  /** Цвет кузова: заводской ливрее он не нужен. */
   color: number;
 }
 const FACTORY: LiveryStyle = { car: "shershen", design: "factory", color: 0xffffff };
@@ -44,8 +44,15 @@ const FACTORY: LiveryStyle = { car: "shershen", design: "factory", color: 0xffff
 const WHITE: RGB = [0.93, 0.91, 0.86];
 const SEA: RGB = hexRgb(0x12828c);
 
-/** Цвет вершин кузова: в портовой ливрее краска уже в картинке. */
-export const vertexPaint = ({ design, color }: LiveryStyle): number => (design === "port" ? 0xffffff : color);
+/** «Горизонт»: ночные горы, над ними полоса рассвета. */
+const NIGHT: RGB = hexRgb(0x16233f);
+const DAWN: RGB = hexRgb(0xf08a3c);
+const SUN: RGB = hexRgb(0xffcf6a);
+/** Гребень гор на борту: высота от пояса кузова вниз в метре z. */
+const ridge = (z: number): number => -0.24 + 0.13 * Math.abs(((z * 0.9 + 9.3) % 1) - 0.5) * 2 + 0.09 * Math.abs(((z * 2.3 + 9.1) % 1) - 0.5) * 2;
+
+/** Цвет вершин кузова: в ливреях за кубки краска уже в картинке. */
+export const vertexPaint = ({ design, color }: LiveryStyle): number => (design === "factory" ? color : 0xffffff);
 
 /** Якорь команды в квадрате от -1 до 1. */
 function anchor(x: number, y: number): number {
@@ -65,7 +72,8 @@ function anchor(x: number, y: number): number {
 export function buildLivery(size = 1024, calm = false, { car, design, color }: LiveryStyle = FACTORY): Livery {
   const { seams, reach: Z = REACH } = shapeOf(car);
   const team = design === "port";
-  const base: RGB = team ? hexRgb(color) : [1, 1, 1];
+  const dawn = design === "horizon";
+  const base: RGB = design === "factory" ? [1, 1, 1] : hexRgb(color);
   const pic = new Picture(size);
   const k = size / 1024;
   const cell = (x: number, y: number, w: number, h: number, draw: (u: number, v: number) => RGB) =>
@@ -90,6 +98,21 @@ export function buildLivery(size = 1024, calm = false, { car, design, color }: L
       c = mixRgb(c, WHITE, 1 - smoothstep(half, half + 0.012, ax));
       if (z > 0.1 && z < 1.4) c = mixRgb(c, BLACK, stencil("07", x * 3.4 + 1.3, 2.6 - (z - 0.2) * 2.4, 0.22, 0.05));
       if (z < seams.hood) c = mixRgb(c, BLACK, line(ax, 0.7, 0.018) * 0.8);
+      return worn(c, u, v * 2, 5, 0.9);
+    }
+    if (dawn) {
+      // На крыше солнце в полосах, к носу сходится клин рассвета.
+      const wedge = 0.1 + Math.max(0, seams.hood - z) * 0.17;
+      if (z < seams.hood) {
+        c = mixRgb(c, DAWN, 1 - smoothstep(wedge + 0.1, wedge + 0.115, ax));
+        c = mixRgb(c, NIGHT, 1 - smoothstep(wedge, wedge + 0.012, ax));
+        c = mixRgb(c, BLACK, line(ax, 0.7, 0.018) * 0.8);
+      } else {
+        const r = Math.hypot(x, z - 0.72);
+        const cuts = z > 0.72 ? smoothstep(0.46, 0.5, ((z - 0.72) * 7) % 1) : 1;
+        c = mixRgb(c, NIGHT, 1 - smoothstep(0.62, 0.635, ax));
+        c = mixRgb(c, mixRgb(SUN, DAWN, clamp01((z - 0.4) / 0.8)), (1 - smoothstep(0.42, 0.435, r)) * cuts);
+      }
       return worn(c, u, v * 2, 5, 0.9);
     }
     // Капот: чёрные «ёлочкой» в середине.
@@ -120,6 +143,11 @@ export function buildLivery(size = 1024, calm = false, { car, design, color }: L
       c = mixRgb(c, SEA, Math.max(band(-0.56, 0.42), band(0.54, 0.66)));
       c = mixRgb(c, WHITE, band(-0.46, 0.32));
       c = mixRgb(c, BLACK, anchor((z + 0.03) / 0.19, (y - seams.belt + 0.32) / 0.19));
+    } else if (dawn) {
+      const top = seams.belt + ridge(z);
+      const glow = clamp01((top + 0.15 - y) / 0.15);
+      c = mixRgb(c, mixRgb(SUN, DAWN, glow), smoothstep(top + 0.16, top + 0.15, y));
+      c = mixRgb(c, NIGHT, smoothstep(top + 0.012, top, y));
     } else {
       const patch = smoothstep(-0.12, -0.1, slant) * (1 - smoothstep(0.86, 0.88, slant));
       const s = stripes((z - y * 0.75) * 3.1, 0.05) * patch * (1 - smoothstep(seams.belt - 0.14, seams.belt - 0.12, y));
@@ -145,6 +173,7 @@ export function buildLivery(size = 1024, calm = false, { car, design, color }: L
     const y = Y0 + v * (Y1 - Y0);
     let c: RGB = base;
     if (team && !rear) c = mixRgb(c, WHITE, 1 - smoothstep(0.2, 0.212, Math.abs(x)));
+    if (dawn) c = mixRgb(c, NIGHT, smoothstep(seams.belt - 0.3, seams.belt - 0.31, y));
     if (rear) {
       const seam = Math.max(line(y, 0.72, 0.02), line(Math.abs(x), 0.62, 0.018));
       c = mixRgb(c, BLACK, seam * 0.8);

@@ -62,7 +62,7 @@ function open(names: readonly string[], rules: Partial<RoomRules> = {}, world = 
 type Table = ReturnType<typeof open>;
 
 /** Прогнать часы. Игроки молчат, их машины ведёт автопилот, а через 30 с тишины заезд уже не их. */
-const run = (room: Pick<Room, "update">, from: number, seconds: number, stop = () => false) => {
+const run = (room: { update(now: number): unknown }, from: number, seconds: number, stop = () => false) => {
   let now = from;
   while (now < from + seconds * 1000 && !stop()) room.update((now += 100));
   return now;

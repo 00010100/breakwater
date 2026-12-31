@@ -1,7 +1,8 @@
 import type { CarDef } from "../content/cars";
-import type { ChargeStripDef } from "../content/types";
+import type { ChargeStripDef, JumpDef } from "../content/types";
 import { atan2, hypot } from "../sim/math";
-import type { PathSample, Vec2 } from "../sim/spline";
+import type { Ground, Vec3 } from "../sim/relief";
+import type { Path, PathSample, Vec2 } from "../sim/spline";
 import type { Rocket } from "../sim/arsenal";
 import type { Racer } from "../sim/racer";
 import { incoming, type Threat } from "../sim/threats";
@@ -58,6 +59,11 @@ export class Route {
     return rockets.length > 0 ? (incoming(this.track, rockets, me)[0] ?? null) : null;
   }
 
+  /** Трамплин на этом маршруте. */
+  get jump(): JumpDef | null {
+    return this.track.def.jumps?.find((j) => this.along(j.path, j.lip) !== null) ?? null;
+  }
+
   /** Метр главного пути, где маршрут уходит на ветку. */
   get forkAt(): number {
     return this.branch?.from ?? Infinity;
@@ -73,13 +79,25 @@ export class Route {
     return d > this.length / 2 ? d - this.length : d;
   }
 
-  /** Центр дороги на маршруте. */
-  center(r: number): PathSample {
+  /** Путь и метр на нём. */
+  private on(r: number): { path: Path; s: number } {
     const s = this.wrap(r);
     const b = this.branch;
-    if (!b || s <= b.from) return this.track.main.at(s);
+    if (!b || s <= b.from) return { path: this.track.main, s };
     const on = s - b.from;
-    return on < b.path.length ? b.path.at(on) : this.track.main.at(b.to + on - b.path.length);
+    return on < b.path.length ? { path: b.path, s: on } : { path: this.track.main, s: b.to + on - b.path.length };
+  }
+
+  /** Центр дороги на маршруте. */
+  center(r: number): PathSample {
+    const { path, s } = this.on(r);
+    return path.at(s);
+  }
+
+  /** Высота и наклон дороги. */
+  ground(r: number, offset = 0): Readonly<Ground> {
+    const { path, s } = this.on(r);
+    return path.ground(s, offset);
   }
 
   point(r: number, offset: number): Vec2 {
@@ -154,7 +172,7 @@ export class Route {
   }
 
   /** Где машина на этом маршруте. null — она на другой ветке. */
-  locate(at: TrackLocation, x: number, y: number): RoutePosition | null {
+  locate(at: TrackLocation, { x, y, z }: Vec3): RoutePosition | null {
     const { track, branch: b } = this;
     if (b && at.path === b.id) return { r: b.from + at.s, offset: at.offset };
     const other = track.branches.find((q) =>
@@ -166,7 +184,7 @@ export class Route {
     }
     // У начала и конца развилки дороги общие: машина может числиться на соседней.
     const own = b ? b.path : track.main;
-    const p = own.project(x, y);
+    const p = own.project(x, y, z);
     if (p.distance > own.at(p.s).halfWidth + 0.5) return null;
     return { r: b ? b.from + p.s : p.s, offset: p.offset };
   }

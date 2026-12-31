@@ -2,13 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import { Profile } from "../src/app/profile";
 import { CARS } from "../src/game/content/cars";
-import { type CupId, CUPS, cupWith, isCup } from "../src/game/content/cups";
+import { type CupId, cupDef, CUPS, isCup } from "../src/game/content/cups";
 import { PAINTS } from "../src/game/content/paints";
 import { LEVELS } from "../src/game/content/rivals";
 import { TRACKS } from "../src/game/content/tracks";
 import type { SetupSpec } from "../src/game/content/upgrades";
 import { isFront, MODULE_IDS } from "../src/game/content/weapons";
-import type { Features } from "../src/online/features";
+import { cupOpen, type Features, trackOpen } from "../src/online/features";
 import type { Door, FromPlayer, FromServer, Look, RoomRefusal, RoomRules } from "../src/online/room";
 import { PROTOCOL } from "../src/online/room";
 import { SIM_VERSION } from "../src/online/rules";
@@ -113,7 +113,7 @@ const bytesOf = (data: RawData): Uint8Array =>
 
 /** Можно ли этому игроку ехать здесь: вторые трассы включаются отдельно. */
 const allowed = ({ track, cup }: { track: string; cup: CupId | null }, seen: Features): boolean =>
-  cup ? cup !== "horizon" || seen.horizon : cupWith(track).id !== "horizon" || seen.height;
+  cup ? cupOpen(seen, cupDef(cup)) : trackOpen(seen, track);
 
 export interface SocketOptions {
   switches: Switches;

@@ -208,7 +208,7 @@ describe("мина против ракеты", () => {
   };
   const mineAt = (range: Shooting, at: number) => {
     const { x, y } = speedway.main.offsetPoint(at, 0);
-    return { id: 500, def: mine, owner: "car1", x, y, heading: Math.PI / 2, location: locate(range.sim.track, x, y), halfWidth: mine.radius, age: 0 };
+    return { id: 500, def: mine, owner: "car1", x, y, z: 0, heading: Math.PI / 2, location: locate(range.sim.track, x, y), halfWidth: mine.radius, age: 0 };
   };
 
   it("мина за такт до попадания и раньше ловит ракету, урона нет никому", () => {

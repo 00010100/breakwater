@@ -34,6 +34,23 @@ export const DRIFT_SPOTS: Readonly<Record<TrackId, readonly DriftSpot[]>> = {
     { at: 478, to: 511, way: -1, rush: 1, plain: false },
     { at: 578, to: 605, way: -1, rush: 1, plain: true },
   ],
+  // Конец бульвара, поворот на эстакаде и спуск с неё.
+  "neon-city": [
+    { at: 160, to: 252, way: -1, rush: 1, plain: true },
+    { at: 330, to: 368, way: -1, rush: 1, plain: false },
+    { at: 465, to: 505, way: 1, rush: 1, plain: true },
+  ],
+  // Первая песчаная дуга и возвращение к станции.
+  "red-dunes": [
+    { at: 185, to: 235, way: -1, rush: 1, plain: true },
+    { at: 635, to: 749, way: -1, rush: 1, plain: false },
+  ],
+  // Обе шпильки и дуга за гребнем.
+  "cloud-pass": [
+    { at: 175, to: 221, way: -1, rush: 1, plain: false },
+    { at: 275, to: 309, way: 1, rush: 1, plain: false },
+    { at: 435, to: 523, way: -1, rush: 1, plain: true },
+  ],
 };
 
 export const spotsFor = (track: TrackId, style: DriftStyle): readonly DriftSpot[] =>

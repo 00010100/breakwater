@@ -3,6 +3,7 @@ import { ITEMS } from "../../game/content/items";
 import { TRAPS } from "../../game/content/weapons";
 import type { Fighter } from "../../game/sim/fighter";
 import type { Racer } from "../../game/sim/racer";
+import { firstDeck, type Track } from "../../game/sim/track";
 import { type Cause, landed, type SimEvent } from "../../game/sim/types";
 import { el, setText } from "./dom";
 import { ICONS, type IconName } from "./icons";
@@ -25,6 +26,9 @@ const FRAME = { gap: 5, least: 26 };
 
 /** Попадание без урона называем по тому, что оно сделало. */
 const HARMLESS: Partial<Record<Cause, string>> = { impulse: "Відкинули", emp: "ЕМІ" };
+
+/** Между машинами настил моста: имя и рамка сквозь него не нужны. */
+const apart = (track: Track, a: Racer, b: Racer): boolean => track.decks.length > 0 && firstDeck(track, { ...a.car, z: a.car.z + 0.8 }, { ...b.car, z: b.car.z + 0.8 }) !== null;
 
 /** Что сейчас действует на машину и какая часть времени осталась. */
 export function effectOf(f: Pick<Fighter, "frenzy" | "shield" | "emp" | "slide" | "nitro">): { icon: IconName; left: number } | null {
@@ -129,7 +133,7 @@ export class TargetBars {
       const hit = bar.since < AFTER_HIT;
       const watched = hit || player.aim?.target === racer || player.mark === racer;
       const far = Math.hypot(racer.car.x - player.car.x, racer.car.y - player.car.y);
-      const box = racer !== player && racer.race.finish === null && (watched || far <= NAMED) ? screen.boxOf(i) : null;
+      const box = racer !== player && racer.race.finish === null && (watched || far <= NAMED) && !apart(sim.track, player, racer) ? screen.boxOf(i) : null;
       root.classList.toggle("on", box !== null);
       root.classList.toggle("hit", hit);
       root.classList.toggle("watched", watched);

@@ -100,7 +100,7 @@ describe("повтор испытания", () => {
     // src/online/rules.ts и запиши сюда новые числа.
     expect(SIM_VERSION).toBe(4);
     const ends = TRACK_KITS.map((kit, i) => {
-      const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i]);
+      const trial = new Trial(kit.track, [SHERSHEN, SKAT, BUKSYR][i % 3]);
       const random = seeded(i);
       const cmd = createCommands();
       // Водитель без глаз: поворачивает и тормозит наугад, бьётся о стены и возвращается.
@@ -110,7 +110,7 @@ describe("повтор испытания", () => {
       }
       return trial.player.distance;
     });
-    expect(ends).toEqual([193.82280512426587, 148.92083724451197, 147.66269794741652]);
+    expect(ends).toEqual([193.82280512426587, 148.92083724451197, 147.66269794741652, 237.45928517671405, 160.260854835053, 192.79419002625093]);
   });
 
   it("версия условий меняется от дороги и деталей, но не от вида", () => {

@@ -98,7 +98,7 @@ function fakeContext() {
 const lengthOf = (name: keyof typeof sounds) => sounds[name]().length;
 
 describe("звук заезда", () => {
-  const me = { x: 0, y: 0, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 };
+  const me = { x: 0, y: 0, z: 0, vz: 0, air: 0, heading: 0, vx: 0, vy: 0, yawRate: 0, steer: 0, throttle: 1, touchingWall: false, scrape: 0 };
   const blast = { type: "blast", x: me.x + 5, y: me.y, by: "x", cause: "rocket", hit: true } as const;
 
   it("молчит до касания, после него играет мотор и события", () => {

@@ -1,7 +1,8 @@
 import RAPIER from "@dimforge/rapier2d-compat";
 import { Arsenal } from "./arsenal";
 import { Crates } from "./crates";
-import { Racer, type RacerEntry, WALL_GROUPS } from "./racer";
+import { LEDGE_GROUPS, Racer, type RacerEntry, UPPER_GROUPS, WALL_GROUPS } from "./racer";
+import { meets, REACH } from "./relief";
 import { standings } from "./standings";
 import type { StateIO } from "./state";
 import type { Track } from "./track";
@@ -79,8 +80,12 @@ export class Simulation {
       const desc = RAPIER.ColliderDesc.polyline(vertices, null, RAPIER.PolylineFlags.ORIENTED)
         .setFriction(0.05)
         .setRestitution(0)
-        .setCollisionGroups(WALL_GROUPS);
+        .setCollisionGroups(wall.level === 1 ? UPPER_GROUPS : WALL_GROUPS);
       this.world.createCollider(desc);
+    }
+    for (const { a, b } of this.track.ledges) {
+      const desc = RAPIER.ColliderDesc.polyline(new Float32Array([a.x, a.y, b.x, b.y]), null, RAPIER.PolylineFlags.ORIENTED);
+      this.world.createCollider(desc.setFriction(0.05).setRestitution(0).setCollisionGroups(LEDGE_GROUPS));
     }
 
     this.racers = entries.map((e) => new Racer(this.world, this.track, e, this.laps, this.drift));
@@ -90,6 +95,15 @@ export class Simulation {
     this.arsenal = new Arsenal(this.track, this.racers, this.crates, this.seed);
     this.events = [];
   }
+
+  /** Две машины сталкиваются, только если их кузова на одной высоте. Со стенами разбираются группы. */
+  private readonly floors: RAPIER.PhysicsHooks = {
+    filterContactPair: (a, b) => {
+      const [p, q] = [this.byCollider.get(a), this.byCollider.get(b)];
+      return p && q && !meets(p.car, q.car, REACH.cars) ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE;
+    },
+    filterIntersectionPair: () => true,
+  };
 
   /**
    * Начать заново. Мир физики создаётся с нуля, поэтому от прошлого заезда
@@ -136,7 +150,8 @@ export class Simulation {
     this.racers.forEach((r, i) => r.applyCommands(commands[i], SIM_DT));
     this.arsenal.use(commands, this.events);
     for (const r of this.racers) r.brace();
-    this.world.step(this.queue);
+    if (this.track.relief) this.world.step(this.queue, this.floors);
+    else this.world.step(this.queue);
     this.readCollisions();
     for (const r of this.racers) {
       r.resist();

@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { type CarId, carOf } from "../content/cars";
 import type { FrontId, TrapId } from "../content/weapons";
+import { FLOOR, type Footing } from "../sim/relief";
 import { buildCar, type CarModels, paintedOf, repaint } from "./carModel";
 import { shapeOf, type WheelShape } from "./carShapes";
 import { type Harm, Wounds } from "./damage";
+import { layOn } from "./effects";
+import { lightMaterial } from "./materials";
 import { ITEM_TINT } from "./itemArt";
 import { buildLivery, type Livery, type LiveryStyle, vertexPaint } from "./livery";
 import type { Model } from "./shapes";
@@ -22,6 +25,18 @@ const LEAN = { roll: 0.006, pitch: 0.005, limit: 0.075, rate: 9 };
 export interface CarPose {
   x: number;
   y: number;
+  /** Высота колёс и дорога под ними: в прыжке они расходятся. */
+  z: number;
+  on: Readonly<Footing>;
+  /** Сколько секунд машина в воздухе. */
+  air: number;
+  /** Наклон кузова вместе с дорогой, радианы: нос вверх и правый борт вверх. */
+  climb: number;
+  tilt: number;
+  /** Уклон дороги на дюжину метров вперёд: по нему ложится свет фар. */
+  rise: number;
+  /** Насколько просела подвеска после прыжка, метры. */
+  squash: number;
   heading: number;
   steer: number;
   /** Скорость в мировых координатах, м/с. */
@@ -45,7 +60,7 @@ export interface CarPose {
 }
 
 /** Машина, с которой ничего не происходит. */
-export const CALM_POSE = { immune: 0, breached: false, shield: 0, frenzy: 0, shock: 0, harm: 0 } as const;
+export const CALM_POSE = { z: 0, on: FLOOR, air: 0, climb: 0, tilt: 0, rise: 0, squash: 0, immune: 0, breached: false, shield: 0, frenzy: 0, shock: 0, harm: 0 } as const;
 
 /** Из чего собрана машина в этом заезде. */
 export interface CarLook extends LiveryStyle {
@@ -89,11 +104,16 @@ export class CarFleet {
   readonly group = new THREE.Group();
   /** Камера стоит низко за машиной. */
   near = false;
+  /** Ночь: свет фар лежит на дороге. */
+  night = false;
+  private readonly beams: THREE.InstancedMesh;
   private readonly kinds = new Map<CarId, Kind>();
   private readonly liveries = new Map<CarId, Livery>();
   private readonly bodies: Body[];
   private readonly count: number;
   private readonly shadow: THREE.Material;
+  /** Куда уходит тень с каждым метром высоты, по x и z. */
+  private readonly slant: THREE.Vector2;
   private readonly m = new THREE.Matrix4();
   private readonly local = new THREE.Matrix4();
   private readonly euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -105,6 +125,14 @@ export class CarFleet {
   constructor(count: number, sun: THREE.Vector3) {
     this.count = count;
     this.shadow = shadowMaterial(sun);
+    this.slant = new THREE.Vector2(sun.x / sun.y, sun.z / sun.y);
+    // Свет лежит чуть ближе к глазу, чем дорога: на изгибе подъёма он не уходит под асфальт.
+    const light = lightMaterial();
+    Object.assign(light, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4000 });
+    this.beams = new THREE.InstancedMesh(beam(), light, count);
+    this.beams.frustumCulled = false;
+    this.beams.renderOrder = 3;
+    this.group.add(this.beams);
     this.bodies = Array.from({ length: count }, () => {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true }));
       mesh.receiveShadow = true;
@@ -190,6 +218,7 @@ export class CarFleet {
   update(poses: readonly CarPose[], frameSeconds: number): void {
     for (const { used } of this.kinds.values()) Object.assign(used, { solid: 0, faint: 0, shaded: 0 });
     for (const { mesh, outline } of this.bodies.slice(poses.length)) mesh.visible = outline.visible = false;
+    let lit = 0;
     poses.forEach((p, i) => {
       const b = this.bodies[i];
       const { mesh, outline, kind } = b;
@@ -206,8 +235,8 @@ export class CarFleet {
       const shown = p.shown ?? 1;
       material.opacity = p.ghost ? GHOST_OPACITY * shown : 1;
       mesh.visible = shown > 0;
-      mesh.position.set(p.x, 0, -p.y);
-      mesh.rotation.set(b.pitch, -p.heading, b.roll, "YXZ");
+      mesh.position.set(p.x, p.z - p.squash, -p.y);
+      mesh.rotation.set(b.pitch + p.climb, -p.heading, b.roll + p.tilt, "YXZ");
 
       b.wounds.show(p.harm, i + 1, mesh.geometry);
 
@@ -220,14 +249,21 @@ export class CarFleet {
       const { width, length } = carOf(kind.id);
       const rim = this.near ? RIM.near : RIM.far;
       outline.scale.set(1 + (2 * rim) / width, 1 + rim / 2, 1 + (2 * rim) / length);
-      outline.position.copy(mesh.position).setY(-rim / 4);
+      outline.position.copy(mesh.position).setY(p.z - rim / 4);
       outline.rotation.copy(mesh.rotation);
       outline.material.color.setHex(p.breached ? 0xff3b24 : shocked ? ITEM_TINT.emp : 0xffffff);
 
       b.spin = (b.spin - (forward * frameSeconds) / wheel.radius) % (Math.PI * 2);
-      this.at.set(p.x, 0, -p.y);
-      this.m.compose(this.at, this.q.setFromEuler(this.euler.set(0, -p.heading, 0)), this.one);
-      if (!p.ghost) kind.shadows.setMatrixAt(used.shaded++, this.m);
+      if (!p.ghost) {
+        // Тень лежит на дороге. Чем выше машина, тем дальше она уходит от солнца.
+        const up = Math.max(0, p.z - p.on.z);
+        this.at.set(p.x - this.slant.x * up, p.on.z, -p.y - this.slant.y * up);
+        layOn(this.q.setFromEuler(this.euler.set(0, -p.heading, 0)), p.on);
+        kind.shadows.setMatrixAt(used.shaded++, this.m.compose(this.at, this.q, this.one));
+        if (this.night && p.shock <= 0) this.beams.setMatrixAt(lit++, this.m.compose(this.at.set(p.x, p.on.z, -p.y), this.q.setFromEuler(this.euler.set(Math.atan(p.rise), -p.heading, p.tilt)), this.one));
+      }
+      this.at.set(p.x, p.z, -p.y);
+      this.m.compose(this.at, this.q.setFromEuler(this.euler.set(p.climb, -p.heading, p.tilt)), this.one);
       if (shown < 0.5) return;
       const batch = p.ghost ? kind.ghostWheels : kind.wheels;
       for (const z of [-1, 1]) {
@@ -241,6 +277,9 @@ export class CarFleet {
         }
       }
     });
+    this.beams.count = lit;
+    this.beams.visible = lit > 0;
+    this.beams.instanceMatrix.needsUpdate = true;
     for (const { wheels, ghostWheels, shadows, used } of this.kinds.values()) {
       for (const [mesh, n] of [[wheels, used.solid], [ghostWheels, used.faint], [shadows, used.shaded]] as const) {
         mesh.count = n;
@@ -264,6 +303,30 @@ export class CarFleet {
     b.roll += (clamp((ax * c - ay * s) * LEAN.roll) - b.roll) * k;
     b.pitch += (clamp((ax * s + ay * c) * LEAN.pitch) - b.pitch) * k;
   }
+}
+
+/** Свет двух фар на дороге: яркий у бампера, к краям и вдаль сходит на нет. Вперёд — минус z. */
+function beam(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const color: number[] = [];
+  const rows = [[1.6, 0.8, 0.12], [4, 1.5, 0.24], [8, 2.6, 0.13], [14.5, 4.1, 0]] as const;
+  for (const side of [-0.55, 0.55]) {
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const [[z0, w0, p0], [z1, w1, p1]] = [rows[i], rows[i + 1]];
+      for (const s of [-1, 1]) {
+        const quad = [[side, z0, p0], [side + s * w0, z0, 0], [side + s * w1, z1, 0], [side, z1, p1]] as const;
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          const [x, z, power] = quad[k];
+          pos.push(x, z > 2 && z < 14 ? 0.09 : 0.05, -z);
+          color.push(power, power * 0.93, power * 0.78);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  return g;
 }
 
 /** Склеить детали машины в одну геометрию. Цвета первой уже посчитаны. */
@@ -298,8 +361,11 @@ function shadowMaterial(sun: THREE.Vector3): THREE.ShaderMaterial {
       uniform vec2 uSlope;
       void main() {
         vec4 p = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        p.xz -= uSlope * p.y;
-        p.y = 0.07;
+        // Луч солнца от точки машины до плоскости дороги, на которой стоит тень.
+        vec3 up = normalize(instanceMatrix[1].xyz);
+        vec3 ray = vec3(uSlope.x, 1.0, uSlope.y);
+        p.xyz -= ray * (dot(p.xyz - instanceMatrix[3].xyz, up) / dot(ray, up));
+        p.y += 0.07;
         gl_Position = projectionMatrix * viewMatrix * p;
       }`,
     fragmentShader: /* glsl */ `

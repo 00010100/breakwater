@@ -19,7 +19,7 @@ import type { LapLine } from "./laps";
 // решётке и какие сообщения ходят. Нажатия и снимки описывает wire.ts.
 
 /** Версия сообщений. Игра другой версии получает «оновити сторінку», а не странную гонку. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 export const SEATS = 4;
 /** Меньше стольких людей интернет-гонка не начинается. */
 export const MIN_HUMANS = 2;

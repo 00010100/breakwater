@@ -41,7 +41,7 @@ const HURT: Record<Exclude<Cause, "oil">, string> = {
 const SCORED: Partial<Record<Cause, string>> = { oil: "На мастилі", impulse: "Відкинули", emp: "ЕМІ" };
 
 /** Почему слот не сработал. Про перезарядку и пустой слот хватает самой кнопки. */
-const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", room: "Тут не можна", jammed: "Зброю вимкнено" };
+const REFUSED: Partial<Record<Denial, string>> = { energy: "Немає зарядів", full: "Броня повна", breach: "Зачекай, пробій", room: "Тут не можна", jammed: "Зброю вимкнено", air: "Не в повітрі" };
 
 /** Масло: сколько хода оно сняло на самом деле. На малой скорости сразу не снимает ничего. */
 const oiled = (slowed: number): string => (slowed > 0 ? `Мастило · −${Math.round(slowed * 100)}%` : "Мастило");

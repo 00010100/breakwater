@@ -89,6 +89,12 @@ export class Drift {
     this.pressed = -1;
   }
 
+  /** Такт в воздухе: занос не копится и не срывается, а ускорение, которое уже работает, тратится. */
+  fly(dt: number): void {
+    this.note = null;
+    this.boost = Math.max(0, this.boost - dt);
+  }
+
   /** Начало такта. rough — машину сейчас ведёт не водитель: масло, мина, борт. true — занос начался. */
   step(car: CarState, cmd: Commands, bend: Bend, rough: boolean, dt: number): boolean {
     if (!this.on) return false;

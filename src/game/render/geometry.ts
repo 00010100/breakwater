@@ -7,6 +7,8 @@ export interface RibbonPoint extends Vec2 {
   /** Единичный вектор вдоль линии. */
   tx: number;
   ty: number;
+  /** Высота дороги под точкой. */
+  z?: number;
 }
 
 /** Плоская лента вдоль линии. Лежит на высоте h. */
@@ -16,7 +18,8 @@ export function ribbon(points: RibbonPoint[], width: number, h: number, closed =
   for (const p of points) {
     const nx = (p.ty * width) / 2;
     const ny = (-p.tx * width) / 2;
-    pos.push(p.x - nx, h, -(p.y - ny), p.x + nx, h, -(p.y + ny));
+    const z = (p.z ?? 0) + h;
+    pos.push(p.x - nx, z, -(p.y - ny), p.x + nx, z, -(p.y + ny));
   }
   const n = points.length;
   for (let i = 0; i < (closed ? n : n - 1); i++) {

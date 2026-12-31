@@ -72,6 +72,10 @@ const CRATE_LIMIT = 3.6;
 const TRAP_BESIDE = 14;
 /** Насколько далеко вперёд смотреть, хватит ли места для нитро, метры. */
 const NITRO_SIGHT = 80;
+/** Ближе этого к отрыву на трамплине бот не тормозит: сбросить скорость там — упасть в русло, метры. */
+const NO_BRAKE = 16;
+/** Запас к скорости, с которой до площадки долетают. */
+const JUMP_SPARE = 1.12;
 /** Медленнее этого бот не тормозит, чтобы не встать, м/с. */
 const CREEP = 5;
 
@@ -196,7 +200,7 @@ export class Bot {
 
     this.gunner?.watch(self, 1 / 60);
     const speed = Math.max(0, localVelocity(self.car).forward);
-    const me = this.chooseBranch(self, this.locate(self), all);
+    const me = this.chooseBranch(self, this.locate(self), all, field.traps);
     if (this.tick % THINK_TICKS === 0) this.think(self, me, speed, all, field);
     while (this.pending.length > 0 && this.pending[0].at <= this.tick) {
       const next = this.pending.shift()!;
@@ -219,7 +223,8 @@ export class Bot {
     const { def, car } = self;
     const goal = me.r + reachFor(def, speed);
     out.steer = steerTo(def, car, speed, this.route.point(goal, this.offsetAt(goal, this.shift)));
-    out.brake = speed > CREEP && this.mustBrake(self, me.r, speed);
+    out.brake = speed > CREEP && !this.committed(self, me.r) && this.mustBrake(self, me.r, speed);
+    if (self.flying) out.trap = false;
     if (!self.drift.on) return;
     this.drifter?.drive(self, this.route.point(goal, this.offsetAt(goal, this.shift)), this.busy, out);
     // Обычное торможение в повороте, пусть и короткое, занос начинать не должно: на отпускании бот чуть распрямляет руль.
@@ -235,7 +240,7 @@ export class Bot {
   /** Место на своём маршруте. Если машину вытеснили на другую ветку, маршрут меняется. */
   private locate(self: Racer): RoutePosition {
     const { car, location } = self;
-    const here = this.route.locate(location, car.x, car.y);
+    const here = this.route.locate(location, car);
     // На развилке край своей дороги упирается в нос острова: лучше уйти к соседней.
     const pushedOut =
       here !== null &&
@@ -247,7 +252,7 @@ export class Bot {
 
   private takeRoute(route: Route, self: Racer): RoutePosition {
     const { car, location } = self;
-    const here = route.locate(location, car.x, car.y)!;
+    const here = route.locate(location, car)!;
     this.route = route;
     // Линии маршрутов разные: начинаем с того места, где машина сейчас, и сходимся плавно.
     this.shift = here.offset - route.ideal(here.r) * this.skill.line;
@@ -274,7 +279,7 @@ export class Bot {
     const seen: Seen[] = [];
     for (const o of others) {
       if (o === self || !o.solid) continue;
-      const at = this.route.locate(o.location, o.car.x, o.car.y);
+      const at = this.route.locate(o.location, o.car);
       if (!at) continue;
       const gap = this.route.ahead(me.r, at.r);
       if (gap < -10 || gap > SIGHT) continue;
@@ -370,7 +375,7 @@ export class Bot {
     const hazards: Hazard[] = [];
     for (const trap of traps) {
       if (trap.owner === self.id) continue;
-      const at = this.route.locate(trap.location, trap.x, trap.y);
+      const at = this.route.locate(trap.location, trap);
       if (!at) continue;
       const gap = this.route.ahead(me.r, at.r);
       const known = this.noticed.get(trap.id);
@@ -392,7 +397,7 @@ export class Bot {
     const out: Chaser[] = [];
     for (const o of all) {
       if (o === self || !o.solid) continue;
-      const at = this.route.locate(o.location, o.car.x, o.car.y);
+      const at = this.route.locate(o.location, o.car);
       if (!at) continue;
       const behind = -this.route.ahead(me.r, at.r);
       if (behind > 0 && behind < MIRROR) {
@@ -568,6 +573,30 @@ export class Bot {
     return limit;
   }
 
+  /** Уже летит или вот-вот оторвётся: тормозить поздно. */
+  private committed(self: Racer, r: number): boolean {
+    const { jump } = this.route;
+    if (self.flying) return true;
+    const left = jump ? this.route.ahead(r, this.route.along(jump.path, jump.lip)!) : -1;
+    return left > 0 && left < NO_BRAKE;
+  }
+
+  /**
+   * Трамплин впереди лучше объехать: машина не наберёт скорость, пробита или на
+   * подъезде и площадке лежат ловушки, которые бот помнит.
+   */
+  private fearsJump(self: Racer, traps: readonly Trap[]): boolean {
+    const { jump } = this.routes[0];
+    if (!jump) return false;
+    const { def, fighter, car } = self;
+    const speed = Math.max(0, localVelocity(car).forward);
+    const left = jump.lip - self.location.s;
+    const pull = def.engineAccel * (1 - (speed / def.maxSpeed) * (speed / def.maxSpeed)) * 0.7;
+    if (Math.sqrt(speed * speed + 2 * pull * left) < jump.speed * JUMP_SPARE || fighter.breach > 0 || fighter.drag > 0) return true;
+    const known = traps.filter((t) => t.owner !== self.id && t.location.path === jump.path && t.location.s > jump.from - 30 && t.location.s < jump.to + 25 && this.noticed.get(t.id)?.sees);
+    return known.length >= 2;
+  }
+
   private mustBrake(self: Racer, r: number, speed: number): boolean {
     if (speed > this.follow + 1) return true;
     const { def } = self;
@@ -585,7 +614,7 @@ export class Bot {
   }
 
   /** Перед развилкой выбрать ветку на этот круг. */
-  private chooseBranch(self: Racer, me: RoutePosition, all: readonly Racer[]): RoutePosition {
+  private chooseBranch(self: Racer, me: RoutePosition, all: readonly Racer[], traps: readonly Trap[]): RoutePosition {
     const { location, race } = self;
     if (location.path !== MAIN || this.forkLap === race.lap) return me;
     const fork = this.routes.find((r) => {
@@ -594,7 +623,7 @@ export class Bot {
     });
     if (!fork) return me;
     this.forkLap = race.lap;
-    const route = this.wantsFork(self, me, all, fork) ? fork : this.routes[0];
+    const route = this.fearsJump(self, traps) || this.wantsFork(self, me, all, fork) ? fork : this.routes[0];
     return route === this.route ? me : this.takeRoute(route, self);
   }
 

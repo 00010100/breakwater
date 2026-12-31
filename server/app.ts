@@ -1,12 +1,12 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { CARS } from "../src/game/content/cars";
-import { type CupId, CUPS, cupWith } from "../src/game/content/cups";
+import { type CupId, cupDef, CUPS } from "../src/game/content/cups";
 import { PAINTS } from "../src/game/content/paints";
 import { LEVELS } from "../src/game/content/rivals";
 import { type TrackId, TRACKS } from "../src/game/content/tracks";
 import { fromBase64 } from "../src/online/inputs";
 import { parseOp } from "../src/online/ops";
-import type { Features } from "../src/online/features";
+import { cupOpen, type Features, trackOpen } from "../src/online/features";
 import { RACE_MODES } from "../src/online/protocol";
 import type {
   Account,
@@ -200,8 +200,8 @@ export function buildApp(services: Services): FastifyInstance {
       },
       ({ account, body }): Promise<RaceTicket> => {
         if (body.sim !== SIM_VERSION) throw new Refused("old-rules");
-        const cup = body.cup ?? (body.track ? cupWith(body.track).id : null);
-        if (cup === "horizon" && !seen(account)[body.cup ? "horizon" : "height"]) throw new Refused("off");
+        const mine = seen(account);
+        if (body.cup ? !cupOpen(mine, cupDef(body.cup)) : body.track && !trackOpen(mine, body.track)) throw new Refused("off");
         if (body.cup) return startRace(db, account.id, { cup: body.cup }, body.drift);
         if (!body.track) throw new Refused("bad-request");
         return startRace(db, account.id, { track: body.track }, body.drift);

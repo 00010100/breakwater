@@ -19,6 +19,7 @@ export interface CupDef {
 
 export const CUPS: readonly CupDef[] = [
   { id: "port", number: "01", name: "Портова ліга", text: "Причали, доки і кар'єр: усе пласко, вирішує бій", tracks: ["terminal-07", "dry-dock", "quarry"], version: 1 },
+  { id: "horizon", number: "02", name: "Кубок горизонту", text: "Від нічного узбережжя через пустелю на перевал", tracks: ["neon-city", "red-dunes", "cloud-pass"], version: 1 },
 ];
 
 export const isCup = (id: unknown): id is CupId => CUPS.some((c) => c.id === id);

@@ -4,7 +4,6 @@ import { spotsFor } from "../game/content/driftSpots";
 import { tuneCar } from "../game/content/upgrades";
 import { PRICES } from "../game/content/economy";
 import { type LiveryId, type PaintId, paintOf } from "../game/content/paints";
-import { CUPS } from "../game/content/cups";
 import { type LevelId, RIVALS } from "../game/content/rivals";
 import { type TrackId, trackInfo, TRACKS } from "../game/content/tracks";
 import type { PartId } from "../game/content/upgrades";
@@ -22,6 +21,7 @@ import type { CarState } from "../game/sim/types";
 import { createCommands } from "../game/sim/types";
 import { InputTape } from "../online/inputs";
 import { applyOp, type Op } from "../online/ops";
+import { openCups, openTracks } from "../online/features";
 import type { ArchiveLine, AttemptReply, Leaderboard, LinkChoice, LinkCode, Me, RaceDetails, RacePage, RaceTicket, SeriesLine } from "../online/protocol";
 import type { Door, Look, RoomRefusal, RoomRules } from "../online/room";
 import { FpsCounter } from "./fps";
@@ -208,6 +208,44 @@ export function startApp(root: HTMLElement): void {
     return mounting;
   };
 
+  /** Чья машина и какой этап стоят на витрине кубка. Пусто — витрины нет. */
+  let posed = "";
+  let posing = 0;
+  /** Сколько экрана в меню закрыто панелями, доли. */
+  let covered = { right: 0, bottom: 0 };
+
+  /** На вкладке «Кубки» за панелью видно место следующего этапа. false — оно ещё не собрано, пока там гараж. */
+  const pose = (): boolean => {
+    if (!stage || session.place !== "home" || mode !== "cup" || stage.track !== profile.cupTrack || loading || table.race) {
+      if (stage && posed) stage.view.staged = false;
+      posed = "";
+      return false;
+    }
+    const { match, view, track } = stage;
+    const { car, paint, livery, front, rear } = profile.data;
+    const key = [track, car, paint, livery, front, rear].join();
+    view.staged = true;
+    view.framed(covered.right, covered.bottom);
+    if (posed === key) return true;
+    posed = key;
+    match.choosePaint(paint);
+    match.equip(profile.setup);
+    match.restart();
+    view.show(match);
+    view.dress(livery);
+    view.reset();
+    return true;
+  };
+
+  /** Заранее собрать место этапа, на котором игрок остановился: листает он быстрее, чем оно строится. */
+  const prepare = (): void => {
+    clearTimeout(posing);
+    if (session.place !== "home" || mode !== "cup" || stage?.track === profile.cupTrack) return;
+    posing = window.setTimeout(() => {
+      if (session.place === "home" && mode === "cup" && !loading) mount(profile.cupTrack).catch(() => undefined);
+    }, 350);
+  };
+
   /** Этап кубка окончен, а места ещё не все: досчитать сейчас же, пока результат не потерялся. */
   const settleStage = (): void => {
     if (!stage || !book.counting(stage.match)) return;
@@ -324,6 +362,8 @@ export function startApp(root: HTMLElement): void {
 
   /** Показать подготовленный заезд с чистого листа. */
   const present = (race: RaceLike, view: RaceView): void => {
+    view.staged = false;
+    posed = "";
     view.dress(profile.data.livery);
     view.reset();
     shots = noShots();
@@ -687,13 +727,15 @@ export function startApp(root: HTMLElement): void {
       else refresh();
     },
     stepTrack(by: number): void {
-      const at = TRACKS.findIndex((t) => t.id === profile.data.track);
-      act({ type: "chooseTrack", track: TRACKS[(at + by + TRACKS.length) % TRACKS.length].id });
+      const list = openTracks(desk.features);
+      const at = list.findIndex((t) => t.id === profile.data.track);
+      act({ type: "chooseTrack", track: list[(at + by + list.length) % list.length].id });
       refresh();
     },
     stepPack(by: number): void {
-      const at = CUPS.findIndex((c) => c.id === profile.data.pack);
-      act({ type: "choosePack", pack: CUPS[(at + by + CUPS.length) % CUPS.length].id });
+      const list = openCups(desk.features);
+      const at = list.findIndex((c) => c.id === profile.data.pack);
+      act({ type: "choosePack", pack: list[(at + by + list.length) % list.length].id });
       refresh();
     },
     chooseLevel(level: LevelId): void {
@@ -1055,6 +1097,7 @@ export function startApp(root: HTMLElement): void {
 
   /** Привести экран в соответствие с настройками и местом, где сейчас игрок. */
   function refresh(): void {
+    roomSheet.features = desk.features;
     menu.sync(profile, viewed, mode, duels.challenge, { features: desk.features, known: desk.account !== null, asking: desk.asking, rating: desk.rating, series: desk.series });
     hud.sync(settings, simpleNow());
     const { front: ahead, rear: behind } = (riding()?.player.fighter ?? profile.setup).loadout;
@@ -1102,6 +1145,8 @@ export function startApp(root: HTMLElement): void {
     renderer.setDetail(detailNow());
     const { right, bottom } = menu.insets(session.place);
     renderer.setInsets(right, bottom);
+    covered = { right: right / window.innerWidth, bottom: bottom / window.innerHeight };
+    prepare();
     saveSettings(settings);
   }
 
@@ -1383,9 +1428,13 @@ export function startApp(root: HTMLElement): void {
       duelResults.hide();
       roomSheet.frame(table, shots, feats, seconds, !loading && !settingsOpen && !accountOpen && !records.open, false, false);
       if (cameraOpen && stage) {
+        stage.view.staged = false;
         const { match, view: scene } = stage;
         scene.update(carsNow(match), 1, 0);
         renderer.draw(scene);
+      } else if (pose() && stage) {
+        stage.view.update(carsNow(stage.match), 1, seconds);
+        renderer.draw(stage.view);
       } else {
         garage.update(seconds);
         renderer.draw(garage);

@@ -373,6 +373,7 @@ button:focus-visible {
 
 .pack .title {
   flex: 1 1 0;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -411,6 +412,52 @@ button:focus-visible {
 
 .round small:empty,
 .round em:empty {
+  display: none;
+}
+
+/* Приметы трассы: перепад высоты, трамплин, развилка. */
+.sights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 18px;
+  color: var(--cyan);
+}
+
+.sights:empty {
+  display: none;
+}
+
+.sights span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sights svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sights small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.round .sights {
+  justify-content: center;
+  gap: 6px;
+}
+
+.round .map {
+  position: relative;
+}
+
+.pack.single .step {
+  display: none;
+}
+
+.steps i.off {
   display: none;
 }
 
@@ -3416,18 +3463,41 @@ kbd {
     height: 24px;
   }
 
-  .cup .facts {
+  /* На низком экране о покрытии рассказывает вкладка «Гонка», о кубке — его итоги. */
+  .cup .facts,
+  .round .surface {
     display: none;
+  }
+
+  .sights small {
+    display: none;
+  }
+
+  .round .sights svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .cup {
+    padding-inline: 6px;
+  }
+
+  .rounds {
+    gap: 4px;
+  }
+
+  .pack .title {
+    font-size: 17px;
   }
 
   .round {
     padding: 2px 2px 1px;
-    font-size: 13px;
+    font-size: 11.5px;
   }
 
   .round .map {
-    width: 48px;
-    height: 40px;
+    width: 46px;
+    height: 34px;
   }
 
   .score {

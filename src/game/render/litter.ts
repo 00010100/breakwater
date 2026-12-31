@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { FLOOR, type Footing } from "../sim/relief";
+import { layOn } from "./effects";
 import { smoothstep, Picture } from "./textures";
 
 // То, что остаётся на трассе до конца заезда: крупные обломки, копоть, помятые
@@ -78,14 +80,14 @@ export class Litter {
   }
 
   /** Копоть от взрыва. */
-  burn(x: number, y: number, radius: number): void {
-    this.put(this.pile(x, y), "burns", x, y, 0.058, x * 7 + y * 3, 0, [radius, 1, radius]);
+  burn(x: number, y: number, radius: number, on: Readonly<Footing> = FLOOR): void {
+    this.put(this.pile(x, y), "burns", x, y, on.z + 0.058, x * 7 + y * 3, 0, [radius, 1, radius], on);
   }
 
-  private put(pile: Pile, kind: "parts" | "burns", x: number, y: number, h: number, heading: number, tilt: number, size: readonly [number, number, number]): void {
+  private put(pile: Pile, kind: "parts" | "burns", x: number, y: number, h: number, heading: number, tilt: number, size: readonly [number, number, number], on: Readonly<Footing> = FLOOR): void {
     const mesh = pile[kind];
     const i = pile.used[kind]++ % LIMIT[kind];
-    this.turn.setFromEuler(this.lean.set(0, -heading, tilt, "YXZ"));
+    layOn(this.turn.setFromEuler(this.lean.set(0, -heading, tilt, "YXZ")), on);
     mesh.setMatrixAt(i, this.matrix.compose(this.at.set(x, h, -y), this.turn, this.size.set(...size)));
     mesh.count = Math.min(LIMIT[kind], pile.used[kind]);
     mesh.instanceMatrix.needsUpdate = true;
@@ -96,7 +98,7 @@ export class Litter {
     const key = `${i},${j}`;
     let pile = this.piles.get(key);
     if (!pile) {
-      const bounds = new THREE.Sphere(new THREE.Vector3((i + 0.5) * CELL, 0, -(j + 0.5) * CELL), CELL * 0.75);
+      const bounds = new THREE.Sphere(new THREE.Vector3((i + 0.5) * CELL, 0, -(j + 0.5) * CELL), CELL * 0.75 + 12);
       const batch = (geometry: THREE.BufferGeometry, material: THREE.Material, limit: number) => {
         const mesh = new THREE.InstancedMesh(geometry, material, limit);
         mesh.count = 0;

@@ -18,11 +18,35 @@ export interface Load {
   rooms: number;
   racing: number;
   waiting: number;
-  /** Сколько мс процессора ушло на один проход по всем комнатам: середина, 95 и 99 из ста, худший. */
-  p50: number;
+  /** Сколько мс ушло на один проход по комнатам, в котором хоть одна сдвинулась: 95 и 99 из ста, худший. */
   p95: number;
   p99: number;
   worst: number;
+  /** На сколько мс такт гонки начался позже своего времени. Больше шага гонки — сервер не успевает. */
+  late95: number;
+  late99: number;
+}
+
+/** Столько последних проходов помним. */
+const MEMORY = 8000;
+/** Последние замеры. */
+class Recent {
+  private values: number[] = [];
+
+  add(value: number): void {
+    this.values.push(value);
+    if (this.values.length > 2 * MEMORY) this.values = this.values.slice(-MEMORY);
+  }
+
+  /** Меньше какого значения такая доля замеров. */
+  at(share: number): number {
+    const sorted = this.values.slice(-MEMORY).sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? 0;
+  }
+
+  clear(): void {
+    this.values = [];
+  }
 }
 
 /** Все комнаты этого сервера, очередь быстрой игры и часы, по которым они идут. */
@@ -35,7 +59,8 @@ export class Rooms {
   private timer: NodeJS.Timeout | null = null;
   /** Сервер уходит: кого позвать, когда закроется последняя комната. */
   private drained: (() => void) | null = null;
-  private readonly spent: number[] = [];
+  private readonly spent = new Recent();
+  private readonly late = new Recent();
 
   constructor(world: RoomWorld) {
     this.world = world;
@@ -107,9 +132,15 @@ export class Rooms {
 
   update(now: number): void {
     const from = performance.now();
+    let moved = false;
     if (this.queue.size > 0) this.match(now);
     for (const [code, room] of this.rooms) {
-      if (!room.closed) room.update(now);
+      if (!room.closed) {
+        const behind = performance.now() - from;
+        const late = room.update(now);
+        if (late !== null) this.late.add(late + behind);
+        moved ||= late !== null;
+      }
       if (room.closed) {
         this.rooms.delete(code);
         continue;
@@ -119,18 +150,22 @@ export class Rooms {
       else continue;
       this.rooms.delete(code);
     }
-    this.spent.push(performance.now() - from);
-    if (this.spent.length > 8000) this.spent.splice(0, 4000);
+    if (moved) this.spent.add(performance.now() - from);
     if (this.rooms.size > 0) return;
     if (this.queue.size === 0) this.rest();
     this.drained?.();
   }
 
   get load(): Load {
-    const sorted = [...this.spent].sort((a, b) => a - b);
-    const at = (share: number) => Math.round((sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? 0) * 100) / 100;
+    const { spent, late } = this;
     const racing = [...this.rooms.values()].filter((r) => r.phase === "race").length;
-    return { rooms: this.rooms.size, racing, waiting: this.queue.size, p50: at(0.5), p95: at(0.95), p99: at(0.99), worst: at(1) };
+    return { rooms: this.rooms.size, racing, waiting: this.queue.size, p95: spent.at(0.95), p99: spent.at(0.99), worst: spent.at(1), late95: late.at(0.95), late99: late.at(0.99) };
+  }
+
+  /** Начать замер заново. */
+  forget(): void {
+    this.spent.clear();
+    this.late.clear();
   }
 
   /** Сервер обновляется: новых комнат нет, начатые гонки доезжают. Готово, когда комнат не осталось. */

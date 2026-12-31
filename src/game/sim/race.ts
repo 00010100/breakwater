@@ -1,3 +1,4 @@
+import type { Vec3 } from "./relief";
 import type { Vec2 } from "./spline";
 import { list, maybe, type StateIO } from "./state";
 import { crossGate, type Track, type TrackLocation } from "./track";
@@ -37,7 +38,8 @@ export class RaceRules {
     this.state = newRace(track.rows.length);
   }
 
-  update(from: Vec2, to: Vec2, location: TrackLocation, dt: number, events: SimEvent[]): void {
+  /** low — колёса на дороге: пролететь над полосой подзарядки мало. */
+  update(from: Vec2, to: Vec3, location: TrackLocation, dt: number, events: SimEvent[], low = true): void {
     const { state, track } = this;
     state.time += dt;
     if (state.lap > 0) state.lapTime += dt;
@@ -51,7 +53,7 @@ export class RaceRules {
       state.nextGate = (state.nextGate + 1) % track.gates.length;
     }
 
-    if (state.lap === 0) return;
+    if (state.lap === 0 || !low) return;
     for (const strip of track.strips) {
       if (location.path !== strip.path || state.strips.includes(strip.id)) continue;
       if (location.s < strip.from || location.s > strip.to) continue;

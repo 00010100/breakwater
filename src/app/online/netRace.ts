@@ -24,6 +24,8 @@ const LATE = { ticks: -4, snapshots: 5 };
 const SMOOTH = { own: 0.1, rival: 0.14 };
 /** Поправка больше этой — машину переставили, показываем сразу, метры. */
 const JUMP_METRES = 7;
+/** И по высоте: дальше уже другой этаж, метры. */
+const JUMP_FLOOR = 2.5;
 /** Насколько позже настоящего показываем соперников в режиме past, такты. */
 const PAST_TICKS = SNAPSHOT_TICKS + 1;
 /** Свои события, которые показываем сразу. Остальные называет сервер. */
@@ -38,9 +40,10 @@ export type RivalView = "now" | "past";
 interface Pose {
   x: number;
   y: number;
+  z: number;
   heading: number;
 }
-const poseOf = ({ car }: Racer): Pose => ({ x: car.x, y: car.y, heading: car.heading });
+const poseOf = ({ car }: Racer): Pose => ({ x: car.x, y: car.y, z: car.z, heading: car.heading });
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export interface NetStats {
@@ -103,7 +106,7 @@ export class NetRace implements RaceLike {
     this.teams = this.teams.map((t, i) => (i === seat ? { ...t, name: "Ти" } : t));
     this.commands = this.sim.racers.map(createCommands);
     this.driven = this.sim.racers.map(() => ({ ...createCommands(), auto: false }));
-    this.nudges = this.sim.racers.map(() => ({ x: 0, y: 0, heading: 0 }));
+    this.nudges = this.sim.racers.map(() => ({ x: 0, y: 0, z: 0, heading: 0 }));
   }
 
   get player(): Racer {
@@ -176,9 +179,12 @@ export class NetRace implements RaceLike {
       const off = Math.hypot(before[i].x - racer.car.x, before[i].y - racer.car.y);
       if (racer === this.player) this.stats.own = off;
       else this.stats.rival = Math.max(this.stats.rival, off);
-      const jumped = Math.hypot(x, y) > JUMP_METRES || target !== now;
+      const z = before[i].z + nudge.z - racer.car.z;
+      // Машина оказалась на другом этаже: плавно она ехала бы сквозь мост.
+      const jumped = Math.hypot(x, y) > JUMP_METRES || Math.abs(z) > JUMP_FLOOR || target !== now;
       nudge.x = jumped ? 0 : x;
       nudge.y = jumped ? 0 : y;
+      nudge.z = jumped ? 0 : z;
       nudge.heading = jumped ? 0 : turn(racer.car.heading, before[i].heading + nudge.heading);
     });
   }
@@ -290,6 +296,7 @@ export class NetRace implements RaceLike {
       const k = Math.exp(-frameSeconds / (own ? SMOOTH.own : SMOOTH.rival));
       nudge.x *= k;
       nudge.y *= k;
+      nudge.z *= k;
       nudge.heading *= k;
     });
     if (this.view === "past") this.showPast(frameSeconds, alpha);
@@ -320,6 +327,7 @@ export class NetRace implements RaceLike {
       const back = (1 - alpha) * SIM_DT;
       nudge.x = p.x + (q.x - p.x) * t - (car.x - car.vx * back);
       nudge.y = p.y + (q.y - p.y) * t - (car.y - car.vy * back);
+      nudge.z = p.z + (q.z - p.z) * t - (car.z - car.vz * back);
       nudge.heading = turn(car.heading - car.yawRate * back, p.heading + turn(p.heading, q.heading) * t);
     });
   }

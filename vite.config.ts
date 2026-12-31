@@ -17,6 +17,6 @@ export default defineConfig({
   build: {
     target: "es2022",
     // three.js ~0,5 МБ, физика Rapier с встроенным WASM ~3,4 МБ (сжато ~1,3 МБ).
-    chunkSizeWarningLimit: 4200,
+    chunkSizeWarningLimit: 4600,
   },
 });

@@ -1,7 +1,8 @@
 import { CARS, carOf } from "../../game/content/cars";
-import { CUPS, cupDef } from "../../game/content/cups";
+import { cupDef } from "../../game/content/cups";
+import { type Features, OFFLINE, openCups, openTracks } from "../../online/features";
 import { LEVELS, levelOf } from "../../game/content/rivals";
-import { trackInfo, TRACKS } from "../../game/content/tracks";
+import { trackInfo } from "../../game/content/tracks";
 import type { Feats, Shots } from "../../game/shots";
 import type { ResultRow, RoomRules, RoomView, SeatView, SeriesView } from "../../online/room";
 import { inviteLink } from "../online/invite";
@@ -51,6 +52,8 @@ export class RoomSheet {
   private readonly aside: HTMLButtonElement;
   private readonly go: HTMLButtonElement;
   private readonly actions: RoomActions;
+  /** Какие трассы и кубки сейчас включены. */
+  features: Features = OFFLINE;
   private onAside: () => void = () => undefined;
   private onGo: () => void = () => undefined;
   private shownFor = 0;
@@ -106,9 +109,11 @@ export class RoomSheet {
     const { now } = this;
     if (!now) return;
     const after = <T>(list: readonly T[], at: number): T => list[(at + 1) % list.length];
+    const cups = openCups(this.features);
+    const tracks = openTracks(this.features);
     const next: Record<RuleId, () => Partial<RoomRules>> = {
-      format: () => ({ cup: after([null, ...CUPS.map((c) => c.id)], now.cup === null ? 0 : CUPS.findIndex((c) => c.id === now.cup) + 1) }),
-      track: () => ({ track: after(TRACKS, TRACKS.findIndex((t) => t.id === now.track)).id }),
+      format: () => ({ cup: after([null, ...cups.map((c) => c.id)], cups.findIndex((c) => c.id === now.cup) + 1) }),
+      track: () => ({ track: after(tracks, tracks.findIndex((t) => t.id === now.track)).id }),
       bots: () => ({ bots: !now.bots }),
       level: () => ({ level: after(LEVELS, LEVELS.findIndex((l) => l.id === now.level)).id }),
       own: () => ({ own: !now.own }),
