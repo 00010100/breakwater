@@ -1,0 +1,20 @@
+{
+  "name": "breakwater",
+  "healthchecks": {
+    "web": [
+      {
+        "type": "startup",
+        "name": "server and database answer",
+        "path": "/api/health",
+        "wait": 2,
+        "timeout": 5,
+        "attempts": 10
+      }
+    ]
+  },
+  "formation": {
+    "web": {
+      "quantity": 1
+    }
+  }
+}

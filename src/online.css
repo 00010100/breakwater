@@ -1,0 +1,438 @@
+/* Экраны, которым нужен сервер: вкладка «Онлайн», комната, история и рейтинг, профиль. */
+
+/* ─── Вкладка «Онлайн» ───────────────────────────────────────────────── */
+
+.online,
+.online-body {
+  gap: 10px;
+}
+
+.online-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.online-body.off {
+  display: none;
+}
+
+.online > .second {
+  flex: none;
+}
+
+/* ─── Комната ────────────────────────────────────────────────────────── */
+
+.room-sheet .panel {
+  width: 780px;
+}
+
+.room-sheet .side {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.room-sheet .side.main {
+  flex: 1.25 1 0;
+}
+
+.room-sheet .final {
+  flex: none;
+}
+
+/* В лобби у строки есть подложка: места видно и пустыми. */
+.room-sheet .line {
+  height: 34px;
+  padding: 0 10px;
+}
+
+.room-sheet .lobby .line {
+  margin-bottom: 4px;
+  background: var(--tile);
+}
+
+.room-sheet .line span:nth-of-type(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-sheet .lobby .line span:nth-of-type(3) {
+  width: 72px;
+}
+
+.room-sheet .star {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  background: var(--yellow);
+  clip-path: polygon(50% 0, 62% 36%, 100% 36%, 70% 58%, 81% 95%, 50% 72%, 19% 95%, 30% 58%, 0 36%, 38% 36%);
+}
+
+.room-sheet .lobby .line span:nth-of-type(4) {
+  width: 84px;
+  color: var(--muted);
+}
+
+.room-sheet .lobby .line[data-ready="true"] span:nth-of-type(4) {
+  color: var(--cyan);
+}
+
+.room-sheet .line.free,
+.room-sheet .line.bot {
+  color: var(--muted);
+}
+
+.room-sheet .ping {
+  flex: none;
+  width: 44px;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  text-align: right;
+}
+
+.room-sheet .ping.good {
+  color: #8fd94a;
+}
+
+.room-sheet .ping.fair {
+  color: var(--yellow);
+}
+
+.room-sheet .ping.bad {
+  color: var(--red);
+}
+
+.room-sheet .main .line:not(.head) .dot + span + span + span {
+  width: 74px;
+}
+
+.room-sheet .main .line span:nth-of-type(4) {
+  width: 70px;
+}
+
+.room-sheet .main .line span:nth-of-type(5) {
+  width: 66px;
+}
+
+.room-sheet .main .line .dot {
+  flex: none;
+}
+
+.rules {
+  flex: none;
+}
+
+.rules.off,
+.standings.off {
+  display: none;
+}
+
+/* Гость видит условия, но менять их не может. */
+.rules .option:disabled {
+  background: none;
+}
+
+.room-sheet .standings:not(.off) {
+  position: static;
+  display: block;
+}
+
+.room-sheet .standings .line {
+  height: 30px;
+  padding: 0;
+}
+
+.room-sheet .standings .line span {
+  width: 26px;
+}
+
+.room-sheet .standings .line span:nth-of-type(1) {
+  width: 14px;
+}
+
+.room-sheet .standings .line span:nth-of-type(2) {
+  flex: 1 1 0;
+}
+
+.room-sheet .standings .line span:last-of-type {
+  width: 42px;
+}
+
+.room-sheet .line.head {
+  height: 22px;
+}
+
+.room-sheet .details {
+  color: var(--muted);
+  font-size: 15px;
+  white-space: pre-line;
+}
+
+.room-sheet .details:empty {
+  display: none;
+}
+
+.room-sheet .state {
+  color: var(--text);
+}
+
+.room-sheet .row .second {
+  flex: 1 1 0;
+}
+
+.room-sheet .row .go {
+  flex: 1.5 1 0;
+}
+
+/* ─── История, рейтинг и архив ───────────────────────────────────────── */
+
+.records-sheet .cup-head .choices {
+  flex: 1 1 0;
+}
+
+.records-sheet .cup-head .headline {
+  flex: none;
+}
+
+/* Список занимает всё, что осталось от фильтров: вкладки не прыгают при переключении. */
+.records-sheet .panel {
+  height: 100%;
+  max-height: 620px;
+}
+
+.records-sheet .records {
+  flex: 1 1 0;
+  overflow-y: auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.records-sheet .record,
+.records-sheet .records > .second {
+  flex: none;
+}
+
+.records-sheet .record span {
+  width: 104px;
+}
+
+.records-sheet .record span:nth-of-type(2) {
+  width: 118px;
+}
+
+.records-sheet .record em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.records-sheet .record:disabled:hover {
+  background: var(--tile);
+}
+
+.records-sheet .board-lines .line span:nth-of-type(3) {
+  width: 110px;
+  color: var(--muted);
+}
+
+.records-sheet .board-lines .line span:nth-of-type(1) {
+  width: 28px;
+}
+
+.records-sheet .final .line {
+  padding: 0 14px;
+}
+
+.records-sheet .row .second {
+  flex: 0 1 220px;
+}
+
+/* ─── Профиль ────────────────────────────────────────────────────────── */
+
+.account .panel {
+  width: 620px;
+}
+
+.account .headline {
+  margin-right: auto;
+}
+
+.mark[data-kept="saved"] {
+  background: var(--cyan);
+  color: var(--ink);
+}
+
+.mark[data-kept="waiting"] {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+/* Два хранилища рядом: какое открыто, то и подчёркнуто. */
+.places .second {
+  height: 66px;
+  border-bottom: 3px solid transparent;
+  clip-path: none;
+}
+
+.places .second.on {
+  border-color: var(--yellow);
+}
+
+.doors {
+  flex-wrap: wrap;
+}
+
+.doors .second {
+  flex: 1 1 auto;
+}
+
+.account .row .second,
+.account .link-box .second {
+  white-space: nowrap;
+}
+
+/* ─── Телефон боком ──────────────────────────────────────────────────── */
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .online,
+  .online-body {
+    gap: 7px;
+  }
+
+  .online .text {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .online .field input,
+  .online .option {
+    height: 36px;
+  }
+
+  .sheet.room-sheet,
+  .sheet.account {
+    padding: 6px;
+  }
+
+  .room-sheet .panel,
+  .account .panel {
+    gap: 6px;
+    padding: 8px 16px;
+  }
+
+  .room-sheet .headline {
+    font-size: 26px;
+  }
+
+  .room-sheet .text,
+  .account .text {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  .room-sheet .details {
+    font-size: 12px;
+  }
+
+  .room-sheet .columns {
+    gap: 12px;
+  }
+
+  .room-sheet .side {
+    gap: 6px;
+  }
+
+  .room-sheet .line {
+    height: 25px;
+    padding: 0 8px;
+    font-size: 15px;
+  }
+
+  .room-sheet .lobby .line {
+    margin-bottom: 3px;
+  }
+
+  .room-sheet .line.head {
+    height: 17px;
+    font-size: 12px;
+  }
+
+  .room-sheet .standings .line {
+    height: 23px;
+  }
+
+  .room-sheet .rules .option {
+    height: 27px;
+  }
+
+  .room-sheet .field input,
+  .room-sheet .field .second {
+    height: 34px;
+  }
+
+  .room-sheet .row .go,
+  .room-sheet .row .second {
+    height: 44px;
+  }
+
+  .records-sheet .headline {
+    font-size: 24px;
+  }
+
+  .records-sheet .cup-head .choice-item {
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .account .field input,
+  .account .field .second,
+  .account .doors .second {
+    height: 34px;
+  }
+
+  .account .row .second {
+    font-size: 14px;
+  }
+
+  .places .second {
+    height: 54px;
+  }
+
+  .account .link-code {
+    font-size: 26px;
+  }
+
+  .account .panel > .go {
+    height: 40px;
+    font-size: 22px;
+  }
+}
+
+/* ─── Экран выше, чем шире ───────────────────────────────────────────── */
+
+@media (orientation: portrait) {
+  .room-sheet .panel,
+  .account .panel {
+    padding: 12px;
+  }
+
+  .records-sheet .cup-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .records-sheet .record em {
+    display: none;
+  }
+
+  .records-sheet .record span:nth-of-type(1),
+  .records-sheet .record span:nth-of-type(3) {
+    width: 84px;
+  }
+}

@@ -1,15 +1,76 @@
+/* Fira Sans Condensed, лицензия OFL: src/assets/fonts/OFL.txt */
+@font-face {
+  font-family: "Fira Sans Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/fira-sans-condensed-600-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116;
+}
+
+@font-face {
+  font-family: "Fira Sans Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/fira-sans-condensed-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+2212, U+2215;
+}
+
+@font-face {
+  font-family: "Fira Sans Condensed";
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url("./assets/fonts/fira-sans-condensed-900i-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+2116;
+}
+
+@font-face {
+  font-family: "Fira Sans Condensed";
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url("./assets/fonts/fira-sans-condensed-900i-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+2212, U+2215;
+}
+
+:root {
+  --ink: #16181c;
+  --panel: rgba(24, 26, 31, 0.93);
+  --slate: #1a1c21;
+  --tile: #2a2e36;
+  --edge: #454c57;
+  --yellow: #f7b916;
+  --cyan: #35d6f7;
+  --sky: #8fd0ff;
+  --red: #ff5236;
+  --text: #f4f1ea;
+  --muted: #a9b1bb;
+  --font: "Fira Sans Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --top: env(safe-area-inset-top, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #1c1f24;
-  color: #e9ecef;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--ink);
+  color: var(--text);
+  font: 600 15px/1.25 var(--font);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #app {
@@ -23,37 +84,3828 @@ body {
   height: 100%;
 }
 
-.hud {
-  position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
-  left: calc(8px + env(safe-area-inset-left));
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.45);
-  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: pre;
-  pointer-events: none;
-}
-
-.hint {
-  position: absolute;
-  bottom: calc(8px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
-  pointer-events: none;
+#splash,
+.fatal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: var(--ink);
+  color: var(--muted);
   text-align: center;
 }
 
-.fatal {
+#splash b {
+  color: var(--yellow);
+  font: italic 900 44px/1 var(--font);
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.icon {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+/* ─── Кнопки ─────────────────────────────────────────────────────────── */
+
+.go,
+.second {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+  font: italic 900 20px/1 var(--font);
+}
+
+.go {
+  flex: none;
+  height: 60px;
+  padding: 0 18px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 30px;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.go:hover {
+  background: #ffcd45;
+}
+
+.go:active,
+.second:active {
+  transform: translateY(1px);
+}
+
+.second {
+  flex: 1 1 0;
+  height: 46px;
+  padding: 0 12px;
+  background: var(--tile);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.second:hover {
+  background: #363b45;
+}
+
+.second.small {
+  font-size: 16px;
+}
+
+.second small {
+  margin-top: 3px;
+  color: var(--muted);
+  text-transform: none;
+  font: 600 12px/1 var(--font);
+}
+
+.go:disabled,
+.second:disabled {
+  opacity: 0.5;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+/* ─── Меню и гараж ───────────────────────────────────────────────────── */
+
+.screen {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
+  display: none;
+  pointer-events: none;
+}
+
+.screen.on {
+  display: block;
+}
+
+.deck {
+  --slant: 34px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  width: clamp(316px, 37vw, 500px);
+  padding: calc(12px + var(--top)) calc(14px + var(--right)) calc(12px + var(--bottom)) calc(var(--slant) + 8px);
+  background: var(--panel);
+  clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%);
+  pointer-events: auto;
+}
+
+.brand {
+  position: absolute;
+  top: calc(14px + var(--top));
+  left: calc(16px + var(--left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.logo {
+  height: 62px;
+  padding: 0 30px;
+  background: var(--panel);
+  font: italic 900 46px/62px var(--font);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.motto {
+  height: 30px;
+  margin-top: 4px;
+  margin-left: 24px;
+  padding: 0 20px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: italic 900 18px/30px var(--font);
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+}
+
+.home .pane {
+  flex: none;
+  margin-bottom: auto;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 118px;
+  padding: 8px 0;
+  background: var(--tile);
+}
+
+.track .map {
+  flex: none;
+  width: 86px;
+  height: 100px;
+}
+
+.track .title,
+.facts {
+  white-space: nowrap;
+}
+
+.about {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.facts.best {
+  color: var(--cyan);
+}
+
+/* Стрелки по бокам карточки: соседняя трасса или машина. */
+.step {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  color: var(--yellow);
+}
+
+.step:hover {
+  background: #363b45;
+}
+
+.steps {
+  display: flex;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.steps i {
+  width: 18px;
+  height: 4px;
+  background: var(--edge);
+}
+
+.steps i.on {
+  background: var(--yellow);
+}
+
+/* Один вариант из нескольких: сложность соперников, раскладка клавиш, дистанция камеры. */
+.choices {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.choice-item {
+  flex: 1 1 0;
+  height: 34px;
+  border-bottom: 3px solid transparent;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.choice-item:hover:enabled {
+  background: #363b45;
+}
+
+.choice-item.on {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
+.choices.locked .choice-item:not(.on) {
+  opacity: 0.4;
+}
+
+.cup {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 118px;
+  padding: 6px 12px 7px;
+  background: var(--tile);
+}
+
+/* Номер и название кубка, по бокам стрелки, когда кубков несколько. */
+.pack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.pack .title {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* Три этапа рядом: карта, название, длина или занятое место. */
+.rounds {
+  display: flex;
+  gap: 6px;
+}
+
+.round {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 2px 3px;
+  border-bottom: 3px solid transparent;
+  background: rgba(16, 18, 22, 0.45);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.15;
   text-align: center;
+  white-space: nowrap;
+}
+
+.round .map {
+  flex: none;
+  width: 62px;
+  height: 54px;
+}
+
+.round small {
+  font-size: 12px;
+}
+
+.round small:empty,
+.round em:empty {
+  display: none;
+}
+
+/* Приметы трассы: перепад высоты, трамплин, развилка. */
+.sights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 18px;
+  color: var(--cyan);
+}
+
+.sights:empty {
+  display: none;
+}
+
+.sights span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sights svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sights small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.round .sights {
+  justify-content: center;
+  gap: 6px;
+}
+
+.round .map {
+  position: relative;
+}
+
+.pack.single .step {
+  display: none;
+}
+
+.steps i.off {
+  display: none;
+}
+
+.round em {
+  color: var(--cyan);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.round.next {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
+.round.next em {
+  color: var(--yellow);
+}
+
+.score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 25px;
+}
+
+.score {
+  justify-content: space-between;
+  color: var(--cyan);
+  font-size: 14px;
+}
+
+/* Прошлый кубок и вход в историю. */
+.past {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.past .words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.past .words.off {
+  display: none;
+}
+
+.past span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.past .second {
+  height: 34px;
+  padding: 0 14px;
+}
+
+.past .words:not(.off) ~ .second {
+  flex: none;
+}
+
+.link {
+  display: none;
+  height: 28px;
+  color: var(--muted);
+  text-decoration: underline;
+}
+
+.link.on {
+  display: block;
+}
+
+.title {
+  text-transform: uppercase;
+  font: italic 900 21px/1.05 var(--font);
+}
+
+.facts,
+.text {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.fit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+}
+
+.fit .item {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  background: var(--tile);
+}
+
+.fit .icon {
+  color: var(--yellow);
+}
+
+.tags {
+  position: absolute;
+  top: calc(12px + var(--top));
+  left: calc(14px + var(--left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 44px;
+  background: var(--panel);
+}
+
+.tag {
+  height: 44px;
+  padding: 0 20px;
+  background: var(--panel);
+  text-transform: uppercase;
+  font: italic 900 28px/44px var(--font);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.tag.name {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.bars {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  height: 44px;
+}
+
+.bars i {
+  width: 16px;
+  background: var(--yellow);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.go.main {
+  position: relative;
+  padding-right: 96px;
+}
+
+.go .long {
+  font-size: 25px;
+  white-space: nowrap;
+}
+
+/* Длинной надписи полоски уступают место. */
+.go.main.tight {
+  padding: 0 14px;
+}
+
+.go.main.tight .long {
+  font-size: 19px;
+}
+
+.go.main.tight .bars {
+  display: none;
+}
+
+.go .bars {
+  position: absolute;
+  top: 0;
+  right: 22px;
+  height: 100%;
+}
+
+.go .bars i {
+  width: 20px;
+  background: var(--ink);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.tab {
+  flex: 1 1 0;
+  height: 40px;
+  border-bottom: 3px solid var(--edge);
+  color: var(--muted);
+  text-transform: uppercase;
+  font: italic 900 20px/1 var(--font);
+}
+
+.tab.on {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
+/* Кошелёк справа от вкладок. */
+.wallet {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-width: 70px;
+  justify-content: flex-end;
+  font: italic 900 21px/1 var(--font);
+}
+
+.wallet .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--yellow);
+}
+
+.pane {
+  display: none;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pane.on {
+  display: flex;
+}
+
+.caption {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Модули и ливреи: по два в ряд. */
+.modules {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.card {
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 56px;
+  padding: 6px 6px 0 46px;
+  border: 2px solid transparent;
+  background: var(--tile);
+  text-align: left;
+}
+
+.card .icon {
+  position: absolute;
+  top: 10px;
+  left: 7px;
+  width: 31px;
+  height: 31px;
+  color: var(--muted);
+}
+
+.card .title {
+  display: block;
+  overflow: hidden;
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.card .badge {
+  display: inline-block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.card .pips {
+  position: absolute;
+  right: 6px;
+  bottom: 7px;
+}
+
+.card.picked,
+.card:hover {
+  border-color: var(--edge);
+}
+
+.card.on .icon,
+.card.on .badge {
+  color: var(--yellow);
+}
+
+.card.on.picked {
+  border-color: var(--yellow);
+}
+
+.card.locked .pips {
+  display: none;
+}
+
+.card.locked .icon,
+.card.locked .title {
+  opacity: 0.5;
+}
+
+.pips {
+  display: flex;
+  gap: 3px;
+}
+
+.pips i {
+  width: 9px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.pips i.on {
+  background: var(--yellow);
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.detail,
+.part,
+.chassis {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--tile);
+}
+
+.detail {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+}
+
+.detail .text,
+.part .text,
+.chassis .text {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.detail .effect,
+.chassis .state {
+  margin-top: 3px;
+  color: var(--cyan);
+}
+
+.detail .side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.part {
+  min-height: 52px;
+  padding: 4px 8px 4px 10px;
+}
+
+.part > .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+
+.part .head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.part .title {
+  font-size: 18px;
+}
+
+.chassis {
+  min-height: 62px;
+  gap: 4px;
+}
+
+/* Цена: гайка и число. Когда покупать нечего, кнопки нет. */
+.price {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 82px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: italic 900 19px/1 var(--font);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.price.on {
+  display: flex;
+}
+
+.price .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.price b {
+  font-weight: 900;
+}
+
+.price.free .icon {
+  display: none;
+}
+
+.price.poor {
+  background: var(--edge);
+  color: var(--text);
+}
+
+.price.alt {
+  background: var(--edge);
+  color: var(--text);
   font-size: 16px;
+}
+
+.price.alt.chosen {
+  background: var(--sky);
+  color: var(--ink);
+}
+
+.paints {
+  display: flex;
+  gap: 8px;
+}
+
+.paint {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  border: 3px solid transparent;
+  background: var(--paint);
+  color: transparent;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.paint.on {
+  color: var(--ink);
+}
+
+/* ─── Заезд ──────────────────────────────────────────────────────────── */
+
+.race-hud {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.race-hud.on {
+  display: block;
+}
+
+/* Панель с жёлтым кантом: кант — сама панель, поверх неё лист графита. */
+.frame {
+  position: relative;
+  isolation: isolate;
+  background: var(--yellow);
+}
+
+.frame::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  background: var(--slate);
+  clip-path: inherit;
+}
+
+.standing {
+  position: absolute;
+  top: calc(8px + var(--top));
+  left: calc(8px + var(--left));
+}
+
+.board {
+  display: flex;
+  margin-left: -4px;
+}
+
+.standing .place {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 54px;
+  padding: 0 6px 0 4px;
+  font: italic 900 32px/54px var(--font);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.standing .place b {
+  color: var(--yellow);
+  font-size: 46px;
+  font-weight: 900;
+}
+
+.standing .lap {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 46px;
+  margin-left: -13px;
+  text-transform: uppercase;
+  font: italic 900 21px/46px var(--font);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.standing .lap b {
+  font-size: 25px;
+  font-weight: 900;
+}
+
+.standing .table {
+  width: 172px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: rgba(24, 26, 31, 0.7);
+}
+
+.standing .line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 20px;
+  font-size: 14px;
+}
+
+/* Имя игрока бывает длинным: отрыв важнее. */
+.standing .name {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standing .gap {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* Отрыв давно не обновлялся: ворота далеко. */
+.standing .line.old .gap {
+  opacity: 0.55;
+}
+
+.standing .line.me {
+  color: var(--yellow);
+}
+
+/* Финишировал: флаг и время вместо отрыва. */
+.standing .flag {
+  display: none;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+}
+
+.standing .line.done .flag {
+  display: block;
+}
+
+.standing .line.done .gap {
+  margin-left: 0;
+  color: var(--text);
+}
+
+.standing .line.done:not(.me) .name {
+  color: var(--muted);
+}
+
+.corner {
+  position: absolute;
+  top: calc(8px + var(--top));
+  right: calc(8px + var(--right));
+  width: 168px;
+  height: 160px;
+}
+
+.corner .map {
+  position: absolute;
+  top: 0;
+  right: 52px;
+  width: 112px;
+  height: 116px;
+}
+
+.pause {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+.corner .time,
+.corner .best {
+  position: absolute;
+  right: 52px;
+  width: 116px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  /* В виде сзади под цифрами светлое небо. */
+  text-shadow: 0 0 2px #000, 0 1px 5px rgba(0, 0, 0, 0.9);
+}
+
+.corner .time {
+  top: 118px;
+  font: italic 900 21px/1 var(--font);
+}
+
+.corner .best {
+  top: 141px;
+  color: var(--cyan);
+  font-size: 13px;
+}
+
+/* Броня и заряды. */
+.power {
+  position: absolute;
+  top: calc(8px + var(--top));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 24px;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  transform: translateX(-50%);
+}
+
+.power .count {
+  width: 38px;
+  color: var(--cyan);
+  font: italic 900 23px/1 var(--font);
+  text-align: center;
+}
+
+.power .shield {
+  color: var(--cyan);
+}
+
+.power .bolt {
+  margin-left: 4px;
+  color: var(--yellow);
+}
+
+.power .bar,
+.power .cells {
+  display: flex;
+  gap: 4px;
+}
+
+.power .plate,
+.power .cell {
+  overflow: hidden;
+  width: 30px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.16);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.power .fill {
+  width: 0;
+  height: 100%;
+}
+
+.power .plate .fill {
+  background: var(--cyan);
+}
+
+.power[data-armour="low"] .plate .fill,
+.power[data-armour="broken"] .plate .fill {
+  background: var(--red);
+}
+
+.power[data-armour="low"] .shield,
+.power[data-armour="low"] .count,
+.power[data-armour="broken"] .shield,
+.power[data-armour="broken"] .count {
+  color: var(--red);
+}
+
+.power .cell .fill {
+  background: rgba(247, 185, 22, 0.42);
+}
+
+.power .cell .fill.full {
+  background: var(--yellow);
+}
+
+/* Скорость: на компьютере слева внизу. */
+.speed {
+  position: absolute;
+  bottom: calc(18px + var(--bottom));
+  left: calc(14px + var(--left));
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  width: 176px;
+  height: 58px;
+  font: italic 900 20px/54px var(--font);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+.speed b {
+  min-width: 78px;
+  font-size: 44px;
+  font-weight: 900;
+  text-align: right;
+}
+
+/* Полоса брони над соперником. */
+.targets {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.target {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+}
+
+.target.on {
+  opacity: 1;
+}
+
+/* Вблизи: место, имя и что действует на машину. */
+.nick {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px;
+  background: rgba(24, 26, 31, 0.82);
+  font: 600 14px/20px var(--font);
+  white-space: nowrap;
+}
+
+.nick b {
+  color: var(--yellow);
+  font: italic 900 16px/20px var(--font);
+}
+
+.nick .icon {
+  display: none;
+  width: 15px;
+  height: 15px;
+}
+
+.nick .left {
+  position: absolute;
+  bottom: -3px;
+  left: 0;
+  display: none;
+  height: 3px;
+  background: currentColor;
+}
+
+.target:not([data-effect=""]) .nick .icon,
+.target:not([data-effect=""]) .nick .left {
+  display: block;
+}
+
+.target .nick .icon,
+.target .nick .left {
+  color: var(--text);
+}
+
+.target[data-effect="frenzy"] .nick .icon,
+.target[data-effect="frenzy"] .nick .left {
+  color: #ff5a6e;
+}
+
+.target[data-effect="shield"] .nick .icon,
+.target[data-effect="shield"] .nick .left {
+  color: #5cb8ff;
+}
+
+.target[data-effect="emp"] .nick .icon,
+.target[data-effect="emp"] .nick .left {
+  color: #c79bff;
+}
+
+.target[data-effect="nitro"] .nick .icon,
+.target[data-effect="nitro"] .nick .left {
+  color: #7de86f;
+}
+
+.target.mini .nick {
+  height: 18px;
+  padding: 0 5px;
+}
+
+.target.mini .nick span,
+.target.mini .nick .icon,
+.target.mini .nick .left {
+  display: none;
+}
+
+.target:not(.watched) .gauge,
+.target:not(.hit) .word {
+  display: none;
+}
+
+/* Рамка цели: четыре уголка по габаритам машины. */
+.lock {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  color: #9aa3ad;
+}
+
+.lock.on {
+  display: block;
+}
+
+.lock.aim.ready {
+  color: #ffb020;
+}
+
+.lock.mark {
+  color: #ff7ad9;
+}
+
+.lock i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 0 solid currentColor;
+}
+
+.lock i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-width: 2px 0 0 2px;
+}
+
+.lock i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 2px 2px 0 0;
+}
+
+.lock i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 2px 2px;
+}
+
+.lock i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 2px 2px 0;
+}
+
+/* Ракета летит в игрока: мишень у бампера. Подложки нет, под каждой линией лежит тёмная. */
+.danger {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: none;
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+}
+
+.danger.small {
+  width: 24px;
+  height: 24px;
+}
+
+.danger.on {
+  display: block;
+}
+
+.danger svg {
+  display: block;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+}
+
+.danger b {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  display: none;
+  width: 15px;
+  background: var(--ink);
+  color: #fff;
+  text-align: center;
+  font: italic 900 12px/15px var(--font);
+}
+
+.danger b.on {
+  display: block;
+}
+
+/* Ближайший соперник за кадром. */
+.beyond {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  background: rgba(24, 26, 31, 0.82);
+  font: 600 14px/24px var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.beyond.on {
+  display: flex;
+}
+
+.beyond .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--yellow);
+}
+
+/* След от сбитого ящика к третьему слоту. */
+.comet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff6d8;
+  box-shadow: 0 0 10px 5px rgba(255, 176, 46, 0.8);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.target .gauge {
+  position: relative;
+  overflow: hidden;
+  width: 78px;
+  height: 12px;
+  border: 2px solid var(--slate);
+  background: var(--slate);
+}
+
+.target .lost,
+.target .armour {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* Снятая часть полсекунды видна светлой, потом догоняет остаток. */
+.target .lost {
+  background: var(--text);
+  transition: width 0.3s 0.5s;
+}
+
+.target .armour {
+  background: var(--cyan);
+}
+
+.target.low .armour {
+  background: var(--red);
+}
+
+/* Пять делений, как на своей броне. */
+.target .gauge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 2px), var(--slate) calc(20% - 2px) 20%);
+}
+
+.target .word {
+  padding: 2px 8px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: italic 900 19px/1.1 var(--font);
+  white-space: nowrap;
+}
+
+.target.hit {
+  z-index: 1;
+}
+
+.target[data-result="breach"] .word {
+  background: #d63a22;
+  color: var(--text);
+}
+
+.target[data-result="blocked"] .word {
+  background: #5cb8ff;
+}
+
+.target[data-result="immune"] .word {
+  background: var(--muted);
+}
+
+/* Сообщения стоят под бронёй: ниже начинается дорога. */
+.note {
+  position: absolute;
+  top: calc(60px + var(--top));
+  left: 50%;
+  padding: 8px 22px;
+  background: var(--panel);
+  font: italic 900 22px/1.1 var(--font);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.15s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.note.on {
+  opacity: 1;
+}
+
+.note.warn,
+.note.bad {
+  background: #d63a22;
+}
+
+.note.good {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.note.guard {
+  background: #5cb8ff;
+  color: var(--ink);
+}
+
+.note.charge {
+  background: var(--cyan);
+  color: var(--ink);
+}
+
+/* После масла: сколько сцепления уже вернулось. */
+.grip {
+  position: absolute;
+  top: calc(104px + var(--top));
+  left: 50%;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--panel);
+  font: 600 13px/1 var(--font);
+  transform: translateX(-50%);
+}
+
+.grip.on {
+  display: flex;
+}
+
+.grip .bar {
+  width: 90px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.grip .bar i {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+}
+
+.grip.shock .bar i {
+  background: #c79bff;
+}
+
+/* Дрифт: две риски над спидометром. На телефоне спидометра нет, они видны сверху и только в заносе. */
+.skid {
+  position: absolute;
+  bottom: calc(82px + var(--bottom));
+  left: calc(24px + var(--left));
+  display: none;
+  gap: 5px;
+  opacity: 0.6;
+}
+
+.skid.on {
+  display: flex;
+}
+
+.skid.perfect .tick {
+  animation: perfect 0.35s ease-out;
+}
+
+@keyframes perfect {
+  from {
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.85);
+  }
+
+  to {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+  }
+}
+
+.skid.busy {
+  opacity: 1;
+}
+
+.skid .tick {
+  width: 72px;
+  height: 9px;
+  overflow: hidden;
+  background: rgba(10, 12, 16, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  transform: skewX(-20deg);
+}
+
+.skid .tick i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: #cfeeff;
+}
+
+.skid .tick i.full,
+.skid.boost .tick i {
+  background: #4dbcff;
+}
+
+.skid .tick + .tick i.full,
+.skid.boost .tick + .tick i {
+  background: #ff9a3c;
+}
+
+/* Потоки у краёв кадра при нитро и дрифте. Живут под всем интерфейсом и двигаются без перерисовки. */
+.streaks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+
+.streaks.on {
+  opacity: 1;
+}
+
+.streaks > div {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 15%;
+  color: rgba(226, 255, 214, 0.55);
+}
+
+.streaks .left {
+  left: 0;
+  transform: scaleX(-1);
+}
+
+.streaks .right {
+  right: 0;
+}
+
+.streaks[data-kind="frenzy"] > div {
+  color: rgba(255, 214, 158, 0.6);
+}
+
+.streaks[data-kind="drift"] > div {
+  color: rgba(196, 236, 255, 0.55);
+}
+
+.streaks i {
+  position: absolute;
+  top: var(--y);
+  left: 0;
+  width: 70%;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, currentColor);
+  opacity: 0;
+  transform: rotate(var(--tilt));
+}
+
+.streaks.on i {
+  animation: streak 0.6s linear var(--wait) infinite;
+}
+
+@keyframes streak {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--tilt)) translateX(-10%) scaleX(0.4);
+  }
+
+  45% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: rotate(var(--tilt)) translateX(90%) scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaks {
+    display: none;
+  }
+}
+
+/* Отсчёт перед стартом. */
+.lights {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  color: var(--yellow);
+  font: italic 900 110px/1 var(--font);
+  text-shadow: 0 3px 0 var(--ink), 0 6px 22px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+.lights.on {
+  opacity: 1;
+}
+
+.lights.go {
+  height: auto;
+  padding: 0;
+  background: none;
+  color: #8dea78;
+  font-size: 76px;
+  clip-path: none;
+}
+
+.keys {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  display: none;
+  align-items: center;
+  gap: 18px;
+  height: 44px;
+  padding: 0 22px;
+  background: var(--panel);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.teach .keys {
+  display: flex;
+}
+
+.keys .item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.keys .soft {
+  color: var(--muted);
+}
+
+kbd {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--ink);
+  font: 600 13px/1.2 var(--font);
+}
+
+.stats {
+  position: absolute;
+  bottom: calc(86px + var(--bottom));
+  left: calc(8px + var(--left));
+  display: none;
+  padding: 6px 10px;
+  background: var(--panel);
+  font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+
+.stats.on {
+  display: block;
+}
+
+/* Три слота. Нарисованы, касания ловит canvas под ними. */
+.weapon {
+  --tint: var(--yellow);
+  --edge-tint: var(--yellow);
+  position: absolute;
+  bottom: calc(28px + var(--bottom));
+  width: 88px;
+  height: 74px;
+  color: var(--tint);
+}
+
+.weapon .face {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--edge-tint);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+
+.weapon .face::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  background: var(--slate);
+  clip-path: inherit;
+}
+
+.weapon.front {
+  right: calc(210px + var(--right));
+}
+
+.weapon.rear {
+  --tint: var(--sky);
+  right: calc(114px + var(--right));
+}
+
+.weapon.item {
+  --tint: var(--text);
+  right: calc(18px + var(--right));
+}
+
+.weapon[data-kind="nitro"] {
+  --tint: #7ddc5a;
+}
+
+.weapon[data-kind="impulse"] {
+  --tint: #ffa040;
+}
+
+.weapon[data-kind="interceptor"] {
+  --tint: #ff7a66;
+}
+
+.weapon[data-kind="emp"] {
+  --tint: #c3a2ff;
+}
+
+.weapon[data-kind="repair"] {
+  --tint: #4fe3bc;
+}
+
+.weapon[data-kind="shield"] {
+  --tint: #5cb8ff;
+}
+
+.weapon[data-kind="frenzy"] {
+  --tint: #ff6a4a;
+}
+
+.weapon .icon {
+  width: 46px;
+  height: 46px;
+}
+
+/* Перезарядка: тёмный сектор тает по часовой стрелке. */
+.weapon .cool {
+  position: absolute;
+  inset: 3px;
+  background: conic-gradient(rgba(10, 12, 15, 0.8) calc(var(--cool, 0) * 360deg), transparent 0);
+  transform: scaleX(-1);
+}
+
+.weapon:not([data-state="ready"], [data-state="working"]) {
+  --edge-tint: #59606b;
+}
+
+.weapon[data-state="energy"] .face,
+.weapon[data-state="empty"] .face,
+.weapon[data-state="full"] .face,
+.weapon[data-state="jammed"] .face,
+.weapon[data-state="target"] .face,
+.weapon[data-state="breach"] .face,
+.weapon[data-state="locked"] .face {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+/* Почему слот не сработает: своя причина — свой значок. */
+.weapon .badge {
+  position: absolute;
+  top: -9px;
+  right: -5px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--slate);
+  border-radius: 14px;
+  background: var(--text);
+  color: var(--ink);
+}
+
+.weapon .badge.on {
+  display: flex;
+}
+
+.weapon .badge svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Мина готова, а сзади ракета: сейчас самое время. */
+.weapon.urgent .face {
+  background: #ff3b24;
+}
+
+.weapon.urgent .icon {
+  color: #fff;
+}
+
+.weapon[data-state="energy"] .badge {
+  background: var(--yellow);
+}
+
+.weapon[data-state="jammed"] .badge {
+  background: #c3a2ff;
+}
+
+.weapon[data-state="target"] .badge {
+  background: #ff7a66;
+}
+
+.weapon.refuse {
+  --edge-tint: var(--red);
+  animation: refuse 0.12s linear infinite;
+}
+
+@keyframes refuse {
+  0%,
+  100% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+.weapon kbd {
+  position: absolute;
+  bottom: -12px;
+  left: 50%;
+  min-width: 34px;
+  background: var(--yellow);
+  font: italic 900 15px/1.2 var(--font);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+/* Чем выбросить предмет. С пустым слотом выбрасывать нечего. */
+.weapon kbd.dump {
+  bottom: auto;
+  top: -12px;
+  left: 6px;
+  min-width: 0;
+  background: #c9ced6;
+  font-size: 13px;
+  transform: none;
+}
+
+.weapon[data-state="empty"] kbd.dump,
+.weapon[data-state="working"] kbd.dump {
+  display: none;
+}
+
+/* Кнопка сброса на телефоне, если её включили. */
+.dumper {
+  display: none;
+  position: absolute;
+  right: calc(134px + var(--right));
+  bottom: calc(172px + var(--bottom));
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 21px;
+  background: rgba(24, 26, 31, 0.82);
+  color: #c9ced6;
+  opacity: 0.45;
+}
+
+.dumper.full {
+  opacity: 1;
+}
+
+.dumper svg {
+  width: 22px;
+  height: 22px;
+}
+
+.label {
+  position: absolute;
+  bottom: -19px;
+  left: 50%;
+  display: none;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Под тормозом уже край экрана: подпись стоит сбоку. */
+.pad.brake .label {
+  right: calc(100% + 8px);
+  bottom: 24px;
+  left: auto;
+  transform: none;
+}
+
+/* Руль и тормоз на телефоне. Касания ловит canvas под ними. */
+.pads {
+  display: none;
+}
+
+.pad {
+  position: absolute;
+  bottom: calc(30px + var(--bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  border-radius: 44px;
+  background: rgba(60, 62, 68, 0.5);
+}
+
+.pad .icon {
+  width: 46px;
+  height: 46px;
+}
+
+.pad.left {
+  left: calc(20px + var(--left));
+}
+
+.pad.right {
+  left: calc(122px + var(--left));
+}
+
+.pad.brake {
+  right: calc(60px + var(--right));
+  bottom: calc(14px + var(--bottom));
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
+}
+
+.pad.brake .icon {
+  width: 38px;
+  height: 38px;
+}
+
+.pads[data-mode="buttons"] .stick,
+.pads[data-mode="stick"] .left,
+.pads[data-mode="stick"] .right {
+  display: none;
+}
+
+/* Где начинается стик: левые 42 % экрана ниже верхней четверти, без отступов системы. */
+.stick-zone {
+  position: absolute;
+  top: 25%;
+  bottom: var(--bottom);
+  left: var(--left);
+  width: calc(42% - var(--left));
+}
+
+/* Стик. Корень стоит на месте, основание переезжает под палец. */
+.stick {
+  position: absolute;
+  bottom: calc(42px + var(--bottom));
+  left: calc(24px + var(--left));
+  width: 148px;
+  height: 60px;
+}
+
+.stick-base {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 30px;
+  background: rgba(24, 26, 31, 0.45);
+  opacity: 0.6;
+}
+
+.stick.held .stick-base {
+  opacity: 1;
+}
+
+.stick.blind {
+  visibility: hidden;
+}
+
+.stick-knob {
+  position: absolute;
+  top: 2px;
+  left: 46px;
+  width: 52px;
+  height: 52px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 26px;
+  background: rgba(96, 100, 110, 0.85);
+  transition: transform 0.1s ease-out;
+}
+
+/* Под пальцем ручка идёт без отставания, плавно она только возвращается. */
+.stick.held .stick-knob {
+  border-color: var(--yellow);
+  transition: none;
+}
+
+.stick .label {
+  position: absolute;
+  bottom: -19px;
+  left: 50%;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Полигон в настройках: провести пальцем и увидеть поворот числом. */
+.stick-lab {
+  display: none;
+  gap: 8px;
+}
+
+.stick-lab.on {
+  display: flex;
+}
+
+.stick-field {
+  position: relative;
+  flex: 1.6 1 0;
+  height: 110px;
+  background: var(--tile);
+  touch-action: none;
+}
+
+.stick-field .stick {
+  bottom: 28px;
+  left: 50%;
+  margin-left: -74px;
+}
+
+.stick-read {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stick-read b {
+  font: italic 900 32px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.stick-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  background: var(--edge);
+}
+
+.stick-bar i {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 8px;
+  background: var(--yellow);
+}
+
+.stick-read .second {
+  flex: none;
+  width: 100%;
+  height: 36px;
+}
+
+/* ─── Пауза, итоги, поворот экрана ───────────────────────────────────── */
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(12, 14, 17, 0.55);
+}
+
+.sheet.on {
+  display: flex;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 560px;
+  max-width: 100%;
+  padding: 16px 22px 18px;
+  background: var(--panel);
+}
+
+.headline {
+  text-transform: uppercase;
+  font: italic 900 34px/1 var(--font);
+}
+
+.columns {
+  display: flex;
+  gap: 18px;
+}
+
+.moves {
+  display: none;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moves.on {
+  display: flex;
+}
+
+.moves .second {
+  flex: none;
+}
+
+.moves .second.off,
+.stakes {
+  display: none;
+}
+
+/* Чем обернётся досрочное завершение: видно раньше, чем нажмут кнопку. */
+.stakes.on {
+  display: block;
+  padding: 8px 12px;
+  background: var(--tile);
+}
+
+.moves .go {
+  font-size: 24px;
+}
+
+.options {
+  display: flex;
+  flex: 1.2 1 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.options.wide {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.option b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.option:hover {
+  background: #363b45;
+}
+
+.panel > .go {
+  display: none;
+}
+
+.panel > .go.on {
+  display: flex;
+}
+
+/* Раскладка клавиш. */
+.controls .panel {
+  width: 620px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.head .choices {
+  flex: 0 1 260px;
+}
+
+.binding {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.binding.on {
+  display: flex;
+}
+
+.option.bind:disabled {
+  opacity: 0.6;
+}
+
+.option.bind.waiting {
+  outline: 2px solid var(--yellow);
+}
+
+.option.bind.waiting kbd {
+  background: var(--yellow);
+}
+
+.tip {
+  min-height: 18px;
+}
+
+.clash {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.clash.on {
+  display: flex;
+}
+
+.clash .text {
+  flex: 1 1 0;
+}
+
+.clash .second {
+  flex: none;
+  height: 36px;
+}
+
+.controls .row .go {
+  flex: 1 1 0;
+  height: 46px;
+  font-size: 22px;
+}
+
+/* Камера: панель справа, за ней виден сам заезд, а остальное убрано. */
+.sheet.camera {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+  background: none;
+}
+
+.camera .panel {
+  justify-content: center;
+  width: clamp(270px, 38vw, 400px);
+  padding: calc(12px + var(--top)) calc(16px + var(--right)) calc(12px + var(--bottom)) 16px;
+}
+
+.previewing .screen,
+.previewing .race-hud,
+.previewing .sheet:not(.camera) {
+  display: none;
+}
+
+.choices.many {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.reach {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reach.idle .head,
+.reach.idle .choices {
+  opacity: 0.4;
+}
+
+.reach .head b {
+  color: var(--yellow);
+  font: italic 900 22px/1 var(--font);
+}
+
+.slider {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--yellow);
+}
+
+.camera .row .go {
+  flex: 1 1 0;
+  height: 46px;
+  font-size: 22px;
+}
+
+.hints {
+  display: none;
+}
+
+.hints.on {
+  display: block;
+}
+
+.turn .panel {
+  align-items: center;
+  width: 380px;
+  text-align: center;
+}
+
+.turn .second {
+  flex: none;
+  width: 180px;
+}
+
+.icon.big {
+  width: 88px;
+  height: 88px;
+  color: var(--yellow);
+}
+
+.headline.touch {
+  display: none;
+}
+
+.results .panel {
+  width: 500px;
+}
+
+.results .headline {
+  font-size: 40px;
+}
+
+.results.won .headline {
+  color: var(--yellow);
+}
+
+.results .shots {
+  color: var(--muted);
+  font-size: 15px;
+  white-space: pre-line;
+}
+
+.results .shots:empty {
+  display: none;
+}
+
+/* Перехваты, ловушки и ящики: по нажатию. */
+.more {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* Строк много: на широком экране в две колонки, и кнопки остаются на месте. */
+.more .list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+}
+
+.more.off {
+  display: none;
+}
+
+.more summary {
+  width: fit-content;
+  padding: 2px 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.results .line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 27px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.results .line span {
+  flex: none;
+  width: 80px;
+  text-align: right;
+}
+
+.results .line span:nth-of-type(1) {
+  width: 14px;
+}
+
+.results .line span:nth-of-type(2) {
+  flex: 1 1 0;
+  text-align: left;
+}
+
+.results .line.head {
+  height: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.results .line.me {
+  color: var(--yellow);
+}
+
+.results .row .go,
+.results .row .second {
+  flex: 1 1 0;
+  height: 58px;
+}
+
+/* Этап кубка: место в нём, место в серии и её таблица. */
+.results.with-cup .panel {
+  width: 620px;
+}
+
+.results .headline.total {
+  color: var(--text);
+}
+
+.results.with-cup .headline {
+  font-size: 34px;
+}
+
+.results .total:empty {
+  display: none;
+}
+
+.results .final {
+  flex: 1 1 0;
+}
+
+.results .standings,
+.results.with-cup .final {
+  display: none;
+}
+
+.results.with-cup .standings {
+  position: static;
+  display: block;
+}
+
+.results.with-cup .line span:nth-of-type(4),
+.results.with-cup .line span:nth-of-type(5) {
+  width: 58px;
+}
+
+.results .line .move {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 34px;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.move i {
+  width: 10px;
+  height: 8px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.move.down i {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.results .line .move.up {
+  color: #8fd94a;
+}
+
+.results .line .move.down {
+  color: var(--red);
+}
+
+.results .line.head {
+  white-space: nowrap;
+}
+
+/* ─── Итоги и история кубков ─────────────────────────────────────────── */
+
+.sheet.cup-sheet {
+  background: #101216;
+}
+
+.cup-sheet .panel {
+  width: 860px;
+  background: none;
+}
+
+.cup-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.cup-head .text {
+  margin-right: auto;
+}
+
+.mark {
+  flex: none;
+  padding: 4px 12px;
+  background: var(--tile);
+  font: italic 900 16px/1.1 var(--font);
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+}
+
+.mark.fresh {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.cup-sheet .columns {
+  align-items: center;
+}
+
+.podium {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 4px;
+  height: 150px;
+}
+
+.stand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 66px;
+  font-size: 14px;
+}
+
+.stand b {
+  display: block;
+  width: 66px;
+  padding-top: 6px;
+  color: var(--ink);
+  text-align: center;
+  font: italic 900 30px/1 var(--font);
+}
+
+.stand.p1 b {
+  height: 112px;
+}
+
+.stand.p2 b {
+  height: 78px;
+}
+
+.stand.p3 b {
+  height: 54px;
+}
+
+.mine {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: 118px;
+}
+
+.mine b {
+  font: italic 900 104px/0.9 var(--font);
+}
+
+.mine span {
+  text-transform: uppercase;
+  font: italic 900 24px/1 var(--font);
+}
+
+.mine em {
+  margin-top: 6px;
+  color: var(--cyan);
+  font: italic 900 24px/1 var(--font);
+}
+
+.mine.won b {
+  color: var(--yellow);
+}
+
+.grid {
+  flex: 1 1 0;
+}
+
+.cup-sheet .line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-sheet .line span {
+  flex: none;
+  width: 74px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cup-sheet .line span:nth-of-type(1) {
+  width: 14px;
+}
+
+.cup-sheet .line span:nth-of-type(2) {
+  flex: 1 1 0;
+  text-align: left;
+}
+
+.cup-sheet .grid .line span:nth-of-type(6) {
+  width: 48px;
+  color: var(--text);
+}
+
+.cup-sheet .line.head {
+  height: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cup-sheet .line.me,
+.cup-sheet .grid .line.me span:nth-of-type(6) {
+  color: var(--yellow);
+}
+
+.cup-sheet .tie {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.cup-sheet .prize .news {
+  color: var(--yellow);
+}
+
+.cup-sheet .row .go,
+.cup-sheet .row .second {
+  flex: 1 1 0;
+  height: 54px;
+  font-size: 20px;
+}
+
+.columns.stages {
+  align-items: stretch;
+}
+
+.stage {
+  flex: 1 1 0;
+  padding: 10px 12px;
+  background: var(--tile);
+}
+
+.stage .title {
+  margin-bottom: 6px;
+}
+
+.cup-sheet .stage .line {
+  gap: 6px;
+  height: 28px;
+  font-size: 15px;
+}
+
+.cup-sheet .stage .line span:nth-of-type(3) {
+  width: 58px;
+}
+
+.cup-sheet .stage .line span:nth-of-type(4) {
+  width: 22px;
+}
+
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  color: var(--muted);
+}
+
+.totals b {
+  color: var(--text);
+}
+
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.records {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 180px;
+}
+
+.record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 14px;
+  background: var(--tile);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.record:hover {
+  background: #363b45;
+}
+
+.record span {
+  flex: none;
+  width: 104px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.record span:nth-of-type(1) {
+  color: var(--text);
+}
+
+.record span:nth-of-type(2) {
+  width: 78px;
+}
+
+.record em {
+  flex: 1 1 0;
+  color: var(--cyan);
+  font-style: normal;
+}
+
+.record b {
+  flex: none;
+}
+
+.cup-sheet .row .step {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  background: var(--tile);
+}
+
+.cup-sheet .row .step:disabled {
+  opacity: 0.35;
+}
+
+.cup-sheet .page {
+  flex: none;
+  width: 44px;
+  line-height: 54px;
+  text-align: center;
+}
+
+.prize {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.prize .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--yellow);
+}
+
+.prize b {
+  color: var(--yellow);
+  font: italic 900 21px/1 var(--font);
+}
+
+.prize .news {
+  margin-left: auto;
+  color: var(--cyan);
+}
+
+.second small.offer {
+  color: var(--cyan);
+}
+
+/* ─── Вызов другу ────────────────────────────────────────────────────── */
+
+.duel {
+  display: none;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: auto;
+  padding: 10px 12px;
+  background: var(--tile);
+}
+
+.duel.on {
+  display: flex;
+}
+
+.duel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.duel-head .title {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.duel-head .link {
+  flex: none;
+}
+
+.how {
+  margin-bottom: auto;
+}
+
+.fit.off,
+.how.off,
+.row.off,
+.final.off,
+.standing .line.off {
+  display: none;
+}
+
+.duel .line,
+.duel-results .line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lines .line span:nth-of-type(1) {
+  flex: none;
+  width: 18px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.lines .line span:nth-of-type(2) {
+  overflow: hidden;
+  flex: 1 1 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.lines .line span:nth-of-type(3) {
+  flex: none;
+  width: 80px;
+  text-align: right;
+}
+
+.lines .line.me {
+  color: var(--yellow);
+}
+
+.duel-results .row .go {
+  flex: 1.6 1 0;
+  font-size: 22px;
+}
+
+/* Время пути до сервера в сетевой гонке. */
+.corner .net {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  width: 48px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.corner .net.bad {
+  color: var(--yellow);
+}
+
+/* Заезд на время: оружия нет, без призрака нет и места. */
+.alone .lap {
+  margin-left: 0;
+}
+
+.solo .power,
+.solo .targets,
+.solo .weapon,
+.solo .dumper,
+.alone .place,
+.alone .table {
+  display: none;
+}
+
+/* ─── Профиль ────────────────────────────────────────────────────────── */
+
+.account .panel {
+  width: 480px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.field span {
+  flex: none;
+}
+
+.field input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  background: var(--ink);
+  color: var(--text);
+  font: 600 17px/1 var(--font);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field input:focus {
+  border-color: var(--yellow);
+  outline: none;
+}
+
+.field input.code {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+.field .second {
+  flex: none;
+  height: 40px;
+}
+
+.link-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-box > .second {
+  flex: none;
+}
+
+.link-code {
+  color: var(--yellow);
+  font-size: 32px;
+  letter-spacing: 3px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option.off,
+.second.off,
+.field.off,
+.link-box.off,
+.link-code.off,
+.text.off,
+.choices.off,
+.choice.off,
+.go.off {
+  display: none;
+}
+
+/* ─── Сообщения и загрузка ───────────────────────────────────────────── */
+
+.toast {
+  position: absolute;
+  bottom: calc(22px + var(--bottom));
+  left: 50%;
+  max-width: 92%;
+  padding: 9px 22px;
+  background: var(--ink);
+  font-size: 17px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 0.15s;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.toast.on {
+  opacity: 1;
+}
+
+.toast.good {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.toast.bad {
+  background: #d63a22;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--ink);
+}
+
+.veil.on {
+  display: flex;
+}
+
+.veil .logo {
+  background: none;
+  color: var(--yellow);
+}
+
+/* ─── Телефон ────────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  .pads {
+    display: block;
+  }
+
+  /* Оружие рядом, над ним предмет, под ним тормоз. Кнопки круглые, дорога сквозь них видна. */
+  .weapon {
+    --edge-tint: var(--tint);
+    bottom: calc(86px + var(--bottom));
+    width: 66px;
+    height: 66px;
+  }
+
+  .weapon .face {
+    border: 3px solid var(--edge-tint);
+    border-radius: 33px;
+    background: rgba(24, 26, 31, 0.82);
+    clip-path: none;
+  }
+
+  .weapon .face::before,
+  .speed {
+    display: none;
+  }
+
+  .skid.on {
+    top: calc(118px + var(--top));
+    bottom: auto;
+    left: 50%;
+    display: none;
+    transform: translateX(-50%);
+  }
+
+  .skid.on.busy {
+    display: flex;
+  }
+
+  .weapon .cool {
+    inset: 0;
+    border-radius: 30px;
+  }
+
+  .weapon .icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .weapon .badge {
+    top: -7px;
+    right: -7px;
+    width: 26px;
+    height: 26px;
+  }
+
+  /* Справа от левой кнопки стоят остальные. */
+  .weapon.front .badge {
+    right: auto;
+    left: -7px;
+  }
+
+  .weapon.front {
+    right: calc(100px + var(--right));
+  }
+
+  .weapon.rear {
+    right: calc(18px + var(--right));
+  }
+
+  .weapon.item {
+    right: calc(59px + var(--right));
+    bottom: calc(160px + var(--bottom));
+  }
+
+  .dumper.on {
+    display: flex;
+  }
+
+  .weapon kbd,
+  .weapon kbd.dump,
+  .hints.on,
+  .mouse-only,
+  .teach .keys {
+    display: none;
+  }
+
+  .teach .label {
+    display: block;
+  }
+
+  .weapon[data-state="empty"] .label {
+    display: none;
+  }
+
+  .stats {
+    top: calc(56px + var(--top));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .headline.touch {
+    display: block;
+  }
+
+  .headline.mouse {
+    display: none;
+  }
+}
+
+/* Подсказка по клавишам не ложится на слоты: их клавиши подписаны на самих слотах. */
+@media (max-width: 1300px) {
+  .keys .arm {
+    display: none;
+  }
+}
+
+/* Между скоростью и слотами места нет вовсе: подсказка уходит под броню. */
+@media (max-width: 880px) {
+  .keys {
+    top: calc(48px + var(--top));
+    bottom: auto;
+    height: 36px;
+    gap: 12px;
+  }
+
+  .teach .note {
+    top: calc(90px + var(--top));
+  }
+}
+
+/* Рядом с панелью меню сообщение встаёт под машиной, а не на кнопку. */
+@media (orientation: landscape) {
+  #app:not([data-place="race"]) .toast {
+    left: 30%;
+    max-width: 54%;
+  }
+}
+
+/* Высокий экран: компьютер. Места много, карточки крупнее. */
+@media (min-height: 600px) and (orientation: landscape) {
+  .garage .deck {
+    gap: 16px;
+  }
+
+  .garage .pane,
+  .modules {
+    gap: 12px;
+  }
+
+  .garage .title {
+    font-size: 23px;
+  }
+
+  .garage .text,
+  .garage .caption {
+    font-size: 16px;
+  }
+
+  .garage .card {
+    height: 86px;
+    padding: 14px 10px 0 70px;
+  }
+
+  .garage .card .icon {
+    top: 18px;
+    left: 12px;
+    width: 46px;
+    height: 46px;
+  }
+
+  .garage .card .badge {
+    font-size: 15px;
+  }
+
+  .garage .card .pips {
+    right: 12px;
+    bottom: 13px;
+  }
+
+  .detail {
+    flex: none;
+    min-height: 136px;
+    padding: 14px;
+  }
+
+  .part {
+    min-height: 78px;
+    padding: 8px 14px;
+  }
+
+  .part > .icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .chassis {
+    min-height: 104px;
+  }
+
+  .price {
+    height: 48px;
+  }
+
+  .paint {
+    height: 72px;
+  }
+
+  .track,
+  .cup {
+    min-height: 150px;
+  }
+
+  .track .map {
+    width: 124px;
+    height: 132px;
+  }
+
+  .round {
+    font-size: 16px;
+  }
+
+  .round .map {
+    width: 92px;
+    height: 78px;
+  }
+
+  .score {
+    height: 32px;
+    font-size: 17px;
+  }
+}
+
+/* Низкий экран: телефон боком. */
+/* Рядом с панелью гаража узко: на ярлыке машины остаётся всё, слово «Гараж» уходит. */
+@media (max-width: 760px) {
+  .garage .tag:not(.name) {
+    display: none;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .deck {
+    gap: 7px;
+  }
+
+  .choice-item {
+    height: 30px;
+  }
+
+  .fit,
+  .fit .item {
+    height: 40px;
+  }
+
+  .deck .second {
+    height: 40px;
+  }
+
+  .logo {
+    height: 46px;
+    padding: 0 24px;
+    font-size: 34px;
+    line-height: 46px;
+  }
+
+  .motto {
+    height: 24px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+
+  .tag {
+    padding: 0 16px;
+    font-size: 23px;
+  }
+
+  .go {
+    height: 52px;
+    font-size: 26px;
+  }
+
+  .track,
+  .cup {
+    min-height: 98px;
+    padding-block: 2px;
+  }
+
+  .track .map {
+    height: 88px;
+  }
+
+  .pack {
+    height: 24px;
+  }
+
+  /* На низком экране о покрытии рассказывает вкладка «Гонка», о кубке — его итоги. */
+  .cup .facts,
+  .round .surface {
+    display: none;
+  }
+
+  .sights small {
+    display: none;
+  }
+
+  .round .sights svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .cup {
+    padding-inline: 6px;
+  }
+
+  .rounds {
+    gap: 4px;
+  }
+
+  .pack .title {
+    font-size: 17px;
+  }
+
+  .round {
+    padding: 2px 2px 1px;
+    font-size: 11.5px;
+  }
+
+  .round .map {
+    width: 46px;
+    height: 34px;
+  }
+
+  .score {
+    height: 21px;
+    font-size: 13px;
+  }
+
+  .tab {
+    height: 34px;
+    font-size: 18px;
+  }
+
+  .prize {
+    height: 28px;
+  }
+
+  .go.main {
+    padding: 0 76px 0 12px;
+  }
+
+  .go.main.tight {
+    padding: 0 12px;
+  }
+
+  .go .bars {
+    right: 16px;
+  }
+
+  .go .bars i {
+    width: 16px;
+  }
+
+  .go .long {
+    font-size: 21px;
+  }
+
+  .step {
+    width: 26px;
+  }
+
+  .track {
+    gap: 6px;
+  }
+
+  .track .map {
+    width: 74px;
+  }
+
+  .card {
+    padding-left: 38px;
+  }
+
+  .card .icon {
+    top: 12px;
+    left: 6px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .card .title {
+    font-size: 16px;
+  }
+
+  .price {
+    min-width: 70px;
+    padding: 0 9px;
+  }
+
+  .part {
+    min-height: 48px;
+  }
+
+  .chassis {
+    min-height: 54px;
+  }
+
+  .chassis .state {
+    display: none;
+  }
+
+  .pane {
+    gap: 6px;
+  }
+
+  .standing .place {
+    width: 78px;
+    height: 40px;
+    font-size: 23px;
+    line-height: 40px;
+    clip-path: polygon(12px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+  }
+
+  .standing .place b {
+    font-size: 33px;
+  }
+
+  .standing .lap {
+    gap: 4px;
+    width: 104px;
+    height: 34px;
+    margin-left: -10px;
+    font-size: 15px;
+    line-height: 34px;
+    clip-path: polygon(9px 0, 100% 0, calc(100% - 11px) 100%, 0 100%);
+  }
+
+  .standing .lap b {
+    font-size: 18px;
+  }
+
+  .standing .table {
+    display: none;
+  }
+
+  .corner .map {
+    width: 88px;
+    height: 88px;
+  }
+
+  .corner .time {
+    top: 90px;
+    width: 88px;
+    font-size: 17px;
+  }
+
+  .corner .best {
+    top: 108px;
+    width: 88px;
+    font-size: 12px;
+  }
+
+  .power {
+    gap: 5px;
+    height: 34px;
+    padding: 0 15px;
+  }
+
+  .power .bar,
+  .power .cells {
+    gap: 3px;
+  }
+
+  .power .plate,
+  .power .cell {
+    width: 20px;
+    height: 15px;
+    clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  }
+
+  .power .icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .power .count {
+    width: 29px;
+    font-size: 17px;
+  }
+
+  .note {
+    top: calc(48px + var(--top));
+    font-size: 18px;
+  }
+
+  .grip {
+    top: calc(86px + var(--top));
+  }
+
+  .target .word {
+    font-size: 16px;
+  }
+
+  .target .gauge {
+    width: 62px;
+    height: 10px;
+  }
+
+  .panel {
+    gap: 8px;
+    padding: 12px 18px;
+  }
+
+  .headline {
+    font-size: 28px;
+  }
+
+  .option {
+    height: 36px;
+  }
+
+  .controls .options {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+
+  .controls .option {
+    height: 32px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 14px;
+  }
+
+  .stick-field {
+    height: 84px;
+  }
+
+  .stick-field .stick {
+    bottom: 20px;
+  }
+
+  .stick-read .second {
+    height: 32px;
+  }
+
+  .controls .row .go,
+  .controls .row .second,
+  .camera .row .go,
+  .camera .row .second {
+    height: 38px;
+  }
+
+  .camera .panel {
+    gap: 5px;
+  }
+
+  .camera .headline {
+    display: none;
+  }
+
+  .camera .choice-item {
+    height: 28px;
+    font-size: 14px;
+  }
+
+  .camera .option {
+    height: 28px;
+  }
+
+  .slider {
+    height: 26px;
+  }
+
+  .reach {
+    gap: 4px;
+  }
+
+  .results .line {
+    height: 23px;
+    font-size: 15px;
+  }
+
+  /* На вкладке кубка место оружия занимает прошлый результат: сменить его можно в гараже. */
+  .deck.with-cup .fit {
+    display: none;
+  }
+
+  .past .second {
+    height: 30px;
+  }
+
+  .podium {
+    display: none;
+  }
+
+  .sheet.cup-sheet {
+    padding: 6px;
+  }
+
+  .cup-sheet .panel {
+    gap: 7px;
+    padding: 6px 18px;
+  }
+
+  .mine {
+    width: 104px;
+  }
+
+  .mine b {
+    font-size: 78px;
+  }
+
+  .mine span,
+  .mine em {
+    font-size: 19px;
+  }
+
+  .cup-sheet .line {
+    height: 26px;
+    font-size: 16px;
+  }
+
+  .cup-sheet .line.head {
+    height: 18px;
+  }
+
+  .cup-sheet .tie {
+    font-size: 14px;
+  }
+
+  .cup-sheet .row .go,
+  .cup-sheet .row .second {
+    height: 44px;
+    font-size: 18px;
+  }
+
+  .cup-sheet .row .step {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cup-sheet .page {
+    line-height: 44px;
+  }
+
+  .totals {
+    font-size: 13px;
+  }
+
+  .records {
+    min-height: 148px;
+  }
+
+  .record {
+    height: 34px;
+  }
+
+  .filters {
+    gap: 4px;
+  }
+
+  .filters .choice-item {
+    height: 27px;
+    font-size: 14px;
+  }
+
+  .results.with-cup .headline {
+    font-size: 24px;
+  }
+
+  .results .shots {
+    font-size: 13px;
+  }
+
+  .more {
+    font-size: 13px;
+  }
+
+  /* Раскрытые подробности на низком экране встают на место таблицы и награды. */
+  .detailed .columns,
+  .more[open] ~ .prize {
+    display: none;
+  }
+}
+
+/* Экран выше, чем шире: панель гаража уходит вниз, машина над ней. */
+@media (orientation: portrait) {
+  .deck {
+    --slant: 0px;
+    top: auto;
+    left: 0;
+    width: 100%;
+    padding: 14px calc(14px + var(--right)) calc(14px + var(--bottom)) calc(14px + var(--left));
+  }
+
+  .home .pane {
+    margin-bottom: 0;
+  }
+
+  .garage .pane {
+    min-height: 250px;
+  }
+
+  .podium {
+    display: none;
+  }
+
+  .cup-sheet .panel {
+    padding: 12px;
+  }
+
+  .cup-sheet .columns.stages {
+    align-items: stretch;
+  }
+
+  .cup-sheet .grid {
+    width: 100%;
+  }
+
+  .cup-sheet .grid .line span {
+    width: 48px;
+    overflow: hidden;
+  }
+
+  .logo {
+    height: 52px;
+    font-size: 38px;
+    line-height: 52px;
+  }
+
+  .tags .bars {
+    display: none;
+  }
+
+  .columns {
+    flex-direction: column;
+  }
+
+  .moves,
+  .options {
+    flex: none;
+  }
 }
