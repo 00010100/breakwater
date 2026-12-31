@@ -80,7 +80,7 @@ const share = (values: number[], at: number): number => values.sort((a, b) => a 
 const ms = (v: number): string => v.toFixed(v < 10 ? 2 : 1).replace(".", ",");
 
 async function ride(count: number, tapes: ReadonlyMap<TrackId, Uint8Array<ArrayBuffer>[][]>): Promise<{ load: Load; cpu: number; traffic: number; gap: number }> {
-  const rooms = new Rooms({ kit: readyKit, begin: () => undefined, save: async () => new Map() });
+  const rooms = new Rooms({ kit: readyKit, begin: () => undefined, save: async () => new Map() }, Infinity);
   const tables: { room: Room; track: TrackId; players: Player[] }[] = [];
   for (let i = 0; i < count; i++) {
     const { id: track } = TRACKS[i % TRACKS.length];

@@ -394,6 +394,11 @@ export class Room {
     this.close("later");
   }
 
+  /** Гонка идёт: сервер считает её такты. */
+  get driving(): boolean {
+    return this.live !== null && this.result === null;
+  }
+
   get empty(): boolean {
     return this.present.length === 0;
   }

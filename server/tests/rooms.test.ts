@@ -3,7 +3,7 @@ import type { TrackId } from "../../src/game/content/tracks";
 import { loadPhysics } from "../../src/game/sim/sim";
 import { equalSpec, type FromServer, type Payout, type RoomRules, type RoomView } from "../../src/online/room";
 import { TRACK_KITS } from "../../tests/helpers";
-import { type Entry, type Guest, type Line, type RaceRecord, Room, Rooms, type RoomWorld } from "../rooms";
+import { type Entry, type Guest, type Line, type RaceRecord, MAX_RACING, Room, Rooms, type RoomWorld } from "../rooms";
 import { LOOK } from "./lineup";
 
 beforeAll(loadPhysics);
@@ -459,6 +459,18 @@ describe("все комнаты сервера", () => {
     rooms.update(621_000);
     expect(rooms.find(room.code)).toBeNull();
     for (let i = 0; i < 200; i++) expect(rooms.open(RULES, 0)).not.toBeNull();
+    expect(rooms.open(RULES, 0)).toBeNull();
+    rooms.close();
+  });
+
+  it("пока сервер ведёт предельное число гонок, новую комнату он не открывает", () => {
+    const rooms = new Rooms(fakeWorld());
+    const tables = Array.from({ length: MAX_RACING }, (_, i) => seat(rooms, [`Оля ${i}`, `Іван ${i}`]));
+    tables.slice(1).forEach((t) => go({ ...t, world: fakeWorld() }, 0));
+    // Лобби процессор не занимают.
+    expect(rooms.open(RULES, 0)).not.toBeNull();
+    go({ ...tables[0], world: fakeWorld() }, 0);
+    expect(rooms.load.racing).toBe(MAX_RACING);
     expect(rooms.open(RULES, 0)).toBeNull();
     rooms.close();
   });

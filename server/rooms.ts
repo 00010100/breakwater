@@ -10,6 +10,8 @@ export { type Entry, type Guest, type Line, type RaceRecord, Room, type RoomWorl
 
 const CODE_LENGTH = 6;
 const MAX_ROOMS = 200;
+/** Больше гонок сразу одно ядро с запасом не ведёт: docs/online-0.5.md, раздел «Нагрузка». */
+export const MAX_RACING = 40;
 /** Такт длиннее шага таймера Node, поэтому проверяем вдвое чаще и сами держим ровный ход, мс. */
 const BEAT_MS = 7;
 
@@ -56,14 +58,17 @@ export class Rooms {
   quickTracks: readonly TrackId[] = [];
   private readonly rooms = new Map<string, Room>();
   private readonly world: RoomWorld;
+  private readonly limit: number;
   private timer: NodeJS.Timeout | null = null;
   /** Сервер уходит: кого позвать, когда закроется последняя комната. */
   private drained: (() => void) | null = null;
   private readonly spent = new Recent();
   private readonly late = new Recent();
 
-  constructor(world: RoomWorld) {
+  /** limit — сколько гонок вести сразу. */
+  constructor(world: RoomWorld, limit = MAX_RACING) {
     this.world = world;
+    this.limit = limit;
   }
 
   get leaving(): boolean {
@@ -72,7 +77,7 @@ export class Rooms {
 
   /** Новая комната. null — сервер занят или уходит. */
   open(rules: RoomRules, now = performance.now(), quick = false, saved: { code: string; series: Series } | null = null): Room | null {
-    if (this.drained || this.rooms.size >= MAX_ROOMS) return null;
+    if (this.drained || this.rooms.size >= MAX_ROOMS || this.going >= this.limit) return null;
     // Сохранённый кубок открывается под своим прежним кодом.
     let code = saved?.code ?? randomCode(CODE_LENGTH);
     while (this.rooms.has(code)) code = randomCode(CODE_LENGTH);
@@ -156,10 +161,14 @@ export class Rooms {
     this.drained?.();
   }
 
+  /** Сколько комнат сейчас едет: только они занимают процессор. */
+  private get going(): number {
+    return [...this.rooms.values()].filter((r) => r.driving).length;
+  }
+
   get load(): Load {
     const { spent, late } = this;
-    const racing = [...this.rooms.values()].filter((r) => r.phase === "race").length;
-    return { rooms: this.rooms.size, racing, waiting: this.queue.size, p95: spent.at(0.95), p99: spent.at(0.99), worst: spent.at(1), late95: late.at(0.95), late99: late.at(0.99) };
+    return { rooms: this.rooms.size, racing: this.going, waiting: this.queue.size, p95: spent.at(0.95), p99: spent.at(0.99), worst: spent.at(1), late95: late.at(0.95), late99: late.at(0.99) };
   }
 
   /** Начать замер заново. */

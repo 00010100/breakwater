@@ -10,7 +10,7 @@ export interface Config {
   webDir: string;
   /** Адреса прокси через запятую: только от них сервер принимает адрес игрока в X-Forwarded-For. */
   trustProxy: string;
-  /** Вход через Telegram в браузере: номер и ключ из BotFather, раздел Web Login. Пусто — входа нет. */
+  /** Вход через Telegram в браузере: номер и ключ из BotFather, раздел Login Widget. Пусто — входа нет. */
   loginId: string;
   loginSecret: string;
   /** Адрес игры снаружи, если сервер не узнаёт его из запроса. */

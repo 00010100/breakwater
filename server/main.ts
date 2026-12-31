@@ -37,6 +37,14 @@ const chores = startChores(db);
 await app.listen({ host: config.host, port: config.port });
 console.log(`Сервер Breakwater: http://${config.host}:${config.port}, вход из Telegram ${config.botToken ? "включён" : "выключен"}, вход через Telegram в браузере ${id && secret ? "включён" : "выключен"}`);
 
+// Раз в минуту, пока кто-то едет: далеко ли до предела. То же самое без игроков меряет load.js.
+setInterval(() => {
+  const { racing, p95, late99 } = app.rooms.load;
+  if (racing === 0) return;
+  console.log(`Гонок ${racing}: проход ${p95.toFixed(1)} мс, такт опаздывает не больше чем на ${late99.toFixed(1)} мс`);
+  app.rooms.forget();
+}, 60_000).unref();
+
 let closing = false;
 async function close(): Promise<void> {
   if (closing) process.exit(1);

@@ -545,6 +545,20 @@ function mistake(): void {
   table(["Трасса", "Уровень", "Без ошибки: до ближайшего после 1-го круга, с", "на финише", "место", "С остановкой 2,5 с: после 1-го круга", "на финише", "место", "Отстал и не догнал"], rows);
 }
 
+/** Чистый круг короткой и длинной дорогой, один и тот же водитель. */
+function ways(): void {
+  console.log("### Короткая и длинная дорога, чистый круг, с\n");
+  // Водитель без оружия сворачивает на ветку всегда или никогда.
+  const lap = (kit: Kit, def: CarDef, branch: boolean): number => soloLaps(kit, def, 0.9, 0.95, 2, branch ? 1 : 0)[1];
+  const rows = KITS.flatMap((kit) =>
+    [SHERSHEN, SKAT].map((def) => {
+      const [main, branch] = [lap(kit, def, false), lap(kit, def, true)];
+      return [kit.name, def.name, num(main), num(branch), `${branch < main ? "−" : "+"}${num(Math.abs(branch - main))}`];
+    }),
+  );
+  table(["Трасса", "Машина", "Основная", "Ветка", "Разница"], rows);
+}
+
 /** Кто выигрывает: три игрока разного умения на «Середньо» и «Складно», с предметами. */
 function wins(): void {
   const RACES = 12;
@@ -580,6 +594,6 @@ function wins(): void {
   table(["Трасса", "Уровень", ...players.map(([name]) => name)], rows);
 }
 
-const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, traps, effects, drift, rockets, crates, mistake, wins };
+const SECTIONS = { steer, still, losses, wall, reference, tempo, levels, oil, traps, effects, drift, rockets, crates, mistake, wins, ways };
 const asked = args.filter((a): a is keyof typeof SECTIONS => a in SECTIONS);
 for (const name of asked.length > 0 ? asked : (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[])) SECTIONS[name]();
