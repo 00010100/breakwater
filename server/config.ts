@@ -1,3 +1,5 @@
+import { readSwitches, type Switches } from "./features";
+
 export interface Config {
   databaseUrl: string;
   host: string;
@@ -8,6 +10,13 @@ export interface Config {
   webDir: string;
   /** Адреса прокси через запятую: только от них сервер принимает адрес игрока в X-Forwarded-For. */
   trustProxy: string;
+  /** Вход через Telegram в браузере: номер и ключ из BotFather, раздел Web Login. Пусто — входа нет. */
+  loginId: string;
+  loginSecret: string;
+  /** Адрес игры снаружи, если сервер не узнаёт его из запроса. */
+  publicUrl: string;
+  /** Какие возможности кому видны: features.ts. */
+  switches: Switches;
   /** Без свежей проверенной копии схему базы не менять. На своём компьютере выключено. */
   requireBackup: boolean;
 }
@@ -22,6 +31,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     botToken: (env.TELEGRAM_BOT_TOKEN ?? "").trim(),
     webDir: env.WEB_DIR ?? "",
     trustProxy: env.TRUST_PROXY ?? "",
+    loginId: (env.TELEGRAM_LOGIN_ID ?? "").trim(),
+    loginSecret: (env.TELEGRAM_LOGIN_SECRET ?? "").trim(),
+    publicUrl: (env.PUBLIC_URL ?? "").trim(),
+    switches: readSwitches(env.FEATURES ?? ""),
     requireBackup: env.REQUIRE_BACKUP === "1",
   };
 }

@@ -246,7 +246,7 @@ export class RaceView {
 
   /** Готовит кадр, интерполируя между предыдущим и текущим тактом. */
   update(prev: readonly CarState[], alpha: number, frameSeconds: number, nudges?: readonly Nudge[]): void {
-    const { sim, player } = this.race;
+    const { sim, player, watched = player } = this.race;
     sim.racers.forEach((racer, i) => {
       const a = prev[i];
       const b = racer.car;
@@ -273,14 +273,14 @@ export class RaceView {
         shock: left > 0 ? 0 : fighter.emp,
         harm: harmOf(fighter.armour / fighter.maxArmour, fighter.breach > 0),
       });
-      if (racer !== player) return;
+      if (racer !== watched) return;
       this.debug.update(b, x, y, heading);
       // С простой графикой кадр не дышит, что бы ни стояло в настройках.
       const speed = this.dynamic && this.detail !== "simple" ? Math.hypot(b.vx, b.vy) / racer.def.maxSpeed : null;
       this.rig.rush(speed, fighter.nitro > 0 || fighter.frenzy > 0, frameSeconds);
       this.rig.update(cameraSubject(sim.track, racer, this.drawn[i]), frameSeconds);
     });
-    const me = this.drawn[sim.racers.indexOf(player)];
+    const me = this.drawn[sim.racers.indexOf(watched)];
     const poses = this.rig.horizon ? this.drawn.map((p) => (p === me ? p : this.beforeLens(p))) : this.drawn;
     this.cars.update(this.ghost ? [...poses, ghostPose(this.ghost, me)] : poses, frameSeconds);
     this.drive.update(sim, this.drawn, frameSeconds);
@@ -295,7 +295,7 @@ export class RaceView {
     const { uniforms } = this.materials;
     this.rig.camera.getWorldDirection(uniforms.view.value);
     const lead = this.rig.clearSeconds;
-    uniforms.focus.value.set(me.x, -me.y, me.x + player.car.vx * lead, -(me.y + player.car.vy * lead));
+    uniforms.focus.value.set(me.x, -me.y, me.x + watched.car.vx * lead, -(me.y + watched.car.vy * lead));
   }
 
   /** Соперник у самой камеры закрыл бы машину игрока и дорогу. */
@@ -342,7 +342,8 @@ export class RaceView {
   }
 
   snapCamera(): void {
-    this.rig.snap(cameraSubject(this.race.sim.track, this.race.player));
+    const { sim, player, watched = player } = this.race;
+    this.rig.snap(cameraSubject(sim.track, watched));
   }
 }
 

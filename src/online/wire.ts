@@ -3,7 +3,7 @@ import { type Commands, createCommands } from "../game/sim/types";
 import { ALL_FLAGS, packFlags, packSteer, unpackFlags, unpackSteer } from "./inputs";
 
 // Двоичные сообщения живой гонки: нажатия к серверу и снимки от него.
-// Всё остальное ходит текстом, его описывает duo.ts.
+// Всё остальное ходит текстом, его описывает room.ts.
 
 /** Первый байт сообщения. */
 export const WIRE = { inputs: 1, snapshot: 2 } as const;

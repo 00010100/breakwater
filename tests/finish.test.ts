@@ -19,7 +19,7 @@ function leftBehind(mode: "single" | "cup", free = false, old = false) {
   const profile = new Profile(memoryStore(), free);
   const match = new Match(kit.track, 5, profile.setup, kit.routes);
   const book = new RaceBook();
-  if (old) profile.data.cup = { id: "old-1", rules: 3, level: "normal", started: 0, names: {}, stages: [] };
+  if (old) profile.data.runs.port = { id: "old-1", cup: "port", rules: 3, level: "normal", started: 0, names: {}, stages: [] };
   book.open(profile, { mode, track: kit.id, level: "normal", car: profile.data.car, cup: "old-1" });
   while (!match.last && match.sim.time < 200) {
     // Последний бот ещё едет: закончить раньше времени нельзя.
@@ -60,7 +60,7 @@ describe("последний на трассе", () => {
     expect(book.final).toBe(true);
     expect(book.outcome).toMatchObject({ retired: true, reward: null, cup: { stage: 1, place: 4, gained: 1, total: { points: 1 }, record: null } });
     expect(profile.cupRace).toBe(1);
-    const [stage] = profile.data.cup!.stages;
+    const [stage] = profile.run!.stages;
     expect(stage.order[3]).toBe("player");
     expect(stage.times[3]).toBeNull();
     expect(stage.times.slice(0, 3).every((t) => t !== null)).toBe(true);

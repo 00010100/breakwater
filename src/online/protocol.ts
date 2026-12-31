@@ -1,11 +1,16 @@
 import type { ProfileData } from "../app/profile";
 import type { CarId } from "../game/content/cars";
+import type { CupId } from "../game/content/cups";
 import type { PaintId } from "../game/content/paints";
 import type { LevelId } from "../game/content/rivals";
 import type { TrackId } from "../game/content/tracks";
 import type { CarLevels } from "../game/content/upgrades";
+import type { Feats, Shots } from "../game/shots";
+import type { Features } from "./features";
+import type { LapLine } from "./laps";
+import type { RoomRules, SeriesRow } from "./room";
 
-// Что ходит между игрой и сервером по HTTP. Живой заезд описан в race/.
+// Что ходит между игрой и сервером по HTTP. Живой заезд описан в room.ts.
 
 /** Почему сервер отказал. */
 export type Refusal =
@@ -21,6 +26,8 @@ export type Refusal =
   /** Подпись Telegram не сошлась или устарела. */
   | "bad-signature"
   | "telegram-off"
+  /** Возможность на сервере выключена. */
+  | "off"
   /** Физика или трасса с тех пор изменились. */
   | "old-rules"
   | "busy"
@@ -47,11 +54,20 @@ export interface ServerProfile {
 export interface Me {
   account: Account;
   profile: ServerProfile;
+  /** Что этому игроку видно. */
+  features: Features;
+  /** Начатые сетевые кубки: их можно продолжить тем же составом. */
+  series: SeriesLine[];
+  rating: number;
 }
 
 export interface Health {
   /** Сервер знает токен бота и может проверить вход из Telegram. */
   telegram: boolean;
+  /** Работает «Увійти через Telegram» в обычном браузере. */
+  login: boolean;
+  /** Серверный профиль включён. */
+  profile: boolean;
   /** Версия физики. У игры и сервера она должна совпадать. */
   sim: number;
 }
@@ -64,8 +80,10 @@ export interface RaceTicket {
   track: TrackId;
   /** Сложность соперников: её тоже называет сервер. */
   level: LevelId;
-  /** Номер кубка, в который идёт эта гонка. Обычная гонка — null. */
+  /** Номер серии, в которую идёт эта гонка. Обычная гонка — null. */
   cup: string | null;
+  /** Из какого она кубка. */
+  pack: CupId | null;
   /** Разрешён ли в этой гонке дрифт: сервер повторит её с тем же. */
   drift: boolean;
 }
@@ -155,4 +173,97 @@ export interface AttemptReply {
   /** Своё прежнее время побито. */
   improved: boolean;
   challenge: Challenge;
+}
+
+// ─── История и рекорды ──────────────────────────────────────────────────
+
+/** race и cup — с ботами, остальные сетевые. */
+export const RACE_MODES = ["race", "cup", "room", "quick", "room-cup"] as const;
+export type RaceMode = (typeof RACE_MODES)[number];
+
+/** Строка истории: моя гонка, как её записал сервер. */
+export interface RaceLine {
+  id: string;
+  /** Мс с начала эпохи. */
+  at: number;
+  mode: RaceMode;
+  track: TrackId;
+  level: LevelId;
+  car: CarId;
+  place: number;
+  /** Целые миллисекунды. null — не доехал. */
+  time: number | null;
+  best: number | null;
+  dnf: boolean;
+  reward: number;
+  /** Этап кубка, с 1. */
+  stage: { cup: CupId; number: number } | null;
+  /** На сколько изменился рейтинг. null — гонка была без него. */
+  rating: number | null;
+  /** Люди, с которыми ехал. */
+  people: string[];
+}
+
+export interface RacePage {
+  rows: RaceLine[];
+  /** Откуда читать дальше. null — это всё. */
+  next: string | null;
+}
+
+export interface RaceFilter {
+  mode?: RaceMode;
+  track?: TrackId;
+  car?: CarId;
+  level?: LevelId;
+  cup?: CupId;
+}
+
+export interface RaceDetails extends RaceLine {
+  /** Все участники по местам. */
+  table: { name: string; bot: boolean; me: boolean; car: string; place: number; time: number | null; best: number | null; substitute: boolean }[];
+  laps: LapLine[];
+  shots: Shots | null;
+  feats: Feats | null;
+  /** Гонку проехали на прежних правилах: сравнивать время с нынешним нельзя. */
+  old: boolean;
+}
+
+/** Сетевой кубок: начатый или законченный. */
+export interface SeriesLine {
+  id: string;
+  cup: CupId;
+  code: string;
+  rules: RoomRules;
+  done: number;
+  of: number;
+  over: boolean;
+  /** Мс с начала эпохи. */
+  at: number;
+  /** По местам. */
+  rows: SeriesRow[];
+}
+
+/** Таблица лучших: рейтинг сезона или круги одной трассы. */
+export interface Leaderboard {
+  rows: BoardLine[];
+  /** Моя строка, если она не попала в верх. */
+  mine: BoardLine | null;
+}
+
+export interface BoardLine {
+  place: number;
+  name: string;
+  me: boolean;
+  /** Рейтинг или круг в целых миллисекундах. */
+  value: number;
+  /** Сколько гонок в рейтинге или на чём проехан круг. */
+  note: string;
+}
+
+/** Прогресс из браузера, сохранённый на память: сервер его не проверял. */
+export interface ArchiveLine extends ProfileGist {
+  id: string;
+  at: number;
+  best: Partial<Record<TrackId, number>>;
+  cups: number;
 }

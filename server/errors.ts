@@ -9,6 +9,7 @@ const STATUS: Record<Refusal, number> = {
   "bad-run": 422,
   "bad-signature": 401,
   "telegram-off": 501,
+  off: 501,
   "old-rules": 409,
   busy: 429,
   server: 500,

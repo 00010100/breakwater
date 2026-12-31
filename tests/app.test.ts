@@ -106,7 +106,11 @@ describe("настройки", () => {
     store('{"camera":"track","steering":"drag","debug":false,"trap":"mine","sound":false}');
     expect(loadSettings()).toMatchObject({
       camera: "iso",
-      steering: "drag",
+      // «Слайд» стал стиком, полный руль по-прежнему на 60 px.
+      steering: "stick",
+      feel: "soft",
+      showStick: true,
+      steerNews: false,
       debug: false,
       sound: false,
       quality: "auto",

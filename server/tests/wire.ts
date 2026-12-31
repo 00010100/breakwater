@@ -6,8 +6,8 @@ import { AUTOPILOT } from "../../src/game/content/rivals";
 import { FixedStepLoop } from "../../src/game/sim/loop";
 import { SIM_DT } from "../../src/game/sim/sim";
 import { createCommands } from "../../src/game/sim/types";
-import type { DuoStart } from "../../src/online/duo";
-import { SNAPSHOT_TICKS } from "../../src/online/duo";
+import type { RaceStart } from "../../src/online/room";
+import { SNAPSHOT_TICKS } from "../../src/online/room";
 import type { Kit } from "../../src/online/replay";
 import { unpackInputs } from "../../src/online/wire";
 import { LiveRace } from "../liveRace";
@@ -27,14 +27,20 @@ class Cable {
   private readonly random: () => number;
   private last = 0;
 
-  constructor(delay: number, jitter: number, random: () => number) {
+  /** Какая доля пакетов теряется. TCP присылает их снова, и всё следующее ждёт за ними. */
+  private readonly loss: number;
+
+  constructor(delay: number, jitter: number, loss: number, random: () => number) {
     this.delay = delay;
     this.jitter = jitter;
+    this.loss = loss;
     this.random = random;
   }
 
   send(now: number, open: () => void): void {
-    this.last = Math.max(this.last, now + this.delay + this.random() * this.jitter);
+    // Повтор приходит через путь туда и обратно и ещё немного.
+    const again = this.random() < this.loss ? 2 * this.delay + 30 : 0;
+    this.last = Math.max(this.last, now + this.delay + this.random() * this.jitter + again);
     this.mail.push({ at: this.last, open });
   }
 
@@ -67,11 +73,11 @@ export class Screen {
   private prev: { x: number; y: number }[] = [];
   private drawn: { x: number; y: number }[][] = [];
 
-  constructor(kit: Kit, start: DuoStart, seat: number, live: LiveRace, now: () => number, net: { rtt: number; jitter: number; view: RivalView; pace: number; keys: boolean }) {
+  constructor(kit: Kit, start: RaceStart, seat: number, live: LiveRace, now: () => number, net: { rtt: number; jitter: number; loss: number; view: RivalView; pace: number; keys: boolean }) {
     this.seat = seat;
     const random = seeded(100 + seat);
-    this.up = new Cable(net.rtt / 2, net.jitter, random);
-    this.down = new Cable(net.rtt / 2, net.jitter, random);
+    this.up = new Cable(net.rtt / 2, net.jitter, net.loss, random);
+    this.down = new Cable(net.rtt / 2, net.jitter, net.loss, random);
     this.race = new NetRace(kit.track, start, seat, (bytes) =>
       this.up.send(now(), () => {
         const { first, commands } = unpackInputs(bytes)!;
@@ -121,6 +127,8 @@ export class Screen {
 export interface NetOptions {
   rtt: number;
   jitter?: number;
+  /** Доля потерянных пакетов. */
+  loss?: number;
   view?: RivalView;
   /** Рулят клавишами, а не плавно. */
   keys?: boolean;
@@ -130,12 +138,13 @@ export interface NetOptions {
   meanwhile?: (t: number, screens: Screen[], live: LiveRace) => void;
 }
 
-/** Проехать сетевую гонку целиком. */
-export function rideDuo(kit: Kit, start: DuoStart, { rtt, jitter = rtt * 0.1, view = "now", keys = false, seconds = 200, meanwhile }: NetOptions) {
+/** Проехать сетевую гонку целиком. Люди сидят на первых местах. */
+export function rideNet(kit: Kit, start: RaceStart, { rtt, jitter = rtt * 0.1, loss = 0, view = "now", keys = false, seconds = 200, meanwhile }: NetOptions) {
   const live = new LiveRace(kit, start);
   const truth: { x: number; y: number }[][] = [];
   let now = 0;
-  const screens = [0.72, 0.68].map((pace, seat) => new Screen(kit, start, seat, live, () => now, { rtt, jitter, view, pace, keys }));
+  const people = start.entrants.filter((e) => !e.bot);
+  const screens = people.map((_, seat) => new Screen(kit, start, seat, live, () => now, { rtt, jitter, loss, view, pace: 0.72 - 0.04 * seat, keys }));
   const step = SIM_DT * 1000;
   const waiting: { screen: Screen; at: number; cars: { x: number; y: number }[] }[] = [];
   let bytes = 0;
@@ -147,6 +156,7 @@ export function rideDuo(kit: Kit, start: DuoStart, { rtt, jitter = rtt * 0.1, vi
     if (news) for (const s of screens) s.down.send(now, () => s.race.hear(news));
     if (live.sim.tick % SNAPSHOT_TICKS === 0) {
       live.snapshots().forEach((shot, i) => {
+        if (!shot) return;
         bytes += i === 0 ? shot.length : 0;
         screens[i].down.send(now, () => screens[i].race.receive(shot));
       });

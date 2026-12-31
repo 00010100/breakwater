@@ -2,7 +2,7 @@ import { mapOf, SCHEMES } from "../platform/keymap";
 import type { Place, Session } from "../session";
 import type { Quality, Settings } from "../settings";
 import { CAMERA_NAME, distanceText } from "./cameraSheet";
-import { keyHints } from "./controls";
+import { keyHints, STEERING_NAME } from "./controls";
 import { button, el, icon, setText, sure } from "./dom";
 import { ICONS } from "./icons";
 
@@ -92,13 +92,13 @@ export class Sheet {
     button("second", ask, "У гараж", actions.garage);
   }
 
-  /** who — чей сейчас прогресс. armed — что стоит на машине. */
-  sync(s: Settings, who: string, armed: readonly [string, string]): void {
+  /** who — чей сейчас прогресс. armed — что стоит на машине. touch — клавиатуры нет. */
+  sync(s: Settings, who: string, armed: readonly [string, string], touch: boolean): void {
     setText(this.hints, keyHints(mapOf(s.keys), ...armed).map(([keys, text]) => `${keys.join(" ")} ${text}`).join(" · "));
     setText(this.rows.account, who);
     setText(this.rows.free, s.free ? "Увімкнено" : "Вимкнено");
     setText(this.rows.sound, s.sound ? "Увімкнено" : "Вимкнено");
-    setText(this.rows.controls, SCHEMES.find((q) => q.id === s.keys.scheme)!.name);
+    setText(this.rows.controls, touch ? STEERING_NAME[s.steering] : SCHEMES.find((q) => q.id === s.keys.scheme)!.name);
     setText(this.rows.drift, s.drift ? "Увімкнено" : "Вимкнено");
     setText(this.rows.camera, `${CAMERA_NAME[s.camera]}${s.camera === "chase" && s.distance !== 1 ? ` ${distanceText(s.distance)}` : ""}`);
     setText(this.rows.quality, QUALITY[s.quality]);

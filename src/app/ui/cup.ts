@@ -2,7 +2,8 @@ import { type CarId, CARS, carOf } from "../../game/content/cars";
 import { assignPaints, LIVERIES } from "../../game/content/paints";
 import { type LevelId, LEVELS, levelOf, PLAYER, RIVALS } from "../../game/content/rivals";
 import { trackInfo } from "../../game/content/tracks";
-import { bestCup, carOfCup, CUP_POINTS, CUP_TRACKS, type CupRecord, type CupRow, type CupState, placeIn, pointsIn, retireCounts, rowsOf, type Tie, tieOf, timeOf } from "../../game/cup";
+import { CUPS, type CupId, cupDef } from "../../game/content/cups";
+import { bestCup, carOfCup, CUP_POINTS, type CupRecord, type CupRow, type CupState, placeIn, pointsIn, retireCounts, rowsOf, type Tie, tieOf, timeOf } from "../../game/cup";
 import type { Profile } from "../profile";
 import { button, Choice, el, icon, setText } from "./dom";
 import { cssColor, dateText, formatTime, pointsText } from "./format";
@@ -64,6 +65,7 @@ export class CupSheet {
   private view: View | null = null;
   private page = 0;
   private level: LevelId | typeof ALL = ALL;
+  private pack: CupId | typeof ALL = ALL;
   private car: CarId | typeof ALL | typeof MIXED = ALL;
   private shownAt = 0;
 
@@ -135,7 +137,7 @@ export class CupSheet {
     this.card.textContent = "";
     this.card.className = `panel ${view.kind}`;
     if (view.kind === "history") this.drawHistory();
-    else if (view.stages) this.drawStages(view.kind === "final" ? view.record : this.profile().data.cup);
+    else if (view.stages) this.drawStages(view.kind === "final" ? view.record : this.profile().run);
     else if (view.kind === "final") this.drawFinal(view);
     else this.drawTable();
   }
@@ -180,12 +182,13 @@ export class CupSheet {
     this.actions.newCup();
   }
 
-  private prizeText({ prize }: CupRecord): string {
+  private prizeText({ prize, cup }: CupRecord): string {
     if (this.profile().free) return "Тренування: без призів і рекордів";
-    const name = `ліврея «${LIVERIES[1].name}»`;
+    const livery = LIVERIES.find((l) => l.cup === cup)!;
+    const name = `ліврея «${livery.name}»`;
     if (prize === "granted") return `Приз за кубок: ${name}. Видано, чекає в гаражі`;
     if (prize === "owned") return `Приз за кубок: ${name}. Вона в тебе вже є`;
-    return this.profile().data.liveries.includes(LIVERIES[1].id) ? "Приз за кубок дають лише за 1 місце" : `Приз за 1 місце: ${name}. Цього разу без призу`;
+    return this.profile().data.liveries.includes(livery.id) ? "Приз за кубок дають лише за 1 місце" : `Приз за 1 місце: ${name}. Цього разу без призу`;
   }
 
   private podium(parent: HTMLElement, { order, names }: CupRecord): void {
@@ -211,9 +214,10 @@ export class CupSheet {
         el("span", "", row, text);
       });
     };
-    line("line head", ["", "місце / очки", ...CUP_TRACKS.map((id) => trackInfo(id).name), "Очки"]);
+    const { tracks } = cupDef(cup.cup);
+    line("line head", ["", "місце / очки", ...tracks.map((id) => trackInfo(id).name), "Очки"]);
     rows.forEach(({ id, places, points }, i) => {
-      const cells = CUP_TRACKS.map((_, s) => (places[s] ? `${places[s]} / ${CUP_POINTS[places[s] - 1]}` : "–"));
+      const cells = tracks.map((_, s) => (places[s] ? `${places[s]} / ${CUP_POINTS[places[s] - 1]}` : "–"));
       line(id === PLAYER.id ? "line me" : "line", [String(i + 1), cup.names[id] ?? id, ...cells, String(points)], this.color(id));
     });
   }
@@ -223,7 +227,7 @@ export class CupSheet {
     if (!cup) return;
     this.head("Деталі етапів", "ended" in cup ? this.about(cup as CupRecord) : levelOf(cup.level).name);
     const body = el("div", "columns stages", this.card);
-    CUP_TRACKS.forEach((track, i) => {
+    cupDef(cup.cup).tracks.forEach((track, i) => {
       const root = el("div", "stage", body);
       el("div", "title", root, `${i + 1}. ${trackInfo(track).name}`);
       const stage = cup.stages[i];
@@ -243,9 +247,10 @@ export class CupSheet {
   // ─── Начатая серия ────────────────────────────────────────────────────
 
   private drawTable(): void {
-    const { cup } = this.profile().data;
+    const cup = this.profile().run;
     if (!cup) return this.hide();
-    this.head(`Кубок: пройдено ${cup.stages.length}/${CUP_TRACKS.length}`, levelOf(cup.level).name);
+    const { name, tracks } = cupDef(cup.cup);
+    this.head(`${name}: пройдено ${cup.stages.length}/${tracks.length}`, levelOf(cup.level).name);
     this.grid(this.card, cup, this.profile().cupRows);
     el("div", "text", this.card, retireCounts(cup) ? RULE : `${RULE_BASE}.`);
     this.foot([["Назад", () => this.close()], ["Деталі етапів", () => this.go({ kind: "table", stages: true })]]);
@@ -259,8 +264,9 @@ export class CupSheet {
     const { cups, cupsDone, cupsWon, podiums } = profile.data;
     const head = this.head("Історія кубків", "");
     el("b", "mark", head, profile.free ? "Тренування" : this.online() ? "На сервері" : "На цьому пристрої");
+    const pack = this.pack === ALL ? profile.data.pack : this.pack;
     const level = this.level === ALL ? (cups[0]?.level ?? profile.data.level) : this.level;
-    const best = bestCup(cups, PLAYER.id, level);
+    const best = bestCup(cups, PLAYER.id, level, pack);
     const totals = el("div", "totals", card);
     const total = (text: string, value: string) => {
       const node = el("span", "", totals, `${text} `);
@@ -269,7 +275,7 @@ export class CupSheet {
     total("Кубків", String(cupsDone));
     total("Перемог", String(cupsWon));
     total("Подіумів", String(podiums));
-    total(`Найкращий, ${levelOf(level).name.toLowerCase()}`, best ? `${placeIn(best, PLAYER.id)} місце, ${pointsText(pointsIn(best, PLAYER.id))}` : "ще немає");
+    total(`Найкращий у «${cupDef(pack).name}», ${levelOf(level).name.toLowerCase()}`, best ? `${placeIn(best, PLAYER.id)} місце, ${pointsText(pointsIn(best, PLAYER.id))}` : "ще немає");
 
     const filters = el("div", "filters", card);
     const pick = <T extends string>(label: string, options: readonly { id: T; name: string }[], now: T, set: (id: T) => void) => {
@@ -279,20 +285,21 @@ export class CupSheet {
         this.go({ kind: "history" });
       }).sync(now);
     };
+    if (CUPS.length > 1) pick<CupId | typeof ALL>("Кубок", [{ id: ALL, name: "Усі кубки" }, ...CUPS.map(({ id, name }) => ({ id, name }))], this.pack, (id) => (this.pack = id));
     pick<LevelId | typeof ALL>("Складність", [{ id: ALL, name: "Усі рівні" }, ...LEVELS], this.level, (id) => (this.level = id));
     pick<string>("Авто", [{ id: ALL, name: "Усі авто" }, ...CARS.map(({ id, name }) => ({ id, name })), { id: MIXED, name: "Різні" }], this.car, (id) => (this.car = id));
 
-    const found = cups.filter((r) => (this.level === ALL || r.level === this.level) && (this.car === ALL || (carOfCup(r) ?? MIXED) === this.car));
+    const found = cups.filter((r) => (this.pack === ALL || r.cup === this.pack) && (this.level === ALL || r.level === this.level) && (this.car === ALL || (carOfCup(r) ?? MIXED) === this.car));
     const pages = Math.max(1, Math.ceil(found.length / PAGE));
     this.page = Math.min(this.page, pages - 1);
     const list = el("div", "records", card);
     for (const r of found.slice(this.page * PAGE, (this.page + 1) * PAGE)) {
       const row = button("record", list, "", () => this.go({ kind: "final", record: r, stages: false, back: true, pay: null }));
       const place = placeIn(r, PLAYER.id);
-      for (const text of [dateText(r.ended), levelOf(r.level).name, carText(r)]) el("span", "", row, text);
+      for (const text of [dateText(r.ended), cupDef(r.cup).name, levelOf(r.level).name, carText(r)]) el("span", "", row, text);
       // Единственный кубок на своём уровне сравнивать не с чем.
-      const rivals = cups.filter((c) => c.level === r.level && c.rules === r.rules);
-      const tag = [r === cups[0] ? "Останній" : "", rivals.length > 1 && r === bestCup(rivals, PLAYER.id, r.level, r.rules) ? "Найкращий" : ""].filter(Boolean).join(" · ");
+      const rivals = cups.filter((c) => c.cup === r.cup && c.level === r.level && c.rules === r.rules);
+      const tag = [r === cups[0] ? "Останній" : "", rivals.length > 1 && r === bestCup(rivals, PLAYER.id, r.level, r.cup, r.rules) ? "Найкращий" : ""].filter(Boolean).join(" · ");
       el("em", "", row, tag || (r.restored ? "Відновлено" : ""));
       el("b", "", row, `${place} місце · ${pointsText(pointsIn(r, PLAYER.id))}`);
     }
@@ -327,7 +334,7 @@ export class CupSheet {
   }
 
   private about(record: CupRecord): string {
-    return [dateText(record.ended), levelOf(record.level).name, carText(record)].join(" · ");
+    return [cupDef(record.cup).name, dateText(record.ended), levelOf(record.level).name, carText(record)].join(" · ");
   }
 
   private foot(plain: readonly (readonly [string, () => void])[], main: readonly [string, () => void] | null = null): HTMLElement {

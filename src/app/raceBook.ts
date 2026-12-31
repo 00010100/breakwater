@@ -2,7 +2,7 @@ import { type CarId, carOf } from "../game/content/cars";
 import { REWARDS } from "../game/content/economy";
 import { DEFAULT_LEVEL, type LevelId, PLAYER } from "../game/content/rivals";
 import type { TrackId } from "../game/content/tracks";
-import { CUP_POINTS, CUP_TRACKS, type CupRecord } from "../game/cup";
+import { CUP_POINTS, type CupRecord } from "../game/cup";
 import type { Match } from "../game/match";
 import type { Offer, Profile } from "./profile";
 import { MODULE_NAME, PART_NAME, roman } from "./ui/words";
@@ -121,7 +121,7 @@ export class RaceBook {
         news: mine ? `Відкрито: ${MODULE_NAME.mine}` : "",
         offer: offerText(profile, profile.offer),
         cup,
-        onward: round === null ? "Реванш" : this.next(round),
+        onward: round === null ? "Реванш" : this.next(profile, round),
         retired: false,
       };
     });
@@ -144,14 +144,14 @@ export class RaceBook {
       news: "",
       offer: offerText(profile, profile.offer),
       cup: counts ? this.stage(profile, round, match, before) : null,
-      onward: round === null ? "Реванш" : counts ? this.next(round) : "Ще раз",
+      onward: round === null ? "Реванш" : counts ? this.next(profile, round) : "Ще раз",
       retired: true,
     };
     return counts;
   }
 
-  private next(round: number): string {
-    return round === CUP_TRACKS.length - 1 ? "Підсумки кубка" : "Наступний етап";
+  private next({ cupTracks }: Profile, round: number): string {
+    return round === cupTracks.length - 1 ? "Підсумки кубка" : "Наступний етап";
   }
 
   /** Места команд в кубке сейчас, с 1. */
@@ -169,7 +169,7 @@ export class RaceBook {
     const mine = rows.findIndex((r) => r.id === PLAYER.id);
     return {
       stage: round + 1,
-      stages: CUP_TRACKS.length,
+      stages: profile.cupTracks.length,
       place: order.indexOf(PLAYER.id) + 1,
       gained: gain(PLAYER.id),
       total: { place: mine + 1, points: rows[mine].points },

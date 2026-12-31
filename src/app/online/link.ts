@@ -1,4 +1,4 @@
-import type { FromPlayer, FromServer } from "../../online/duo";
+import type { FromPlayer, FromServer } from "../../online/room";
 
 /** Паузы между попытками вернуться, мс. Последняя повторяется. */
 const RETRY_MS = [250, 500, 1000, 2000, 3000];

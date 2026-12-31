@@ -57,6 +57,8 @@ export interface RacerEntry {
   grid: GridSlot;
   /** Модули. Если не указаны, ракета и масло. */
   loadout?: Loadout;
+  /** Машина умеет дрифтовать. Не указано — как у всей гонки. */
+  drift?: boolean;
 }
 
 /** Чем кончилось воздействие и какую долю хода оно сняло сразу. */
@@ -152,7 +154,7 @@ export class Racer {
     this.id = entry.id;
     this.def = entry.def;
     this.fighter = new Fighter(entry.loadout ?? { front: ROCKET, rear: TRAPS.oil }, entry.def.armour);
-    this.drift = new Drift(drift);
+    this.drift = new Drift(entry.drift ?? drift);
 
     const { mass, length, width } = this.def;
     this.inertia = (mass * (length * length + width * width)) / 12;

@@ -19,8 +19,11 @@ function print(data: unknown): string {
 /** Всё, от чего зависит время круга. Вид, названия и окружение сюда не входят. */
 const roadOf = ({ points, branches, gates, strips, grid }: TrackDef) => ({ points, branches, gates, strips, grid });
 
+/** Отпечаток дороги: на другой геометрии время не сравнить. */
+export const roadPrint = (track: TrackDef): string => print(roadOf(track));
+
 /** Версия условий испытания: физика, дорога и машина с деталями. */
 export const rulesOf = (track: TrackDef, car: CarDef): string => {
   const { name: _, ...drives } = car;
-  return `${SIM_VERSION}.${print(roadOf(track))}.${print(drives)}`;
+  return `${SIM_VERSION}.${roadPrint(track)}.${print(drives)}`;
 };

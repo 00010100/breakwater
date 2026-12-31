@@ -1,10 +1,9 @@
 import type { CarId } from "./content/cars";
 import type { LevelId } from "./content/rivals";
-import { type TrackId, TRACKS } from "./content/tracks";
 import balance from "./content/balance.json";
+import { type CupId, cupDef } from "./content/cups";
+import type { TrackId } from "./content/tracks";
 
-/** Кубок: три гонки подряд, по одной на каждой трассе. */
-export const CUP_TRACKS: readonly TrackId[] = TRACKS.map((t) => t.id);
 /** Очки за место в гонке. */
 export const CUP_POINTS: readonly number[] = balance.cup.pointsByPlace;
 /**
@@ -29,6 +28,8 @@ export interface CupStage {
 /** Начатый кубок. */
 export interface CupState {
   id: string;
+  /** Какой это кубок. */
+  cup: CupId;
   rules: number;
   /** Сложность соперников: одна на все три гонки. */
   level: LevelId;
@@ -111,17 +112,17 @@ export const placeIn = ({ order }: Pick<CupRecord, "order">, id: string): number
 export const pointsIn = ({ order, points }: Pick<CupRecord, "order" | "points">, id: string): number => points[order.indexOf(id)];
 
 /** Сумма времени трёх законченных гонок. Не доехал хоть раз — Infinity: DNF быстрым временем не бывает. */
-export function totalTime({ stages }: Pick<CupState, "stages">, id: string): number {
+export function totalTime({ stages, cup }: Pick<CupState, "stages" | "cup">, id: string): number {
   let sum = 0;
   for (const stage of stages) sum += timeOf(stage, id) ?? Infinity;
-  return stages.length === CUP_TRACKS.length ? sum : Infinity;
+  return stages.length === cupDef(cup).tracks.length ? sum : Infinity;
 }
 
-/** Лучший кубок команды id среди одной сложности и одних правил: место, потом очки, потом время. */
-export function bestCup(records: readonly CupRecord[], id: string, level: LevelId, rules = CUP_RULES): CupRecord | null {
+/** Лучший результат команды id в этом кубке среди одной сложности и одних правил: место, потом очки, потом время. */
+export function bestCup(records: readonly CupRecord[], id: string, level: LevelId, cup: CupId, rules = CUP_RULES): CupRecord | null {
   let best: CupRecord | null = null;
   for (const r of records) {
-    if (r.level !== level || r.rules !== rules) continue;
+    if (r.cup !== cup || r.level !== level || r.rules !== rules) continue;
     if (!best || compare(r, best, id) < 0) best = r;
   }
   return best;
@@ -135,7 +136,7 @@ function compare(a: CupRecord, b: CupRecord, id: string): number {
   return ta === tb ? 0 : ta - tb;
 }
 
-/** Машина на все три гонки. null — разные или не сохранились. */
+/** Машина на все гонки кубка. null — разные или не сохранились. */
 export function carOfCup({ stages }: Pick<CupState, "stages">): CarId | null {
   const [first] = stages;
   return first && stages.every((s) => s.car === first.car) ? first.car : null;

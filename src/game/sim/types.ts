@@ -65,6 +65,8 @@ export interface LapRecord {
   strips: number;
   /** Возвраты на трассу. */
   returns: number;
+  /** Проехан в одиночку и с ускорением за это: в рекорд не идёт. */
+  eased: boolean;
 }
 
 export interface RaceState {

@@ -5,7 +5,7 @@ import { SIM_DT, type Simulation } from "../../game/sim/sim";
 import type { Racer } from "../../game/sim/racer";
 import type { Track } from "../../game/sim/track";
 import { type Commands, createCommands, noPresses, type SimEvent, type WorldEvent } from "../../game/sim/types";
-import { buildDuo, type DuoNews, type DuoStart, SNAPSHOT_TICKS } from "../../online/duo";
+import { buildRace, INPUT_TICKS, type RaceNews, type RaceStart, SNAPSHOT_TICKS } from "../../online/room";
 import { roundSteer } from "../../online/inputs";
 import { type Driven, NO_MARGIN, packInputs, readHead, StateReader } from "../../online/wire";
 
@@ -76,7 +76,11 @@ export class NetRace implements RaceLike {
   private readonly mine = new Map<number, Commands>();
   private driven: Driven[];
   private fresh: Uint8Array | null = null;
-  private news: DuoNews[] = [];
+  private news: RaceNews[] = [];
+  /** Нажатия, которые ещё не ушли: несколько тактов едут одним письмом. */
+  private batch: { first: number; commands: Commands[] } | null = null;
+  /** За кем смотрит камера после своего финиша. null — за собой. */
+  private watching: number | null = null;
   /** Свои выстрелы, уже показанные до ответа сервера. */
   private shown: { type: string; tick: number }[] = [];
   /** Недавний худший запас нажатий, такты. */
@@ -89,11 +93,12 @@ export class NetRace implements RaceLike {
   private seen: { tick: number; poses: Pose[] }[] = [];
   private pastTick = 0;
 
-  constructor(track: Track, start: DuoStart, seat: number, send: (inputs: Uint8Array<ArrayBuffer>) => void) {
+  /** seat — номер машины этого игрока в заезде. */
+  constructor(track: Track, start: RaceStart, seat: number, send: (inputs: Uint8Array<ArrayBuffer>) => void) {
     this.n = start.n;
     this.seat = seat;
     this.send = send;
-    ({ sim: this.sim, teams: this.teams } = buildDuo(track, start));
+    ({ sim: this.sim, teams: this.teams } = buildRace(track, start));
     // Себя игрок видит как «Ти», как в гонке с ботами.
     this.teams = this.teams.map((t, i) => (i === seat ? { ...t, name: "Ти" } : t));
     this.commands = this.sim.racers.map(createCommands);
@@ -103,6 +108,31 @@ export class NetRace implements RaceLike {
 
   get player(): Racer {
     return this.sim.racers[this.seat];
+  }
+
+  /** На кого смотрит камера. */
+  get watched(): Racer {
+    return this.sim.racers[this.watching ?? this.seat];
+  }
+
+  /** После финиша посмотреть на следующего из тех, кто ещё едет. false — смотреть не на кого. */
+  watchNext(): boolean {
+    const { racers } = this.sim;
+    const from = this.watching ?? this.seat;
+    const next = racers.map((_, i) => (from + 1 + i) % racers.length).find((i) => i !== this.seat && racers[i].race.finish === null);
+    if (next === undefined) return false;
+    this.watching = next;
+    return true;
+  }
+
+  /** Имя того, на кого смотрим. null — на себя. */
+  get watchedName(): string | null {
+    return this.watching === null ? null : this.teams[this.watching].name;
+  }
+
+  /** Кроме меня все уже доехали. */
+  get last(): boolean {
+    return this.player.race.finish === null && this.sim.racers.every((r) => r === this.player || r.race.finish !== null);
   }
 
   /** Мою машину сейчас ведёт автопилот сервера. */
@@ -115,7 +145,7 @@ export class NetRace implements RaceLike {
     this.fresh = snapshot;
   }
 
-  hear(news: DuoNews): void {
+  hear(news: RaceNews): void {
     this.news.push(news);
   }
 
@@ -201,11 +231,26 @@ export class NetRace implements RaceLike {
     if (mine) {
       const pressed = { ...mine, steer: roundSteer(mine.steer) };
       this.mine.set(tick, pressed);
-      this.send(packInputs(tick, [pressed]));
+      this.dispatch(tick, pressed);
     }
     this.steer(tick);
     sim.step(this.commands);
     this.pickEvents();
+  }
+
+  /** Письма уходят 30 раз в секунду. Одноразовое нажатие своей очереди не ждёт: ему важен каждый такт. */
+  private dispatch(tick: number, pressed: Commands): void {
+    const { batch } = this;
+    // Часы переставили, и такты пошли не подряд.
+    if (batch && batch.first + batch.commands.length !== tick) this.flush();
+    this.batch ??= { first: tick, commands: [] };
+    this.batch.commands.push(pressed);
+    if (this.batch.commands.length >= INPUT_TICKS || pressed.fire || pressed.trap || pressed.boost || pressed.dump || pressed.reset) this.flush();
+  }
+
+  private flush(): void {
+    if (this.batch) this.send(packInputs(this.batch.first, this.batch.commands));
+    this.batch = null;
   }
 
   private get lastSeen(): number {

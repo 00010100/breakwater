@@ -110,7 +110,7 @@ describe("настройки этого устройства", () => {
     expect(loadSettings().keysNews).toBe(false);
     data.set("breakwater.settings", JSON.stringify({ races: 5, steering: "drag", cameraSet: 2, camera: "chase" }));
     const s = loadSettings();
-    expect(s).toMatchObject({ keysNews: true, keys: DEFAULT_KEYS, steering: "drag", camera: "chase", races: 5 });
+    expect(s).toMatchObject({ keysNews: true, keys: DEFAULT_KEYS, steering: "stick", camera: "chase", races: 5 });
     // Закрыл игру, не прочитав: скажем в следующий раз.
     saveSettings(s);
     expect(loadSettings().keysNews).toBe(true);

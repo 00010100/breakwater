@@ -2,7 +2,7 @@ import { buildRoutes } from "../src/game/ai/route";
 import type { CarId } from "../src/game/content/cars";
 import { carOf } from "../src/game/content/cars";
 import type { LevelId } from "../src/game/content/rivals";
-import { type TrackId, trackInfo } from "../src/game/content/tracks";
+import { type TrackId, trackInfo, TRACKS } from "../src/game/content/tracks";
 import { type CarLevels, type SetupSpec, setupOf, tuneCar } from "../src/game/content/upgrades";
 import { loadPhysics } from "../src/game/sim/sim";
 import { buildTrack } from "../src/game/sim/track";
@@ -30,6 +30,17 @@ export function kitOf(id: TrackId): Promise<Kit> {
   }
   return kit;
 }
+
+const ready = new Map<TrackId, Kit>();
+
+/** Собрать все трассы заранее: первая комната на каждой не должна останавливать чужие гонки. */
+export async function loadKits(): Promise<void> {
+  await loadPhysics();
+  await Promise.all(TRACKS.map(async ({ id }) => ready.set(id, await kitOf(id))));
+}
+
+/** Собранная трасса. Только после loadKits. */
+export const readyKit = (id: TrackId): Kit => ready.get(id)!;
 
 /** null — запись не читается или машина не доехала. */
 export async function runJob<J extends Job>(job: J): Promise<JobResult<J> | null> {

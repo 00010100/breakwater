@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClickGuard } from "../src/app/platform/clickGuard";
 import { BrowserInput } from "../src/app/platform/input";
 import { PRESETS } from "../src/app/platform/keymap";
+import { steerOf, TRAVELS } from "../src/app/platform/stick";
 import { createCommands } from "../src/game/sim/types";
 
 /** Экран телефона 667 × 375: canvas на весь экран, кнопки там же, где в style.css. */
@@ -313,6 +314,117 @@ describe("нарисованные кнопки руля", () => {
     touch("pointerdown", 3, ...middle(FIRE));
     expect(read()).toMatchObject({ steer: 1, brake: true, fire: true, trap: false });
     expect(read()).toMatchObject({ steer: 1, brake: true, fire: false });
+  });
+});
+
+describe("стик", () => {
+  const ZONE = { left: 20, right: 280, top: 94, bottom: 361, width: 260, height: 267 };
+  let captured: number[];
+  beforeEach(() => {
+    captured = [];
+    canvas = Object.assign(element({ left: 0, right: SCREEN.width, top: 0, bottom: SCREEN.height, ...SCREEN }), { setPointerCapture: (id: number) => captured.push(id) });
+    input = new BrowserInput(
+      canvas,
+      "stick",
+      { fire: element(FIRE), trap: element(TRAP), boost: element(BOOST), brake: element(BRAKE) },
+      { left: element(LEFT), right: element(RIGHT), zone: element(ZONE) },
+    );
+  });
+
+  it("мёртвая зона 10 %, дальше кривая из документа, на полном ходу ровно единица", () => {
+    for (const [x, steer] of [[0, 0], [0.1, 0], [-0.1, 0], [1, 1], [-1, -1], [1.4, 1]]) expect(steerOf(x)).toBeCloseTo(steer, 9);
+    for (const x of [0.2, 0.5, 0.8]) {
+      expect(steerOf(x)).toBeCloseTo(((x - 0.1) / 0.9) ** 1.25, 9);
+      expect(steerOf(-x)).toBeCloseTo(-steerOf(x), 9);
+    }
+  });
+
+  it("нейтраль там, где лёг палец, вертикаль руль не меняет, три чувствительности", () => {
+    for (const [feel, travel] of Object.entries(TRAVELS)) {
+      input.stick.feel = feel as keyof typeof TRAVELS;
+      for (const [x, y] of [[90, 120], [200, 340]]) {
+        touch("pointerdown", 1, x, y);
+        expect(read().steer).toBe(0);
+        touch("pointermove", 1, x, y - 60);
+        expect(read().steer).toBe(0);
+        touch("pointermove", 1, x + travel, y);
+        expect(read().steer).toBe(1);
+        touch("pointermove", 1, x + travel * 3, y);
+        touch("pointermove", 1, x - travel / 2, y);
+        expect(read().steer).toBeCloseTo(steerOf(-0.5), 9);
+        touch("pointerup", 1, x - travel / 2, y);
+        expect(read().steer).toBe(0);
+      }
+    }
+    expect(captured).toHaveLength(6);
+  });
+
+  it("начинается только в своей части экрана, второй палец его не перехватывает", () => {
+    for (const [x, y] of [[100, 50], [300, 200], [10, 200], [100, 370]]) {
+      touch("pointerdown", 1, x, y);
+      touch("pointermove", 1, x + 60, y);
+      expect(read()).toMatchObject({ steer: 0, brake: false });
+      touch("pointerup", 1, x + 60, y);
+    }
+    touch("pointerdown", 1, 100, 200);
+    touch("pointermove", 1, 160, 200);
+    touch("pointerdown", 2, 120, 250);
+    touch("pointermove", 2, 40, 250);
+    touch("pointerup", 2, 40, 250);
+    expect(read().steer).toBe(1);
+  });
+
+  it("у края экрана полный руль набирается на том, что осталось, а у самой кромки стик об этом говорит", () => {
+    touch("pointerdown", 1, 50, 200);
+    touch("pointermove", 1, 0, 200);
+    expect(read().steer).toBe(-1);
+    touch("pointerup", 1, 0, 200);
+    touch("pointerdown", 1, 24, 200);
+    expect(input.stick.state!.cramped).toBe(false);
+    touch("pointermove", 1, 0, 200);
+    expect(read().steer).toBe(-1);
+    // Вправо ход обычный.
+    touch("pointermove", 1, 24 + 24, 200);
+    expect(read().steer).toBeCloseTo(steerOf(0.5), 9);
+    touch("pointerup", 1, 48, 200);
+    ZONE.left = 0;
+    touch("pointerdown", 1, 6, 200);
+    ZONE.left = 20;
+    expect(input.stick.state!.cramped).toBe(true);
+  });
+
+  it("руль, тормоз и выстрел вместе, а палец руля на чужих кнопках ничего не нажимает", () => {
+    touch("pointerdown", 1, 100, 200);
+    touch("pointermove", 1, 160, 200);
+    touch("pointerdown", 2, ...middle(BRAKE));
+    touch("pointerdown", 3, ...middle(FIRE));
+    expect(read()).toMatchObject({ steer: 1, brake: true, fire: true });
+    touch("pointerup", 2, ...middle(BRAKE));
+    touch("pointerup", 3, ...middle(FIRE));
+    touch("pointermove", 1, ...middle(BOOST));
+    touch("pointermove", 1, middle(BOOST)[0], middle(BOOST)[1] + 60);
+    touch("pointerup", 1, ...middle(FIRE));
+    expect(read()).toMatchObject({ steer: 0, brake: false, fire: false, trap: false, boost: false, dump: false });
+  });
+
+  it("потеря фокуса, поворот экрана, пауза и отнятый палец сразу отпускают руль", () => {
+    const losses = [
+      () => page.dispatchEvent(new Event("blur")),
+      () => page.dispatchEvent(new Event("orientationchange")),
+      () => ((input.active = false), (input.active = true)),
+      () => touch("pointercancel", 1, 160, 200),
+      () => touch("lostpointercapture", 1, 160, 200),
+    ];
+    for (const lose of losses) {
+      touch("pointerdown", 1, 100, 200);
+      touch("pointermove", 1, 160, 200);
+      expect(read().steer).toBe(1);
+      lose();
+      expect(read().steer).toBe(0);
+      expect(input.stick.held).toBe(false);
+      touch("pointermove", 1, 170, 200);
+      expect(read().steer).toBe(0);
+    }
   });
 });
 

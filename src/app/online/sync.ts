@@ -1,6 +1,8 @@
 import { toBase64 } from "../../online/inputs";
 import { applyOp, type Op } from "../../online/ops";
 import { SIM_VERSION } from "../../online/rules";
+import type { CupId } from "../../game/content/cups";
+import type { TrackId } from "../../game/content/tracks";
 import type { Me, RaceReward, RaceTape, RaceTicket, ServerProfile } from "../../online/protocol";
 import { Profile, repairProfile } from "../profile";
 import type { Store } from "../store";
@@ -14,6 +16,13 @@ interface Unsent extends RaceTape {
   race: string;
 }
 
+/** Действия, которые стоят денег. Без ответа сервера их нет. */
+const PAID: readonly Op["type"][] = ["buyCar", "upgradePart", "buyModule", "upgradeModule"];
+const randomId = (): string => Array.from({ length: 2 }, () => Math.random().toString(36).slice(2, 12).padEnd(10, "0")).join("");
+
+/** saved — сервер всё подтвердил, waiting — что-то ещё не дошло. */
+export type SyncState = "saved" | "waiting";
+
 /**
  * Профиль, который ведёт сервер. Покупка сразу видна на экране, а запрос идёт
  * следом по одному. Если сервер ответил иначе, верен его ответ.
@@ -26,6 +35,12 @@ export class ServerSync {
   private confirmed: ServerProfile;
   private queue: Promise<unknown> = Promise.resolve();
   private waiting = 0;
+  /** Сервер на последний запрос не ответил. */
+  private offline = false;
+  /** Выбор трассы, цвета и машины, сделанный без связи: уйдёт, когда она вернётся. */
+  private parked: Op[] = [];
+  /** Когда сервер отвечал в последний раз, мс. */
+  savedAt = Date.now();
   /** Профиль на экране пришлось поправить. error — почему, null — просто пришёл ответ. */
   private readonly onChange: (error: ApiError | null) => void;
 
@@ -37,22 +52,54 @@ export class ServerSync {
     this.onChange = onChange;
   }
 
+  get state(): SyncState {
+    return this.waiting > 0 || this.offline || this.parked.length > 0 || this.unsent().length > 0 ? "waiting" : "saved";
+  }
+
+  /** Связи нет: покупка сейчас не подтвердится. */
+  get cutOff(): boolean {
+    return this.offline;
+  }
+
   /** Действие игрока. false — нельзя, запроса не было. */
   act(op: Op): boolean {
     const before = JSON.stringify(this.profile.data);
     if (!applyOp(this.profile, op)) return false;
     // Выбрали то, что и так стоит.
     if (JSON.stringify(this.profile.data) === before) return true;
-    void this.send(() => this.api.post<ServerProfile>("me/ops", { version: this.confirmed.version, op })).then(
-      (profile) => this.settle(profile),
-      (error: unknown) => this.fail(error),
-    );
+    this.post(op);
     return true;
   }
 
-  /** Билет на гонку: без него награды не будет. null — следующая гонка кубка. */
-  ticket(track: string | null, drift = false): Promise<RaceTicket> {
-    return this.send(() => this.api.post<RaceTicket>("races", { track, sim: SIM_VERSION, drift }));
+  private post(op: Op): void {
+    const id = randomId();
+    const request = () => this.api.post<ServerProfile>("me/ops", { version: this.confirmed.version, op, id });
+    void this.send(async () => {
+      try {
+        return await request();
+      } catch (error) {
+        // Ответ мог потеряться уже после покупки: повтор с тем же номером второй раз денег не спишет.
+        if (error instanceof ApiError && error.reason === "offline") return await request();
+        throw error;
+      }
+    }).then(
+      (profile) => this.settle(profile),
+      (error: unknown) => {
+        if (error instanceof ApiError && error.reason === "offline" && !PAID.includes(op.type)) this.park(op);
+        else this.fail(error);
+      },
+    );
+  }
+
+  /** Выбор без денег остаётся на экране и ждёт связи. Важен только последний такой же. */
+  private park(op: Op): void {
+    this.parked = [...this.parked.filter((p) => p.type !== op.type), op];
+    this.onChange(null);
+  }
+
+  /** Билет на гонку: без него награды не будет. */
+  ticket(goal: { track: TrackId } | { cup: CupId }, drift = false): Promise<RaceTicket> {
+    return this.send(() => this.api.post<RaceTicket>("races", { ...goal, sim: SIM_VERSION, drift }));
   }
 
   /** Гонка закончена или брошена последним. Итог уже виден на экране, здесь его подтверждает сервер. */
@@ -86,10 +133,26 @@ export class ServerSync {
     this.waiting += 1;
     const answer = this.queue.then(request);
     this.queue = answer.then(
-      () => (this.waiting -= 1),
-      () => (this.waiting -= 1),
+      () => {
+        this.waiting -= 1;
+        this.heard();
+      },
+      (error: unknown) => {
+        this.waiting -= 1;
+        this.offline = error instanceof ApiError && error.reason === "offline";
+        if (!this.offline) this.heard();
+      },
     );
     return answer;
+  }
+
+  /** Сервер ответил: отложенное без связи уходит следом. */
+  private heard(): void {
+    this.offline = false;
+    this.savedAt = Date.now();
+    const { parked } = this;
+    this.parked = [];
+    for (const op of parked) this.post(op);
   }
 
   /** Пока в очереди есть запросы, на экране остаётся то, что игрок уже сделал. */
@@ -109,6 +172,7 @@ export class ServerSync {
 
   private adopt(error: ApiError | null): void {
     this.profile.data = repairProfile(this.confirmed.data);
+    for (const op of this.parked) applyOp(this.profile, op);
     this.onChange(error);
   }
 

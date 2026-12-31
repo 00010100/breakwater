@@ -1,4 +1,5 @@
 import { type CarDef, type CarId, CARS, carOf } from "../game/content/cars";
+import { type CupId, CUPS, cupDef, isCup } from "../game/content/cups";
 import { MINE_AFTER_RACES, PRICES, REWARDS, STARTER_CARS, stepPrice } from "../game/content/economy";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS, paintOf } from "../game/content/paints";
 import { DEFAULT_LEVEL, type LevelId, levelOf, PLAYER, RIVALS } from "../game/content/rivals";
@@ -16,7 +17,7 @@ import {
   tuneCar,
 } from "../game/content/upgrades";
 import { FRONT_IDS, type FrontId, isFront, MODULE_IDS, type ModuleId, TRAP_IDS, type TrapId } from "../game/content/weapons";
-import { CUP_RULES, CUP_TRACKS, type CupRecord, type CupRow, type CupStage, type CupState, placeIn, retireCounts, rowsOf } from "../game/cup";
+import { CUP_RULES, type CupRecord, type CupRow, type CupStage, type CupState, placeIn, retireCounts, rowsOf } from "../game/cup";
 import type { Setup } from "../game/match";
 import { memoryStore, type Store } from "./store";
 
@@ -28,6 +29,9 @@ const FREE_KEY = "breakwater.profile.free";
 const BROKEN_KEY = "breakwater.profile.broken";
 /** До пятого этапа цвет и ловушка лежали вместе с настройками. */
 const OLD_KEY = "breakwater.settings";
+
+/** Когда профиль этого браузера записан в последний раз. */
+const SAVED_KEY = "breakwater.profile.at";
 
 const TEAM_IDS: readonly string[] = [PLAYER.id, ...RIVALS.map((r) => r.id)];
 /** Номер кубка: билет сервера или случайный. */
@@ -54,8 +58,10 @@ export interface ProfileData {
   track: TrackId;
   /** Сложность соперников. */
   level: LevelId;
-  /** Начатый кубок. null — кубок не идёт. */
-  cup: CupState | null;
+  /** Выбранный кубок. */
+  pack: CupId;
+  /** Начатые серии: по одной на кубок. */
+  runs: Partial<Record<CupId, CupState>>;
   /** Законченные кубки, новые сверху. */
   cups: CupRecord[];
   /** Сколько кубков закончено, выиграно и сколько раз игрок был в тройке. Первое и третье считаются с появления истории. */
@@ -88,7 +94,8 @@ const starter = (): ProfileData => ({
   liveries: [LIVERIES[0].id],
   track: TRACKS[0].id,
   level: DEFAULT_LEVEL,
-  cup: null,
+  pack: CUPS[0].id,
+  runs: {},
   cups: [],
   cupsDone: 0,
   cupsWon: 0,
@@ -146,9 +153,10 @@ export function repairProfile(saved: unknown, base: () => ProfileData = starter)
 
   out.paint = paintOf(String(raw.paint)).id;
   const liveries = Array.isArray(raw.liveries) ? raw.liveries : [];
-  // Ливрея команды — награда за кубок: у победителя она есть всегда.
+  // До второго кубка победа была только в портовом: у победителя его ливрея есть всегда.
+  const firstCup = !isRecord(raw.runs) && out.cupsWon > 0;
   for (const { id } of LIVERIES) {
-    if ((liveries.includes(id) || out.cupsWon > 0) && !out.liveries.includes(id)) out.liveries.push(id);
+    if ((liveries.includes(id) || (firstCup && id === "port")) && !out.liveries.includes(id)) out.liveries.push(id);
   }
   const livery = out.liveries.find((id) => id === raw.livery);
   if (livery) out.livery = livery;
@@ -158,9 +166,15 @@ export function repairProfile(saved: unknown, base: () => ProfileData = starter)
   out.cups = (Array.isArray(raw.cups) ? raw.cups : []).map(repairRecord).filter((r) => r !== null).slice(0, CUP_HISTORY);
   out.cupsDone = Math.max(count(raw.cupsDone), out.cups.length);
   out.podiums = Math.max(count(raw.podiums), out.cups.filter((r) => placeIn(r, PLAYER.id) <= 3).length);
-  out.cup = repairCup(raw.cup);
-  // Все три гонки пройдены, а итог не подведён: так бывает с записью, сделанной до истории.
-  if (out.cup?.stages.length === CUP_TRACKS.length) closeCup(out, 0, base === everything);
+  if (isCup(raw.pack)) out.pack = raw.pack;
+  // Прежняя запись знала одну серию, и она всегда портовая.
+  const runs = isRecord(raw.runs) ? Object.values(raw.runs) : [raw.cup];
+  for (const run of runs.map(repairCup)) {
+    if (!run) continue;
+    out.runs[run.cup] = run;
+    // Все гонки пройдены, а итог не подведён: так бывает с записью, сделанной до истории.
+    if (run.stages.length === cupDef(run.cup).tracks.length) closeCup(out, run.cup, 0, base === everything);
+  }
   const best = record(raw.best);
   for (const { id } of TRACKS) {
     const t = has(best, id) ? best[id] : null;
@@ -173,11 +187,13 @@ export function repairProfile(saved: unknown, base: () => ProfileData = starter)
 function repairCup(saved: unknown): CupState | null {
   const raw = record(saved);
   if (Array.isArray(raw.results)) return oldCup(raw.results, raw.level);
+  const { id: cup, tracks } = cupDef(raw.cup);
   const stages = Array.isArray(raw.stages) ? raw.stages.map(repairStage) : [];
-  if (typeof raw.id !== "string" || !CUP_ID.test(raw.id) || stages.length > CUP_TRACKS.length || !stages.every((s, i) => s?.track === CUP_TRACKS[i])) return null;
+  if (typeof raw.id !== "string" || !CUP_ID.test(raw.id) || stages.length > tracks.length || !stages.every((s, i) => s?.track === tracks[i])) return null;
   const names = record(raw.names);
   return {
     id: raw.id,
+    cup,
     rules: count(raw.rules) || CUP_RULES,
     level: levelOf(raw.level).id,
     started: count(raw.started),
@@ -188,17 +204,18 @@ function repairCup(saved: unknown): CupState | null {
 
 /** До версии 0.4 от кубка хранился только порядок машин на финише. */
 function oldCup(results: unknown[], level: unknown): CupState | null {
-  if (results.length === 0 || results.length > CUP_TRACKS.length || !results.every(isOrder)) return null;
-  const stages = results.map((order, i): CupStage => ({ track: CUP_TRACKS[i], order: [...order], times: [], car: null }));
+  const { id: cup, tracks } = CUPS[0];
+  if (results.length === 0 || results.length > tracks.length || !results.every(isOrder)) return null;
+  const stages = results.map((order, i): CupStage => ({ track: tracks[i], order: [...order], times: [], car: null }));
   // Номер выводится из самой записи: сколько раз её ни прочитай, это один и тот же кубок.
   const id = `old-${results.map((order) => TEAM_IDS.map((t) => order.indexOf(t)).join("")).join("-")}`;
   // Кубок, начатый до уровней, шёл против средних соперников.
-  return { id, rules: CUP_RULES - 1, level: levelOf(level).id, started: 0, names: teamNames(), stages };
+  return { id, cup, rules: CUP_RULES - 1, level: levelOf(level).id, started: 0, names: teamNames(), stages };
 }
 
 function repairStage(saved: unknown): CupStage | null {
   const { track, order, times, car } = record(saved);
-  if (!CUP_TRACKS.includes(track as TrackId) || !isOrder(order)) return null;
+  if (!TRACKS.some((t) => t.id === track) || !isOrder(order)) return null;
   const valid = Array.isArray(times) && times.length === order.length && times.every((t) => t === null || (typeof t === "number" && t > 0 && Number.isFinite(t)));
   return { track: track as TrackId, order: [...order], times: valid ? [...times] : [], car: CARS.find((c) => c.id === car)?.id ?? null };
 }
@@ -206,7 +223,7 @@ function repairStage(saved: unknown): CupStage | null {
 function repairRecord(saved: unknown): CupRecord | null {
   const cup = repairCup(saved);
   const raw = record(saved);
-  if (!cup || cup.stages.length !== CUP_TRACKS.length || !isOrder(raw.order)) return null;
+  if (!cup || cup.stages.length !== cupDef(cup.cup).tracks.length || !isOrder(raw.order)) return null;
   const { points } = raw;
   if (!Array.isArray(points) || points.length !== TEAM_IDS.length || !points.every((p) => typeof p === "number")) return null;
   const prize = raw.prize === "granted" || raw.prize === "owned" ? raw.prize : null;
@@ -219,21 +236,26 @@ const teamNames = (): Record<string, string> => Object.fromEntries([PLAYER, ...R
  * Подвести итог пройденного кубка: запись в истории, счётчики, приз за победу и
  * место для следующей серии. Всё это одно изменение профиля.
  */
-function closeCup(data: ProfileData, now: number, training = false): CupRecord {
-  const cup = data.cup!;
+function closeCup(data: ProfileData, pack: CupId, now: number, training = false): CupRecord {
+  const cup = data.runs[pack]!;
   const rows = rowsOf(cup, TEAM_IDS);
   const place = rows.findIndex((r) => r.id === PLAYER.id) + 1;
-  const fresh = LIVERIES.filter(({ id }) => !data.liveries.includes(id));
-  const prize = place !== 1 || training ? null : fresh.length > 0 ? "granted" : "owned";
+  const prize = place !== 1 || training ? null : grant(data, pack);
   const restored = cup.stages.some((s) => s.times.length === 0);
   const done: CupRecord = { ...cup, ended: now, order: rows.map((r) => r.id), points: rows.map((r) => r.points), prize, seen: false, restored };
-  data.cup = null;
+  delete data.runs[pack];
   data.cups = [done, ...data.cups].slice(0, CUP_HISTORY);
   data.cupsDone += 1;
   if (place <= 3) data.podiums += 1;
   if (place === 1) data.cupsWon += 1;
-  if (prize === "granted") data.liveries.push(...fresh.map((l) => l.id));
   return done;
+}
+
+/** Ливрея за первую победу в кубке. owned — она уже есть. */
+function grant(data: ProfileData, pack: CupId): "granted" | "owned" {
+  const fresh = LIVERIES.filter((l) => l.cup === pack && !data.liveries.includes(l.id));
+  data.liveries.push(...fresh.map((l) => l.id));
+  return fresh.length > 0 ? "granted" : "owned";
 }
 
 /** Все четыре команды, каждая один раз. */
@@ -294,7 +316,17 @@ export class Profile {
   }
 
   save(): void {
-    if (this.held === 0) this.store.write(this.free ? FREE_KEY : KEY, JSON.stringify(this.data));
+    if (this.held > 0) return;
+    const text = JSON.stringify(this.data);
+    const key = this.free ? FREE_KEY : KEY;
+    if (this.store.read(key) === text) return;
+    this.store.write(key, text);
+    if (!this.free) this.store.write(SAVED_KEY, String(Date.now()));
+  }
+
+  /** Когда прогресс этого браузера менялся, мс. 0 — неизвестно. */
+  get savedAt(): number {
+    return Number(this.store.read(SAVED_KEY)) || 0;
   }
 
   /** Несколько изменений одной записью: в хранилище попадёт либо всё, либо ничего. */
@@ -437,7 +469,7 @@ export class Profile {
 
   /** Сложность следующей гонки. Начатый кубок держит свою до конца. */
   levelFor(cup: boolean): LevelId {
-    return cup && this.data.cup ? this.data.cup.level : this.data.level;
+    return (cup && this.run?.level) || this.data.level;
   }
 
   /** На чём игрок выедет в следующий заезд: названия и уровни. */
@@ -466,40 +498,72 @@ export class Profile {
     return { reward, mine };
   }
 
+  /** Выбрать кубок. Начатые серии в других кубках ждут на месте. */
+  choosePack(id: CupId): void {
+    this.data.pack = cupDef(id).id;
+    this.save();
+  }
+
+  /** Начатая серия выбранного кубка. null — она ещё не идёт. */
+  get run(): CupState | null {
+    return this.data.runs[this.data.pack] ?? null;
+  }
+
+  /** Трассы выбранного кубка по порядку. */
+  get cupTracks(): readonly TrackId[] {
+    return cupDef(this.data.pack).tracks;
+  }
+
   /** Номер следующей гонки кубка, с 0. */
   get cupRace(): number {
-    return this.data.cup?.stages.length ?? 0;
+    return this.run?.stages.length ?? 0;
   }
 
   /** Трасса, где пройдёт следующая гонка кубка. */
   get cupTrack(): TrackId {
-    return CUP_TRACKS[Math.min(this.cupRace, CUP_TRACKS.length - 1)];
+    return this.cupTracks[Math.min(this.cupRace, this.cupTracks.length - 1)];
   }
 
   /**
-   * Записать пройденный этап кубка id. Каждый этап записывается один раз, а
-   * третий сразу подводит итог серии. Первый этап начинает её и закрепляет
+   * Записать пройденный этап серии id в кубке pack. Каждый этап записывается один
+   * раз, а последний сразу подводит итог. Первый начинает серию и закрепляет
    * сложность. false — этот этап уже записан или идёт другая серия.
    */
-  recordStage(index: number, stage: Pick<CupStage, "order" | "times" | "car">, id: string, level: LevelId = this.data.level, now = Date.now()): boolean {
+  recordStage(
+    index: number,
+    stage: Pick<CupStage, "order" | "times" | "car">,
+    id: string,
+    level: LevelId = this.data.level,
+    pack: CupId = this.data.pack,
+    now = Date.now(),
+  ): boolean {
     const { data } = this;
-    if (index !== this.cupRace || !isOrder(stage.order) || !CUP_ID.test(id)) return false;
-    if (data.cup ? data.cup.id !== id : index !== 0 || data.cups.some((r) => r.id === id)) return false;
-    data.cup ??= { id, rules: CUP_RULES, level, started: now, names: teamNames(), stages: [] };
-    data.cup.stages.push({ track: CUP_TRACKS[index], order: [...stage.order], times: stage.times.map((t) => t && Math.round(t * 1000) / 1000), car: stage.car });
-    if (data.cup.stages.length === CUP_TRACKS.length) closeCup(data, now, this.free);
+    const { tracks } = cupDef(pack);
+    const going = data.runs[pack];
+    if (index !== (going?.stages.length ?? 0) || !isOrder(stage.order) || !CUP_ID.test(id)) return false;
+    if (going ? going.id !== id : index !== 0 || data.cups.some((r) => r.id === id)) return false;
+    const run = (data.runs[pack] ??= { id, cup: pack, rules: CUP_RULES, level, started: now, names: teamNames(), stages: [] });
+    run.stages.push({ track: tracks[index], order: [...stage.order], times: stage.times.map((t) => t && Math.round(t * 1000) / 1000), car: stage.car });
+    if (run.stages.length === tracks.length) closeCup(data, pack, now, this.free);
     this.save();
     return true;
   }
 
+  /** Победа в сетевом кубке: его таблицу ведёт сервер, здесь только приз. */
+  winCup(pack: CupId): "granted" | "owned" {
+    const prize = grant(this.data, pack);
+    this.save();
+    return prize;
+  }
+
   /** Таблица начатого кубка. */
   get cupRows(): CupRow[] {
-    return rowsOf(this.data.cup ?? { stages: [] }, TEAM_IDS);
+    return rowsOf(this.run ?? { stages: [] }, TEAM_IDS);
   }
 
   /** Гонка, брошенная после финиша соперников, идёт в зачёт серии. */
   get retireCounts(): boolean {
-    return retireCounts(this.data.cup);
+    return retireCounts(this.run);
   }
 
   /** Законченный кубок по номеру. */
@@ -521,8 +585,9 @@ export class Profile {
     return true;
   }
 
-  dropCup(): void {
-    this.data.cup = null;
+  /** Бросить начатую серию. Соседний кубок не меняется. */
+  dropCup(pack: CupId = this.data.pack): void {
+    delete this.data.runs[pack];
     this.save();
   }
 

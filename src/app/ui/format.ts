@@ -7,6 +7,12 @@ export const formatTime = (seconds: number): string => {
   return `${m}:${String(s).padStart(2, "0")},${String(h).padStart(2, "0")}`;
 };
 
+/** Время из целых миллисекунд: так его хранит сервер. */
+export const formatMs = (ms: number): string => formatTime(ms / 1000);
+
+/** Отрыв от лидера. Считается из того, что видно на экране, поэтому время и отрыв всегда сходятся. */
+export const formatGapMs = (ms: number, leader: number): string => formatGap(Math.floor(ms / 10) / 100 - Math.floor(leader / 10) / 100);
+
 /** Отрыв со знаком и сотыми: «+4,20», а от минуты «+1:54,43». */
 export const formatGap = (seconds: number): string => {
   const size = Math.round(Math.abs(seconds) * 100) / 100;

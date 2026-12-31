@@ -363,40 +363,77 @@ button:focus-visible {
   background: var(--tile);
 }
 
-.round,
+/* Номер и название кубка, по бокам стрелки, когда кубков несколько. */
+.pack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+}
+
+.pack .title {
+  flex: 1 1 0;
+  white-space: nowrap;
+}
+
+/* Три этапа рядом: карта, название, длина или занятое место. */
+.rounds {
+  display: flex;
+  gap: 6px;
+}
+
+.round {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 2px 3px;
+  border-bottom: 3px solid transparent;
+  background: rgba(16, 18, 22, 0.45);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.round .map {
+  flex: none;
+  width: 62px;
+  height: 54px;
+}
+
+.round small {
+  font-size: 12px;
+}
+
+.round small:empty,
+.round em:empty {
+  display: none;
+}
+
+.round em {
+  color: var(--cyan);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.round.next {
+  border-color: var(--yellow);
+  color: var(--text);
+}
+
+.round.next em {
+  color: var(--yellow);
+}
+
 .score {
   display: flex;
   align-items: center;
   gap: 10px;
   height: 25px;
-  color: var(--muted);
-}
-
-.round b {
-  flex: none;
-  width: 22px;
-  background: var(--edge);
-  color: var(--text);
-  text-align: center;
-  font: italic 900 15px/20px var(--font);
-}
-
-.round em {
-  margin-left: auto;
-  font-style: normal;
-}
-
-.round.next {
-  color: var(--text);
-}
-
-.round.next b {
-  background: var(--yellow);
-  color: var(--ink);
-}
-
-.round.next em {
-  color: var(--yellow);
 }
 
 .score {
@@ -1962,11 +1999,6 @@ kbd {
   left: calc(122px + var(--left));
 }
 
-.pad.drag {
-  left: calc(20px + var(--left));
-  width: 190px;
-}
-
 .pad.brake {
   right: calc(60px + var(--right));
   bottom: calc(14px + var(--bottom));
@@ -1980,10 +2012,134 @@ kbd {
   height: 38px;
 }
 
-.pads[data-mode="buttons"] .drag,
-.pads[data-mode="drag"] .left,
-.pads[data-mode="drag"] .right {
+.pads[data-mode="buttons"] .stick,
+.pads[data-mode="stick"] .left,
+.pads[data-mode="stick"] .right {
   display: none;
+}
+
+/* Где начинается стик: левые 42 % экрана ниже верхней четверти, без отступов системы. */
+.stick-zone {
+  position: absolute;
+  top: 25%;
+  bottom: var(--bottom);
+  left: var(--left);
+  width: calc(42% - var(--left));
+}
+
+/* Стик. Корень стоит на месте, основание переезжает под палец. */
+.stick {
+  position: absolute;
+  bottom: calc(42px + var(--bottom));
+  left: calc(24px + var(--left));
+  width: 148px;
+  height: 60px;
+}
+
+.stick-base {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 30px;
+  background: rgba(24, 26, 31, 0.45);
+  opacity: 0.6;
+}
+
+.stick.held .stick-base {
+  opacity: 1;
+}
+
+.stick.blind {
+  visibility: hidden;
+}
+
+.stick-knob {
+  position: absolute;
+  top: 2px;
+  left: 46px;
+  width: 52px;
+  height: 52px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 26px;
+  background: rgba(96, 100, 110, 0.85);
+  transition: transform 0.1s ease-out;
+}
+
+/* Под пальцем ручка идёт без отставания, плавно она только возвращается. */
+.stick.held .stick-knob {
+  border-color: var(--yellow);
+  transition: none;
+}
+
+.stick .label {
+  position: absolute;
+  bottom: -19px;
+  left: 50%;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 1px 4px #000, 0 0 8px #000;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Полигон в настройках: провести пальцем и увидеть поворот числом. */
+.stick-lab {
+  display: none;
+  gap: 8px;
+}
+
+.stick-lab.on {
+  display: flex;
+}
+
+.stick-field {
+  position: relative;
+  flex: 1.6 1 0;
+  height: 110px;
+  background: var(--tile);
+  touch-action: none;
+}
+
+.stick-field .stick {
+  bottom: 28px;
+  left: 50%;
+  margin-left: -74px;
+}
+
+.stick-read {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stick-read b {
+  font: italic 900 32px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.stick-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  background: var(--edge);
+}
+
+.stick-bar i {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 8px;
+  background: var(--yellow);
+}
+
+.stick-read .second {
+  flex: none;
+  width: 100%;
+  height: 36px;
 }
 
 /* ─── Пауза, итоги, поворот экрана ───────────────────────────────────── */
@@ -2730,19 +2886,6 @@ kbd {
   margin-bottom: auto;
 }
 
-/* Как играть с другом: вызов или гонка вдвоём. */
-.friendly .second {
-  height: 36px;
-  border-bottom: 3px solid transparent;
-  color: var(--muted);
-  clip-path: none;
-}
-
-.friendly .second.on {
-  border-color: var(--yellow);
-  color: var(--text);
-}
-
 .fit.off,
 .how.off,
 .row.off,
@@ -2785,22 +2928,9 @@ kbd {
   color: var(--yellow);
 }
 
-.duel-results .row .go,
-.duo-sheet .row .go {
+.duel-results .row .go {
   flex: 1.6 1 0;
   font-size: 22px;
-}
-
-.duo-sheet .lines .line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 28px;
-  font-size: 16px;
-}
-
-.duo-sheet .lines .line span:nth-of-type(3) {
-  width: 110px;
 }
 
 /* Время пути до сервера в сетевой гонке. */
@@ -3180,7 +3310,15 @@ kbd {
     height: 132px;
   }
 
-  .round,
+  .round {
+    font-size: 16px;
+  }
+
+  .round .map {
+    width: 92px;
+    height: 78px;
+  }
+
   .score {
     height: 32px;
     font-size: 17px;
@@ -3246,9 +3384,27 @@ kbd {
     height: 88px;
   }
 
-  .round,
+  .pack {
+    height: 24px;
+  }
+
+  .cup .facts {
+    display: none;
+  }
+
+  .round {
+    padding: 2px 2px 1px;
+    font-size: 13px;
+  }
+
+  .round .map {
+    width: 48px;
+    height: 40px;
+  }
+
   .score {
-    height: 23px;
+    height: 21px;
+    font-size: 13px;
   }
 
   .tab {
@@ -3443,6 +3599,18 @@ kbd {
     padding: 0 8px;
     gap: 6px;
     font-size: 14px;
+  }
+
+  .stick-field {
+    height: 84px;
+  }
+
+  .stick-field .stick {
+    bottom: 20px;
+  }
+
+  .stick-read .second {
+    height: 32px;
   }
 
   .controls .row .go,

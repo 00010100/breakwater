@@ -3,6 +3,8 @@ import { ALT_COOLDOWN, type CarLevels, type Level, loadoutOf, type PartId, recov
 import { type ItemId, ITEMS } from "../../game/content/items";
 import { isFront, type ModuleId, ROCKET, SHOTGUN, TRAPS } from "../../game/content/weapons";
 import { atCars, type Feats, type Shots } from "../../game/shots";
+import type { LapLine, Void } from "../../online/laps";
+import { formatMs } from "./format";
 import type { IconName } from "./icons";
 
 // Названия и пояснения для гаража. Числа берутся из тех же данных, что и в заезде.
@@ -30,6 +32,19 @@ export function shotsText(front: ModuleId, shots: Shots): string {
   const some = (n: number, text: string) => (n > 0 ? ` · ${text} ${n}` : "");
   const held = some(blocked, "у захист") + some(caught, "збито мінами") + some(swatted, "збито хвилею");
   return `${front === "rocket" ? "Ракети" : "Дробовик"}: пострілів ${aimed} · влучань ${hit} (${percent(hit / aimed)} %)${held} · пробоїв ${breached} · знято ${Math.round(damage)} броні${loot && ` · ${loot}`}`;
+}
+
+const VOID_TEXT: Record<Void, string> = { alone: "поза заліком: суперники вже фінішували" };
+
+/** Круги заезда по порядку и почему какой-то не в счёт. */
+export function lapsText(laps: readonly LapLine[]): string {
+  if (laps.length === 0) return "";
+  return `Кола: ${laps
+    .map(({ time, void: why, returns }) => {
+      const notes = [why && VOID_TEXT[why], returns > 0 && `повернень на трасу: ${returns}`].filter(Boolean).join(", ");
+      return formatMs(time) + (notes ? ` (${notes})` : "");
+    })
+    .join(" · ")}`;
 }
 
 /** Подробности заезда строками: перехваты, ловушки, ящики. */

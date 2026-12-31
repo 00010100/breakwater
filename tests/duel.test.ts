@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { duoOptions, inviteFrom, inviteLink, withInvite } from "../src/app/online/invite";
+import { netOptions, inviteFrom, inviteLink, withInvite } from "../src/app/online/invite";
 import { TrialRide } from "../src/app/trialRide";
 import { Bot } from "../src/game/ai/bot";
 import { seeded } from "../src/game/ai/random";
@@ -95,8 +95,8 @@ describe("заезд на время", () => {
 
 describe("параметры проверки в адресе", () => {
   it("читаются, а мусор не мешает", () => {
-    expect(duoOptions("?r=AB12&lag=180&rivals=past")).toEqual({ lag: 180, view: "past" });
-    for (const bad of ["", "?lag=-5", "?lag=abc&rivals=1"]) expect(duoOptions(bad)).toEqual({ lag: 0, view: "now" });
-    expect(duoOptions("?lag=99999").lag).toBe(2000);
+    expect(netOptions("?r=AB12&lag=180&rivals=past")).toEqual({ lag: 180, view: "past" });
+    for (const bad of ["", "?lag=-5", "?lag=abc&rivals=1"]) expect(netOptions(bad)).toEqual({ lag: 0, view: "now" });
+    expect(netOptions("?lag=99999").lag).toBe(2000);
   });
 });

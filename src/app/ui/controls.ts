@@ -15,8 +15,10 @@ import {
   SCHEMES,
 } from "../platform/keymap";
 import { chord, type SteeringMode } from "../platform/input";
+import type { StickFeel } from "../platform/stick";
 import type { Settings } from "../settings";
 import { button, Choice, el, setText } from "./dom";
+import { StickLab } from "./stickLab";
 
 type Tab = "keys" | "touch";
 const TABS: readonly { id: Tab; name: string }[] = [
@@ -25,16 +27,27 @@ const TABS: readonly { id: Tab; name: string }[] = [
 ];
 const STEERING: readonly { id: SteeringMode; name: string }[] = [
   { id: "buttons", name: "Кнопки" },
-  { id: "drag", name: "Слайд" },
+  { id: "stick", name: "Стік" },
+];
+const FEELS: readonly { id: StickFeel; name: string }[] = [
+  { id: "soft", name: "Плавно" },
+  { id: "standard", name: "Стандарт" },
+  { id: "quick", name: "Швидко" },
 ];
 const DUMPING: readonly { id: "swipe" | "button"; name: string }[] = [
-  { id: "swipe", name: "Свайп" },
-  { id: "button", name: "І кнопка" },
+  { id: "swipe", name: "Викинути: свайп" },
+  { id: "button", name: "Свайп і кнопка" },
 ];
+/** Чем рулят на телефоне: для строки в настройках. */
+export const STEERING_NAME = Object.fromEntries(STEERING.map(({ id, name }) => [id, name])) as Record<SteeringMode, string>;
 const STEERING_TEXT: Record<SteeringMode, string> = {
   buttons: "Кермо: дві кнопки ліворуч. Палець може ковзати з однієї на другу.",
-  drag: "Кермо: поклади палець ліворуч і веди. Що далі зсунув, то сильніше поворот.",
+  stick: "Кермо: поклади палець будь-де ліворуч унизу і веди. Що далі зсунув, то сильніше поворот.",
 };
+
+/** Почему панель открылась сама: клавиши стали другими или на телефоне ещё не выбирали руль. */
+export type ControlsNews = "keys" | "steer" | null;
+const NEWS_TITLE = { keys: "Пробіл тепер гальмує", steer: "Чим зручніше кермувати?" } as const;
 
 /** Клавиша с подписью для подсказок: в HUD, обучении и на паузе они одни и те же. */
 export type Hint = readonly [keys: readonly string[], text: string];
@@ -57,6 +70,8 @@ export interface ControlsActions {
   chooseScheme(scheme: SchemeId): void;
   resetKeys(): void;
   chooseSteering(mode: SteeringMode): void;
+  chooseFeel(feel: StickFeel): void;
+  showStick(on: boolean): void;
   setDumpButton(on: boolean): void;
   closeControls(): void;
 }
@@ -74,7 +89,13 @@ export class ControlsSheet {
   private readonly clashText: HTMLElement;
   private readonly steering: Choice<SteeringMode>;
   private readonly steeringText: HTMLElement;
+  private readonly feel: Choice<StickFeel>;
+  private readonly lab: StickLab;
+  private readonly visible: { root: HTMLElement; value: HTMLElement };
   private readonly dumping: Choice<"swipe" | "button">;
+  private readonly dumpText: HTMLElement;
+  private readonly reset: HTMLElement;
+  private readonly seeStick: (on: boolean) => void;
   private readonly actions: ControlsActions;
   private tab: Tab;
   private keys: KeySettings;
@@ -84,7 +105,8 @@ export class ControlsSheet {
   private wanted: { action: Action; code: string } | null = null;
   /** Почему прошлая клавиша не подошла. */
   private refusal = "";
-  private news = false;
+  private news: ControlsNews = null;
+  private stick = false;
   private shown = false;
 
   constructor(parent: HTMLElement, keys: KeySettings, touch: boolean, actions: ControlsActions) {
@@ -125,12 +147,22 @@ export class ControlsSheet {
     const touchPane = el("div", "binding", card);
     this.steering = new Choice(touchPane, "Кермо на телефоні", STEERING, actions.chooseSteering);
     this.steeringText = el("div", "text", touchPane);
+    this.feel = new Choice(touchPane, "Чутливість стіка", FEELS, actions.chooseFeel);
+    this.lab = new StickLab(touchPane, () => actions.chooseFeel("standard"));
+    let seen = true;
+    const visible = button("option", touchPane, "", () => actions.showStick(!seen));
+    el("span", "", visible, "Показувати стік");
+    this.visible = { root: visible, value: el("b", "", visible) };
+    this.seeStick = (on) => {
+      seen = on;
+      setText(this.visible.value, on ? "Так" : "Ні");
+    };
     this.dumping = new Choice(touchPane, "Викинути предмет", DUMPING, (id) => actions.setDumpButton(id === "button"));
-    el("div", "text", touchPane, "Торкнись предмета, щоб застосувати його, проведи від нього вниз, щоб викинути. Поруч зброя і гальмо, газ автоматичний.");
+    this.dumpText = el("div", "text", touchPane, "Торкнись предмета, щоб застосувати його, проведи від нього вниз, щоб викинути. Поруч зброя і гальмо, газ автоматичний.");
     this.panes = { keys: keyboard, touch: touchPane };
 
     const foot = el("div", "row", card);
-    button("second small", foot, "Відновити стандартні", () => {
+    this.reset = button("second small", foot, "Відновити стандартні", () => {
       this.cancel();
       actions.resetKeys();
     });
@@ -193,15 +225,22 @@ export class ControlsSheet {
     this.keys = s.keys;
     this.scheme.sync(s.keys.scheme);
     this.steering.sync(s.steering);
+    this.stick = s.steering === "stick";
+    this.feel.sync(s.feel);
+    this.lab.sync(this.stick, s.feel, s.showStick);
+    this.seeStick(s.showStick);
     this.dumping.sync(s.dumpButton ? "button" : "swipe");
     setText(this.steeringText, STEERING_TEXT[s.steering]);
     this.draw();
   }
 
-  /** news — открыто само: после обновления клавиши стали другими. */
-  show(on: boolean, news = false): void {
-    if (!on && this.shown) this.cancel();
-    if (news && !this.news) this.tab = "keys";
+  /** news — открыто само. */
+  show(on: boolean, news: ControlsNews = null): void {
+    if (!on && this.shown) {
+      this.cancel();
+      this.lab.clear();
+    }
+    if (news && news !== this.news) this.tab = news === "steer" ? "touch" : "keys";
     this.shown = on;
     this.news = news;
     this.root.classList.toggle("on", on);
@@ -212,8 +251,16 @@ export class ControlsSheet {
     const map = mapOf(this.keys);
     this.tabs.sync(this.tab);
     for (const { id } of TABS) this.panes[id].classList.toggle("on", id === this.tab);
-    setText(this.title, this.news ? "Пробіл тепер гальмує" : "Керування");
-    this.tabs.root.classList.toggle("off", this.news);
+    setText(this.title, this.news ? NEWS_TITLE[this.news] : "Керування");
+    this.tabs.root.classList.toggle("off", this.news !== null);
+    // В первый раз спрашиваем только про руль, остальное подождёт в настройках.
+    const asking = this.news === "steer";
+    this.reset.classList.toggle("off", asking);
+    this.feel.root.classList.toggle("off", !this.stick);
+    this.visible.root.classList.toggle("off", !this.stick || asking);
+    this.dumping.root.classList.toggle("off", asking);
+    // Со стиком на экране полигон, и для второго пояснения высоты телефона не хватает.
+    this.dumpText.classList.toggle("off", asking || this.stick);
     for (const a of ACTIONS) {
       const { root, key } = this.binds[a];
       root.classList.toggle("waiting", a === this.waiting);
@@ -222,7 +269,7 @@ export class ControlsSheet {
     const { wanted } = this;
     this.tip.classList.toggle("off", wanted !== null);
     this.clash.classList.toggle("on", wanted !== null);
-    setText(this.tip, this.refusal || (this.waiting ? "Esc скасовує" : this.news ? this.attack(map) : "Натисни на дію, щоб змінити клавішу"));
+    setText(this.tip, this.refusal || (this.waiting ? "Esc скасовує" : this.news === "keys" ? this.attack(map) : "Натисни на дію, щоб змінити клавішу"));
     if (wanted) setText(this.clashText, `«${keyName(wanted.code)}» вже має дію «${ACTION_NAME[actionAt(map, wanted.code)]}»`);
   }
 

@@ -1,6 +1,7 @@
 import { type LevelId, LEVELS, PLAYER } from "../../game/content/rivals";
-import { type TrackId, trackInfo } from "../../game/content/tracks";
-import { CUP_POINTS, CUP_TRACKS, placeIn, pointsIn } from "../../game/cup";
+import { CUPS, cupDef } from "../../game/content/cups";
+import { type TrackId, trackInfo, TRACKS } from "../../game/content/tracks";
+import { CUP_POINTS, placeIn, pointsIn } from "../../game/cup";
 import type { Challenge } from "../../online/protocol";
 import type { Profile } from "../profile";
 import type { TrackShelf } from "../tracks";
@@ -10,38 +11,32 @@ import { formatTime, pointsText } from "./format";
 import { ICONS } from "./icons";
 import type { MenuActions } from "./menu";
 import { MiniMap } from "./minimap";
+import { OnlinePane, type OnlineView } from "./onlinePane";
 import { MODULE_NAME } from "./words";
 
-/** Во что играем: гонка на выбранной трассе, кубок, заезд на время с вызовом другу или гонка вдвоём по сети. */
-export type Mode = "single" | "cup" | "duel" | "duo";
-/** Игра с другом. */
-type Friendly = "duel" | "duo";
-const FRIENDLY: readonly [Friendly, string][] = [
-  ["duel", "Виклик"],
-  ["duo", "Гонка вдвох"],
-];
-const isFriendly = (mode: Mode): mode is Friendly => mode === "duel" || mode === "duo";
-const HOW: Record<Friendly, string> = {
-  duel: "Проїдь три кола на час. Друг поїде на такій самій машині проти твого привида.",
-  duo: "Наживо: ви двоє і два боти. Машина твоя, але без покращень.",
-};
+const HOW_DUEL = "Проїдь три кола на час. Друг поїде на такій самій машині проти твого привида.";
 
+/** Во что играем: гонка на выбранной трассе, кубок, сеть или заезд на время с вызовом другу. */
+export type Mode = "single" | "cup" | "online" | "duel";
+
+/** Этап кубка на карточке: карта, название и что там получилось. */
 interface CupRound {
   root: HTMLElement;
+  map: MiniMap;
+  name: HTMLElement;
+  about: HTMLElement;
   place: HTMLElement;
+  drawn: TrackId;
 }
 
 /** Панель главного экрана: трасса или кубок, оружие и старт. */
 export class HomeDeck {
   readonly root: HTMLElement;
-  private readonly tabs: Record<"single" | "cup" | "friends", HTMLButtonElement>;
+  private readonly tabs: Record<"single" | "cup" | "online", HTMLButtonElement>;
   private readonly panes: { track: HTMLElement; cup: HTMLElement };
   private readonly duel: DuelCard;
   private readonly how: HTMLElement;
-  /** Вызов или гонка вдвоём. */
-  private readonly friendly: HTMLElement;
-  private readonly choices: Record<Friendly, HTMLButtonElement>;
-  private lastFriendly: Friendly = "duel";
+  private readonly online: OnlinePane;
   private readonly fit: HTMLElement;
   private readonly wallet: HTMLElement;
   private readonly map: MiniMap;
@@ -51,6 +46,7 @@ export class HomeDeck {
   private readonly best: HTMLElement;
   private readonly dots: HTMLElement[];
   private readonly rounds: CupRound[];
+  private readonly pack: { root: HTMLElement; title: HTMLElement; text: HTMLElement };
   private readonly score: HTMLElement;
   private readonly drop: HTMLButtonElement;
   /** Прошлый кубок и вход в историю. */
@@ -71,19 +67,19 @@ export class HomeDeck {
     const tabs = el("div", "tabs", this.root);
     this.tabs = {
       single: button("tab", tabs, "Гонка", () => actions.chooseMode("single")),
-      cup: button("tab", tabs, "Кубок", () => actions.chooseMode("cup")),
-      friends: button("tab", tabs, "Друзі", () => actions.chooseMode(this.lastFriendly)),
+      cup: button("tab", tabs, "Кубки", () => actions.chooseMode("cup")),
+      online: button("tab", tabs, "Онлайн", () => actions.chooseMode("online")),
     };
     this.wallet = purse(tabs);
 
     const single = el("div", "pane", this.root);
     const card = el("div", "track", single);
-    const step = (by: number, svg: string, label: string) => {
-      const node = button("step", card, "", () => actions.stepTrack(by));
+    const step = (parent: HTMLElement, svg: string, label: string, press: () => void) => {
+      const node = button("step", parent, "", press);
       node.setAttribute("aria-label", label);
       icon(svg, node);
     };
-    step(-1, ICONS.back, "Попередня траса");
+    step(card, ICONS.back, "Попередня траса", () => actions.stepTrack(-1));
     this.map = new MiniMap(card);
     const about = el("div", "about", card);
     this.name = el("div", "title", about);
@@ -91,19 +87,23 @@ export class HomeDeck {
     this.surface = el("div", "facts", about);
     this.best = el("div", "facts best", about);
     const dots = el("div", "steps", about);
-    this.dots = CUP_TRACKS.map(() => el("i", "", dots));
-    step(1, ICONS.next, "Наступна траса");
+    this.dots = TRACKS.map(() => el("i", "", dots));
+    step(card, ICONS.next, "Наступна траса", () => actions.stepTrack(1));
 
     const levels = (pane: HTMLElement) => new Choice(pane, "Складність суперників", LEVELS, actions.chooseLevel);
     const trackLevels = levels(single);
 
     const cup = el("div", "pane", this.root);
     const board = el("div", "cup", cup);
-    this.rounds = CUP_TRACKS.map((id, i) => {
-      const root = el("div", "round", board);
-      el("b", "", root, String(i + 1));
-      el("span", "", root, trackInfo(id).name);
-      return { root, place: el("em", "", root) };
+    const pack = el("div", "pack", board);
+    if (CUPS.length > 1) step(pack, ICONS.back, "Попередній кубок", () => actions.stepPack(-1));
+    const title = el("div", "title", pack);
+    if (CUPS.length > 1) step(pack, ICONS.next, "Наступний кубок", () => actions.stepPack(1));
+    this.pack = { root: pack, title, text: el("div", "facts", board) };
+    const rounds = el("div", "rounds", board);
+    this.rounds = cupDef(null).tracks.map(() => {
+      const root = el("div", "round", rounds);
+      return { root, map: new MiniMap(root), name: el("span", "", root), about: el("small", "", root), place: el("em", "", root), drawn: "" };
     });
     const foot = el("div", "score", board);
     this.score = el("span", "", foot);
@@ -121,10 +121,7 @@ export class HomeDeck {
     this.panes = { track: single, cup };
     this.duel = new DuelCard(this.root, actions.closeDuel);
     this.how = el("div", "text how", this.root);
-    this.friendly = el("div", "row friendly", this.root);
-    this.choices = Object.fromEntries(
-      FRIENDLY.map(([id, name]) => [id, button("second small", this.friendly, name, () => actions.chooseMode(id))]),
-    ) as Record<Friendly, HTMLButtonElement>;
+    this.online = new OnlinePane(this.root, actions);
 
     const fit = button("fit", this.root, "", actions.garage);
     this.fit = fit;
@@ -139,25 +136,22 @@ export class HomeDeck {
     this.go = startButton(this.root, actions.race);
   }
 
-  sync(profile: Profile, mode: Mode, challenge: Challenge | null): void {
-    const friendly = isFriendly(mode);
-    if (friendly) this.lastFriendly = mode;
+  sync(profile: Profile, mode: Mode, challenge: Challenge | null, net: OnlineView): void {
     this.tabs.single.classList.toggle("on", mode === "single");
     this.tabs.cup.classList.toggle("on", mode === "cup");
-    this.tabs.friends.classList.toggle("on", friendly);
-    for (const [id] of FRIENDLY) this.choices[id].classList.toggle("on", id === mode);
+    this.tabs.online.classList.toggle("on", mode === "online" || mode === "duel");
+    this.online.sync(mode === "online", net);
     const dared = mode === "duel" ? challenge : null;
-    this.panes.track.classList.toggle("on", mode !== "cup" && !dared);
+    this.panes.track.classList.toggle("on", mode === "single" || (mode === "duel" && !dared));
     this.panes.cup.classList.toggle("on", mode === "cup");
     this.duel.sync(dared);
-    // С другом вместо оружия выбирают, как играть.
-    this.fit.classList.toggle("off", friendly);
-    this.friendly.classList.toggle("off", !friendly || dared !== null);
-    this.how.classList.toggle("off", !friendly || dared !== null);
-    if (friendly) setText(this.how, HOW[mode]);
+    // Выбранному кубку и сети нужно место: оружие меняют в гараже.
+    this.fit.classList.toggle("off", mode !== "single");
+    this.how.classList.toggle("off", mode !== "duel" || dared !== null);
+    if (mode === "duel") setText(this.how, HOW_DUEL);
     fillPurse(this.wallet, profile);
     const { data } = profile;
-    const at = CUP_TRACKS.indexOf(data.track);
+    const at = TRACKS.findIndex((t) => t.id === data.track);
     this.dots.forEach((dot, i) => dot.classList.toggle("on", i === at));
     setText(this.name, trackInfo(data.track).name);
     const kit = this.shelf.ready(data.track);
@@ -170,19 +164,31 @@ export class HomeDeck {
       this.map.setTrack(kit.track);
     }
 
-    const { cupRace, cupRows } = profile;
+    const { cupRace, cupRows, cupTracks } = profile;
+    const pack = cupDef(data.pack);
+    setText(this.pack.title, `${pack.number} · ${pack.name}`);
+    setText(this.pack.text, pack.text);
     const mine = cupRows.findIndex((r) => r.id === PLAYER.id);
     const row = cupRows[mine];
-    this.rounds.forEach(({ root, place }, i) => {
+    this.rounds.forEach((round, i) => {
+      const { root, place, name, about, map } = round;
+      const id = cupTracks[i];
+      const { track } = this.shelf.ready(id) ?? {};
+      setText(name, trackInfo(id).name);
+      if (track && round.drawn !== id) {
+        round.drawn = id;
+        map.setTrack(track);
+      }
       root.classList.toggle("next", i === cupRace);
       const done = row.places[i];
-      setText(place, done ? `${done} місце · ${pointsText(CUP_POINTS[done - 1])}` : i === cupRace ? "Зараз" : "");
+      setText(place, done ? `${done} місце · ${pointsText(CUP_POINTS[done - 1])}` : "");
+      setText(about, done || !track ? "" : `${Math.round(track.main.length)} м`);
     });
     setText(this.score, cupRace > 0 ? `У кубку: ${mine + 1} місце, ${pointsText(row.points)}` : `${CUP_POINTS.join("–")} · нічию вирішує останній етап`);
     this.drop.classList.toggle("on", cupRace > 0);
     // Начатая серия важнее прошлой.
     this.last.table.classList.toggle("off", cupRace === 0);
-    const [last] = data.cups;
+    const last = data.cups.find((c) => c.cup === data.pack);
     this.last.root.classList.toggle("off", cupRace > 0);
     setText(this.last.title, last ? "Останній кубок" : "Результат кубка");
     setText(this.last.text, last ? `${placeIn(last, PLAYER.id)} місце · ${pointsText(pointsIn(last, PLAYER.id))}` : "залишиться в історії");
@@ -202,8 +208,8 @@ export class HomeDeck {
 
 function startText(profile: Profile, mode: Mode, dared: Challenge | null): string {
   if (mode === "single") return "До заїзду";
-  if (mode === "duo") return "Створити";
-  if (mode === "cup") return profile.cupRace === 0 ? "Почати кубок" : `Продовжити · етап ${profile.cupRace + 1}/${CUP_TRACKS.length}`;
+  if (mode === "online") return "Швидка гра";
+  if (mode === "cup") return profile.cupRace === 0 ? "Почати кубок" : `Продовжити · етап ${profile.cupRace + 1}/${profile.cupTracks.length}`;
   if (!dared) return "На час";
   return dared.table.some((l) => l.me) ? "Ще раз" : "Прийняти";
 }

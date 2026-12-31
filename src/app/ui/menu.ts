@@ -10,14 +10,17 @@ import type { TrackShelf } from "../tracks";
 import { el } from "./dom";
 import { GarageDeck, type GarageTab } from "./garage";
 import { HomeDeck, type Mode } from "./home";
+import type { OnlineActions, OnlineView } from "./onlinePane";
 
-export interface MenuActions {
+export interface MenuActions extends OnlineActions {
   race(): void;
   garage(): void;
   home(): void;
   settings(): void;
   chooseMode(mode: Mode): void;
   stepTrack(by: number): void;
+  /** Соседний кубок. Начатая серия в этом остаётся ждать. */
+  stepPack(by: number): void;
   chooseLevel(level: LevelId): void;
   dropCup(): void;
   cupHistory(): void;
@@ -60,8 +63,8 @@ export class Menu {
     this.screens.garage.classList.toggle("on", place === "garage");
   }
 
-  sync(profile: Profile, viewed: CarId, mode: Mode, challenge: Challenge | null): void {
-    this.home.sync(profile, mode, challenge);
+  sync(profile: Profile, viewed: CarId, mode: Mode, challenge: Challenge | null, net: OnlineView): void {
+    this.home.sync(profile, mode, challenge, net);
     this.garage.sync(profile, viewed, mode, challenge);
   }
 

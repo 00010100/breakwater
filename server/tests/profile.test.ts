@@ -108,13 +108,13 @@ withDb("профиль на сервере", () => {
       expect((await app.inject({ url: "/api/me", headers })).statusCode).toBe(401);
     }
     const [a, b] = [await device(), await device()];
-    const ticket = await a.sync.ticket("quarry");
+    const ticket = await a.sync.ticket({ track: "quarry" });
     expect((await call(b, "POST", `/api/races/${ticket.id}/finish`, { inputs: "AAAB" })).statusCode).toBe(404);
   });
 
   it("награда приходит за проверенную гонку и только один раз", async () => {
     const d = await device();
-    const ticket = await d.sync.ticket("terminal-07");
+    const ticket = await d.sync.ticket({ track: "terminal-07" });
     const { place, best, tape } = ride(ticket, d.sync.profile.spec);
     await waitOut(ticket.id);
     const inputs = toBase64(tape);
@@ -131,8 +131,8 @@ withDb("профиль на сервере", () => {
 
   it("дрифт: сервер помнит, что игрок ехал с ним, и повторяет гонку так же", async () => {
     const d = await device();
-    expect((await d.sync.ticket("quarry")).drift).toBe(false);
-    const ticket = await d.sync.ticket("terminal-07", true);
+    expect((await d.sync.ticket({ track: "quarry" })).drift).toBe(false);
+    const ticket = await d.sync.ticket({ track: "terminal-07" }, true);
     expect(ticket.drift).toBe(true);
     const { place, best, tape } = ride(ticket, d.sync.profile.spec, 0.8);
     await waitOut(ticket.id);
@@ -145,10 +145,10 @@ withDb("профиль на сервере", () => {
 
   it("сложность: сервер кладёт её в билет и повторяет гонку на ней, кубок держит одну до конца", async () => {
     const d = await device();
-    expect((await d.sync.ticket("quarry")).level).toBe("normal");
+    expect((await d.sync.ticket({ track: "quarry" })).level).toBe("normal");
     expect(d.sync.act({ type: "chooseLevel", level: "hard" })).toBe(true);
     await d.sync.refresh();
-    const ticket = await d.sync.ticket(null);
+    const ticket = await d.sync.ticket({ cup: "port" });
     expect(ticket.level).toBe("hard");
     const { place, tape } = ride(ticket, d.sync.profile.spec);
     await waitOut(ticket.id);
@@ -156,16 +156,16 @@ withDb("профиль на сервере", () => {
     d.sync.act({ type: "chooseLevel", level: "easy" });
     await d.sync.refresh();
     const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: toBase64(tape) });
-    expect(r.json()).toMatchObject({ place, profile: { data: { level: "easy", cup: { level: "hard" } } } });
-    expect((await d.sync.ticket(null)).level).toBe("hard");
-    expect((await d.sync.ticket("quarry")).level).toBe("easy");
+    expect(r.json()).toMatchObject({ place, profile: { data: { level: "easy", runs: { port: { level: "hard" } } } } });
+    expect((await d.sync.ticket({ cup: "port" })).level).toBe("hard");
+    expect((await d.sync.ticket({ track: "quarry" })).level).toBe("easy");
   });
 
   it("страница прежней версии билета не получает, а гонка на старой физике не засчитывается", async () => {
     const d = await device();
     const old = await call(d, "POST", "/api/races", { track: "quarry" });
     expect([old.statusCode, old.json().error]).toEqual([409, "old-rules"]);
-    const ticket = await d.sync.ticket("quarry");
+    const ticket = await d.sync.ticket({ track: "quarry" });
     await db.query("update races set sim = 1 where id = $1", [ticket.id]);
     const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: "AAAB" });
     expect(r.json().error).toBe("old-rules");
@@ -173,9 +173,9 @@ withDb("профиль на сервере", () => {
 
   it("гонка, которой не было, не платит: чужая запись, обрывок, мусор, слишком быстро", async () => {
     const d = await device();
-    const ticket = await d.sync.ticket("quarry");
+    const ticket = await d.sync.ticket({ track: "quarry" });
     const { tape } = ride(ticket, d.sync.profile.spec);
-    const other = await d.sync.ticket("dry-dock");
+    const other = await d.sync.ticket({ track: "dry-dock" });
     await waitOut(other.id);
     const send = async (id: string, bytes: Uint8Array) => (await call(d, "POST", `/api/races/${id}/finish`, { inputs: toBase64(bytes) })).json().error;
     // Запись с другой трассы и зерна никуда не доезжает.
@@ -214,7 +214,7 @@ withDb("профиль на сервере", () => {
     await d.sync.refresh();
     expect(d.errors.filter(Boolean)).toEqual([]);
     expect((await call(d, "GET", "/api/me")).json().profile.data).toMatchObject({ credits: 0, car: "kashalot" });
-    const ticket = await d.sync.ticket("quarry");
+    const ticket = await d.sync.ticket({ track: "quarry" });
     const { place, tape } = ride(ticket, d.sync.profile.spec);
     await waitOut(ticket.id);
     const r = await call(d, "POST", `/api/races/${ticket.id}/finish`, { inputs: toBase64(tape) });
@@ -257,7 +257,7 @@ withDb("профиль на сервере", () => {
     const d = await device(null, store);
     await gift(d, 300);
     await d.sync.refresh();
-    const ticket = await d.sync.ticket("quarry");
+    const ticket = await d.sync.ticket({ track: "quarry" });
     const { place, tape } = ride(ticket, d.sync.profile.spec);
     await waitOut(ticket.id);
 
@@ -285,15 +285,15 @@ withDb("профиль на сервере", () => {
     const d = await device();
     const points: string[][] = [];
     for (let round = 0; round < 3; round++) {
-      const [ticket, spare] = [await d.sync.ticket(null), await d.sync.ticket(null)];
+      const [ticket, spare] = [await d.sync.ticket({ cup: "port" }), await d.sync.ticket({ cup: "port" })];
       expect(ticket.track).toBe(TRACK_KITS[round].id);
       const { place, tape } = ride(ticket, d.sync.profile.spec, 0.9);
       await waitOut(ticket.id);
       await waitOut(spare.id);
       await d.sync.finish(ticket, tape);
-      await expect.poll(() => d.sync.profile.data.cup?.stages.length ?? 3).toBe(round + 1);
-      const { cup, cups } = d.sync.profile.data;
-      points.push((cup ?? cups[0]).stages[round].order);
+      await expect.poll(() => d.sync.profile.run?.stages.length ?? 3).toBe(round + 1);
+      const { cups } = d.sync.profile.data;
+      points.push((d.sync.profile.run ?? cups[0]).stages[round].order);
       expect(points[round].indexOf("player") + 1).toBe(place);
       // Переиграть законченную гонку кубка по запасному билету нельзя.
       const twice = ride(spare, d.sync.profile.spec, 0.9);
@@ -306,12 +306,12 @@ withDb("профиль на сервере", () => {
     expect(cups[0]).toMatchObject({ prize: won ? "granted" : null, seen: false, restored: false });
     expect(cups[0].stages.map((s) => s.order)).toEqual(points);
     d.sync.act({ type: "seeCup", cup: cups[0].id });
-    const fresh = await d.sync.ticket(null);
+    const fresh = await d.sync.ticket({ cup: "port" });
     expect(fresh.track).toBe(TRACK_KITS[0].id);
     expect(fresh.cup).not.toBe(cups[0].id);
     d.sync.act({ type: "choosePaint", paint: "red" });
     await d.sync.refresh();
-    expect(d.sync.profile.data.cup).toBeNull();
+    expect(d.sync.profile.data.runs).toEqual({});
     expect(d.sync.profile.data).toMatchObject({ cupsDone: 1, cupsWon: won ? 1 : 0, cups: [{ id: cups[0].id, seen: true }] });
     expect(d.sync.profile.data.liveries.includes("port")).toBe(won);
   });

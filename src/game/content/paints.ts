@@ -1,3 +1,4 @@
+import type { CupId } from "./cups";
 import type { TeamDef } from "./rivals";
 
 /** Цвет кузова, который выбирают в гараже. */
@@ -16,11 +17,11 @@ export const PAINTS: readonly PaintDef[] = [
 
 export type PaintId = string;
 
-/** Рисунок на кузове. Заводской есть сразу, командный дают за победу в кубке. */
-export type LiveryId = "factory" | "port";
-export const LIVERIES: readonly { id: LiveryId; name: string }[] = [
-  { id: "factory", name: "Заводська" },
-  { id: "port", name: "Портова" },
+/** Рисунок на кузове. Заводской есть сразу, остальные дают за первую победу в своём кубке. */
+export type LiveryId = "factory" | "port" | "horizon";
+export const LIVERIES: readonly { id: LiveryId; name: string; cup: CupId | null }[] = [
+  { id: "factory", name: "Заводська", cup: null },
+  { id: "port", name: "Портова", cup: "port" },
 ];
 
 export const paintOf = (id: PaintId): PaintDef => PAINTS.find((p) => p.id === id) ?? PAINTS[0];

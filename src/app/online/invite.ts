@@ -27,14 +27,14 @@ export function withInvite(invite: Invite | null, href: string): string {
 }
 
 /** Проверка сетевой гонки на плохой связи: параметры в адресе. */
-export interface DuoOptions {
+export interface NetOptions {
   /** Добавленная задержка туда и обратно, мс: проверить игру на плохой связи. */
   lag: number;
   view: RivalView;
 }
 
 /** ?lag=100 и ?rivals=past в адресе. */
-export function duoOptions(search: string): DuoOptions {
+export function netOptions(search: string): NetOptions {
   const params = new URLSearchParams(search);
   const lag = Number(params.get("lag"));
   return { lag: lag > 0 ? Math.min(2000, lag) : 0, view: params.get("rivals") === "past" ? "past" : "now" };

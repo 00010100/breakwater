@@ -1,5 +1,6 @@
 import { CUP_ID, type Profile } from "../app/profile";
 import { CARS, type CarId } from "../game/content/cars";
+import { type CupId, CUPS } from "../game/content/cups";
 import { LIVERIES, type LiveryId, type PaintId, PAINTS } from "../game/content/paints";
 import { type LevelId, LEVELS } from "../game/content/rivals";
 import { type TrackId, TRACKS } from "../game/content/tracks";
@@ -23,7 +24,8 @@ export type Op =
   | { type: "chooseLivery"; livery: LiveryId }
   | { type: "chooseTrack"; track: TrackId }
   | { type: "chooseLevel"; level: LevelId }
-  | { type: "dropCup" }
+  | { type: "choosePack"; pack: CupId }
+  | { type: "dropCup"; pack: CupId }
   /** Итоги кубка просмотрены. */
   | { type: "seeCup"; cup: string }
   | { type: "reset" };
@@ -42,7 +44,8 @@ const FIELD: Record<Op["type"], readonly [string, readonly string[]] | null> = {
   chooseLivery: ["livery", ids(LIVERIES)],
   chooseTrack: ["track", ids(TRACKS)],
   chooseLevel: ["level", ids(LEVELS)],
-  dropCup: null,
+  choosePack: ["pack", ids(CUPS)],
+  dropCup: ["pack", ids(CUPS)],
   seeCup: null,
   reset: null,
 };
@@ -99,8 +102,11 @@ export function applyOp(profile: Profile, op: Op): boolean {
     case "chooseLevel":
       profile.chooseLevel(op.level);
       return true;
+    case "choosePack":
+      profile.choosePack(op.pack);
+      return true;
     case "dropCup":
-      profile.dropCup();
+      profile.dropCup(op.pack);
       return true;
     case "seeCup":
       return profile.seeCup(op.cup);

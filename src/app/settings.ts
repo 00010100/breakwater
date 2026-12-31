@@ -1,6 +1,7 @@
 import { CAMERA_MODES, type CameraMode, snapDistance, USUAL_DISTANCE } from "../game/render/camera";
 import { DRIFT } from "../game/content/drift";
 import type { SteeringMode } from "./platform/input";
+import { type StickFeel, TRAVELS } from "./platform/stick";
 import { DEFAULT_KEYS, type KeySettings, repairKeys } from "./platform/keymap";
 
 export interface Settings {
@@ -14,6 +15,12 @@ export interface Settings {
   /** Дрифт: короткое нажатие тормоза в повороте срывает машину в занос. */
   drift: boolean;
   steering: SteeringMode;
+  /** Чувствительность стика. */
+  feel: StickFeel;
+  /** Стик виден. Выключено: палец ведут вслепую. */
+  showStick: boolean;
+  /** На телефоне ещё не спрашивали, чем рулить. */
+  steerNews: boolean;
   /** На телефоне есть отдельная кнопка «выбросить предмет». Свайп вниз работает и без неё. */
   dumpButton: boolean;
   /** Раскладка клавиш этого устройства. */
@@ -56,6 +63,9 @@ const DEFAULTS: Settings = {
   streaks: true,
   drift: DRIFT.usual,
   steering: "buttons",
+  feel: "standard",
+  showStick: true,
+  steerNews: true,
   dumpButton: false,
   keys: DEFAULT_KEYS,
   keysNews: false,
@@ -74,7 +84,7 @@ export function loadSettings(): Settings {
     const kept = localStorage.getItem(KEY);
     // Новый профиль. Кто уже играл, у того дистанция остаётся прежней.
     if (kept === null) return { ...DEFAULTS };
-    const saved = JSON.parse(kept) as Partial<Settings> & { cameraSet?: number; rulesSet?: number };
+    const saved = JSON.parse(kept) as Partial<Omit<Settings, "steering">> & { steering?: string; cameraSet?: number; rulesSet?: number };
     const camera = saved.cameraSet === CAMERA_SET ? saved.camera : undefined;
     const races = Number.isFinite(saved.races) ? Math.max(0, Number(saved.races)) : 0;
     return {
@@ -83,7 +93,7 @@ export function loadSettings(): Settings {
       dynamic: saved.dynamic === true,
       streaks: saved.streaks !== false,
       drift: typeof saved.drift === "boolean" ? saved.drift : DEFAULTS.drift,
-      steering: saved.steering === "drag" ? "drag" : DEFAULTS.steering,
+      ...steeringOf(saved),
       dumpButton: saved.dumpButton === true,
       keys: repairKeys(saved.keys),
       // До версии 0.2 раскладка не хранилась, а пробел стрелял.
@@ -99,6 +109,20 @@ export function loadSettings(): Settings {
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+/**
+ * До версии 0.5 стик назывался «Слайд» и требовал 60 px на полный руль: это
+ * теперешнее «Плавно». Кто уже играл, у того схема прежняя и вопроса нет.
+ */
+function steeringOf({ steering, feel, showStick, steerNews }: Partial<Omit<Settings, "steering">> & { steering?: string }) {
+  const slid = steering === "drag";
+  return {
+    steering: slid || steering === "stick" ? ("stick" as const) : DEFAULTS.steering,
+    feel: feel !== undefined && feel in TRAVELS ? feel : slid ? ("soft" as const) : DEFAULTS.feel,
+    showStick: showStick !== false,
+    steerNews: steerNews === true,
+  };
 }
 
 export function saveSettings(settings: Settings): void {

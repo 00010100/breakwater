@@ -9,6 +9,7 @@ import { threatsTo } from "../../game/sim/threats";
 import { type Cause, type Denial, landed, type SimEvent } from "../../game/sim/types";
 import type { FpsCounter } from "../fps";
 import type { SteerPads, WeaponPads } from "../platform/input";
+import type { StickState } from "../platform/stick";
 import { type KeyMap, mapOf } from "../platform/keymap";
 import type { Settings } from "../settings";
 import type { Rival } from "../trialRide";
@@ -20,6 +21,7 @@ import { DriftGauge } from "./driftGauge";
 import { MiniMap } from "./minimap";
 import { Alerts } from "./alerts";
 import { NO_SCREEN, type ScreenView, type Spot } from "./screen";
+import { StickView } from "./stick";
 import { Streaks } from "./streaks";
 import { TargetBars } from "./targets";
 import { WeaponHud } from "./weapons";
@@ -103,6 +105,7 @@ export class Hud {
   private armed: readonly [string, string] = ["", ""];
   private readonly pads: HTMLElement;
   private readonly steer: SteerPads;
+  private readonly stick: StickView;
   private readonly map: MiniMap;
   private readonly weapons: WeaponHud;
   private names = new Map<string, string>();
@@ -180,10 +183,15 @@ export class Hud {
       return node;
     };
     this.steer = { left: pad("left", ICONS.left, "ліворуч"), right: pad("right", ICONS.right, "праворуч") };
-    const drag = pad("drag", ICONS.left, "веди пальцем");
-    icon(ICONS.right, drag);
+    this.steer.zone = el("div", "stick-zone", this.pads);
+    this.stick = new StickView(this.pads);
     this.weapons = new WeaponHud(root, pad("brake", ICONS.brake, "гальмо"));
     this.comets = Array.from({ length: COMET.tail }, () => el("i", "comet", root));
+  }
+
+  /** Стик под пальцем. null — палец не лежит. */
+  drawStick(state: StickState | null): void {
+    this.stick.draw(state);
   }
 
   /** Кнопки правой руки: по ним ввод узнаёт, куда попал палец. */
@@ -207,7 +215,7 @@ export class Hud {
       return { from: Math.min(w, ...boxes.map((b) => b.left)), to: Math.max(0, ...boxes.map((b) => b.right)), top: Math.min(h, ...boxes.map((b) => b.top)) };
     };
     const right = block(Object.values(this.weapons.pads));
-    const left = block([...this.pads.querySelectorAll(".left, .right, .drag")]);
+    const left = block([...this.pads.querySelectorAll(".left, .right, .stick")]);
     if (right.from === w && left.to === 0) return null;
     return { left: { edge: left.to / w, top: left.to === 0 ? 2 : left.top / h }, right: { edge: right.from / w, top: right.from === w ? 2 : right.top / h } };
   }
@@ -241,6 +249,7 @@ export class Hud {
   sync(s: Settings, simple = false): void {
     this.streaks.allowed = s.streaks && !simple;
     this.pads.dataset.mode = s.steering;
+    this.stick.root.classList.toggle("blind", !s.showStick);
     this.weapons.dumpButton = s.dumpButton;
     const map = mapOf(s.keys);
     if (map !== this.keymap) {

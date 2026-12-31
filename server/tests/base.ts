@@ -26,8 +26,8 @@ const alive = await (async () => {
 export const withDb = alive ? describe : describe.skip;
 if (!alive) console.warn("PostgreSQL не отвечает, проверки сервера пропущены. Запусти базу: npm run db");
 
-/** Пустая база под один файл проверок. */
-export async function freshDb(schema: string): Promise<Db> {
+/** Пустая база под один файл проверок, без единой таблицы. */
+export async function emptyDb(schema: string): Promise<Db> {
   const url = new URL(SERVER);
   url.pathname = "/breakwater_test";
   const admin = new pg.Client({ connectionString: url.href });
@@ -36,7 +36,12 @@ export async function freshDb(schema: string): Promise<Db> {
   await admin.query(`create schema ${schema}`);
   await admin.end();
   url.searchParams.set("options", `-c search_path=${schema}`);
-  const db = openDb(url.href);
+  return openDb(url.href);
+}
+
+/** Пустая база с нынешней схемой. */
+export async function freshDb(schema: string): Promise<Db> {
+  const db = await emptyDb(schema);
   await migrate(db);
   return db;
 }

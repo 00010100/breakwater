@@ -153,9 +153,9 @@ export class GarageDeck {
     }
     el("div", "caption", pane, "Ліврея");
     const list = el("div", "modules", pane);
-    for (const { id, name } of LIVERIES) {
+    for (const { id, name, cup } of LIVERIES) {
       const root = button("card", list, "", () => this.actions.chooseLivery(id));
-      icon(id === "port" ? ICONS.cup : ICONS.check, root);
+      icon(cup ? ICONS.cup : ICONS.check, root);
       el("span", "title", root, name);
       this.liveries.set(id, { root, badge: el("span", "badge", root) });
     }

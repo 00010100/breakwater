@@ -83,6 +83,7 @@ export class RaceRules {
       touches: io.int(l?.touches ?? 0),
       strips: io.int(l?.strips ?? 0),
       returns: io.int(l?.returns ?? 0),
+      eased: io.flag(l?.eased ?? false),
     }));
     s.best = maybe(io, s.best);
     s.time = io.num(s.time);
@@ -139,6 +140,7 @@ export class RaceRules {
         touches: state.touches,
         strips: state.strips.length,
         returns: state.returns,
+        eased: state.eased,
       };
       state.laps.push(record);
       // Круг, который машина доехала одна и с ускорением за это, рекордом не бывает.

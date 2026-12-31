@@ -1,10 +1,9 @@
-import { TRACKS } from "../src/game/content/tracks";
-import { loadPhysics } from "../src/game/sim/sim";
 import { buildApp } from "./app";
 import { readConfig } from "./config";
 import { migrate, NoBackup, openDb } from "./db";
-import { kitOf } from "./jobs";
+import { loadKits } from "./jobs";
 import { WorkerJudge } from "./judge";
+import { startChores } from "./chores";
 
 try {
   process.loadEnvFile(".env");
@@ -30,18 +29,19 @@ try {
   process.exit(1);
 }
 
-// Трассы собираем заранее: иначе первая комната на каждой остановила бы чужие гонки.
-await loadPhysics();
-await Promise.all(TRACKS.map((t) => kitOf(t.id)));
+await loadKits();
 const judge = new WorkerJudge(new URL("./worker.js", import.meta.url));
-const app = buildApp({ db, judge, ...config });
+const { loginId: id, loginSecret: secret, publicUrl } = config;
+const app = buildApp({ db, judge, ...config, login: { id, secret, publicUrl } });
+const chores = startChores(db);
 await app.listen({ host: config.host, port: config.port });
-console.log(`Сервер Breakwater: http://${config.host}:${config.port}, вход через Telegram ${config.botToken ? "включён" : "выключен"}`);
+console.log(`Сервер Breakwater: http://${config.host}:${config.port}, вход из Telegram ${config.botToken ? "включён" : "выключен"}, вход через Telegram в браузере ${id && secret ? "включён" : "выключен"}`);
 
 let closing = false;
 async function close(): Promise<void> {
   if (closing) process.exit(1);
   closing = true;
+  chores();
   await app.close();
   await judge.close();
   await db.end();

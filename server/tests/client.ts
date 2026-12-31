@@ -5,6 +5,8 @@ import { Api, type ApiError } from "../../src/app/online/api";
 import { ServerSync } from "../../src/app/online/sync";
 import { memoryStore } from "../../src/app/store";
 
+const outside = globalThis.fetch;
+
 /** Сеть между клиентом игры и сервером в одном процессе. down — связи нет. */
 export class Wire {
   down = false;
@@ -15,6 +17,8 @@ export class Wire {
   constructor(app: FastifyInstance) {
     this.app = app;
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      // Сам сервер ходит за входом по настоящим адресам.
+      if (!url.startsWith("/")) return outside(url, init);
       if (this.down) throw new TypeError("network");
       const reply = await app.inject({ method: init.method as "GET", url, headers: init.headers as Record<string, string>, payload: init.body as string | undefined });
       if (this.loseReplies > 0) {

@@ -23,6 +23,8 @@ export interface RaceLike {
   readonly teams: readonly TeamDef[];
   /** Машина этого игрока. */
   readonly player: Racer;
+  /** За кем смотрит камера, если не за ним: после финиша сетевой гонки. */
+  readonly watched?: Racer;
 }
 
 /** На чём и с чем выезжает игрок: уже с купленными улучшениями. */

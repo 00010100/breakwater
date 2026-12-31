@@ -23,6 +23,7 @@ export class Api {
 
   get = <T>(path: string): Promise<T> => this.call<T>("GET", path);
   post = <T>(path: string, body: object = {}): Promise<T> => this.call<T>("POST", path, body);
+  remove = <T>(path: string): Promise<T> => this.call<T>("DELETE", path);
   patch = <T>(path: string, body: object): Promise<T> => this.call<T>("PATCH", path, body);
 
   private async call<T>(method: string, path: string, body?: object): Promise<T> {
@@ -61,6 +62,7 @@ export const REFUSAL_TEXT: Record<Refusal | "offline", string> = {
   "bad-run": "Сервер не зарахував цей заїзд",
   "bad-signature": "Telegram не підтвердив вхід. Відкрий гру з бота ще раз",
   "telegram-off": "Вхід через Telegram на сервері вимкнено",
+  off: "Цей режим зараз вимкнено",
   "old-rules": "Гра і сервер різних версій. Онови сторінку",
   busy: "Забагато запитів. Спробуй за хвилину",
   server: "На сервері сталася помилка",

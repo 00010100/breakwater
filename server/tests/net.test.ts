@@ -4,24 +4,16 @@ import { seeded } from "../../src/game/ai/random";
 import { AUTOPILOT } from "../../src/game/content/rivals";
 import { loadPhysics, SIM_DT } from "../../src/game/sim/sim";
 import { createCommands } from "../../src/game/sim/types";
-import { buildDuo, type DuoStart } from "../../src/online/duo";
+import { buildRace } from "../../src/online/room";
 import { MAX_BATCH, packInputs, readHead, StateReader, StateWriter, unpackInputs } from "../../src/online/wire";
 import { TRACK_KITS } from "../../tests/helpers";
 import { LiveRace } from "../liveRace";
-import { percentile, rideDuo } from "./wire";
+import { raceOf } from "./lineup";
+import { percentile, rideNet } from "./wire";
 
 beforeAll(loadPhysics);
 
-const start = (track = TRACK_KITS[0].id, seed = 5): DuoStart => ({
-  n: 1,
-  track,
-  level: "normal",
-  seed,
-  players: [
-    { name: "Оля", car: "shershen", paint: "yellow", front: "rocket", trap: "oil" },
-    { name: "Іван", car: "skat", paint: "yellow", front: "shotgun", trap: "mine" },
-  ],
-});
+const start = raceOf;
 const orderOf = (race: { sim: LiveRace["sim"] }) => race.sim.order.map((r) => `${r.id} ${r.race.finish?.toFixed(3) ?? "едет"}`);
 
 describe("снимок заезда", () => {
@@ -37,11 +29,11 @@ describe("снимок заезда", () => {
         });
         live.step();
       };
-      const copy = buildDuo(kit.track, start(kit.id)).sim;
+      const copy = buildRace(kit.track, start(kit.id)).sim;
       let busy = 0;
       for (let k = 0; k < 12; k++) {
         for (let i = 0; i < 400; i++) drive();
-        const io = new StateReader(live.snapshots()[0]);
+        const io = new StateReader(live.snapshots()[0]!);
         const { driven } = readHead(io, 4);
         copy.sync(io);
         expect(io.left).toBe(0);
@@ -69,8 +61,8 @@ describe("снимок заезда", () => {
 
   it("обрезанный и чужой снимок не читается", () => {
     const live = new LiveRace(TRACK_KITS[0], start());
-    const shot = live.snapshots()[0];
-    const copy = buildDuo(TRACK_KITS[0].track, start()).sim;
+    const shot = live.snapshots()[0]!;
+    const copy = buildRace(TRACK_KITS[0].track, start()).sim;
     const read = (bytes: Uint8Array) => () => {
       const io = new StateReader(bytes);
       readHead(io, 4);
@@ -137,7 +129,7 @@ describe("гонка вдвоём при плохой связи", () => {
     [100, 0.35, 0.05],
     [180, 0.65, 0.1],
   ])("задержка %i мс: своя машина не дёргается, соперники там, где их видит сервер", (rtt, rival, own) => {
-    const { live, screens } = rideDuo(TRACK_KITS[0], start(), { rtt, keys: true });
+    const { live, screens } = rideNet(TRACK_KITS[0], start(), { rtt, keys: true });
     for (const s of screens) {
       expect(percentile(s.rivals, 0.95)).toBeLessThan(rival);
       expect(percentile(s.own, 0.95)).toBeLessThan(own);
@@ -150,21 +142,41 @@ describe("гонка вдвоём при плохой связи", () => {
     }
     // Порядок и время финиша у обоих те же, что на сервере.
     for (const s of screens) {
-      s.race.receive(live.snapshots()[s.seat]);
+      s.race.receive(live.snapshots()[s.seat]!);
       s.race.settle();
       expect(orderOf(s.race).slice(0, 2)).toEqual(orderOf(live).slice(0, 2));
       expect(s.race.finished).toBe(true);
     }
   }, 60_000);
 
+  /** Живые люди вчетвером, дрожание и потерянные пакеты: у всех один порядок и одно время. */
+  it.each([
+    [2, 180, 0.01],
+    [3, 100, 0.02],
+    [4, 50, 0.03],
+    [4, 180, 0.03],
+  ])("%i людей, задержка %i мс, потери %d: финиш у всех одинаковый", (humans, rtt, loss) => {
+    const conditions = raceOf(TRACK_KITS[1].id, { seed: 11, humans, drift: true });
+    const { live, screens } = rideNet(TRACK_KITS[1], conditions, { rtt, jitter: rtt * 0.25, loss, keys: true });
+    const truth = orderOf(live).slice(0, humans);
+    for (const s of screens) {
+      expect(percentile(s.own, 0.95)).toBeLessThan(0.3);
+      expect(percentile(s.rivals, 0.95)).toBeLessThan(2);
+      s.race.receive(live.snapshots()[s.seat]!);
+      s.race.settle();
+      expect(orderOf(s.race).slice(0, humans)).toEqual(truth);
+    }
+    live.dispose();
+  }, 90_000);
+
   it("соперники в прошлом отстают на метры: поэтому показываем их сейчас", () => {
     const error = (view: "now" | "past") =>
-      percentile(rideDuo(TRACK_KITS[0], start(), { rtt: 100, view, seconds: 30 }).screens.flatMap((s) => s.rivals), 0.5);
+      percentile(rideNet(TRACK_KITS[0], start(), { rtt: 100, view, seconds: 30 }).screens.flatMap((s) => s.rivals), 0.5);
     expect(error("past")).toBeGreaterThan(10 * error("now"));
   }, 60_000);
 
   it("короткие провалы связи почти не видны", () => {
-    const { screens } = rideDuo(TRACK_KITS[1], start(TRACK_KITS[1].id), {
+    const { screens } = rideNet(TRACK_KITS[1], start(TRACK_KITS[1].id), {
       rtt: 100,
       seconds: 60,
       meanwhile: (t, [a]) => (a.up.down = a.down.down = t % 6 < 0.4),
@@ -177,7 +189,7 @@ describe("гонка вдвоём при плохой связи", () => {
   it("связь пропала на четыре секунды: машину ведёт автопилот, потом игрок возвращается", () => {
     const seen = { auto: false, frozen: 0, speed: 0 };
     let back = 0;
-    const { live, screens } = rideDuo(TRACK_KITS[0], start(), {
+    const { live, screens } = rideNet(TRACK_KITS[0], start(), {
       rtt: 100,
       seconds: 40,
       meanwhile(t, [a], { sim }) {

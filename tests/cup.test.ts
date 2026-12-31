@@ -4,12 +4,15 @@ import { RaceBook } from "../src/app/raceBook";
 import { tieText } from "../src/app/ui/cup";
 import { CARS } from "../src/game/content/cars";
 import { REWARDS } from "../src/game/content/economy";
-import { bestCup, CUP_TRACKS, type CupRecord, cupTable, tieOf, totalTime } from "../src/game/cup";
+import { cupDef } from "../src/game/content/cups";
+import { bestCup, type CupRecord, cupTable, tieOf, totalTime } from "../src/game/cup";
 import { Match } from "../src/game/match";
 import { loadPhysics } from "../src/game/sim/sim";
 import { drive, memoryStore, TRACK_KITS } from "./helpers";
 
 beforeAll(loadPhysics);
+
+const { tracks: CUP_TRACKS } = cupDef("port");
 
 /** Одна гонка кубка с перезапуском игры перед ней: прогресс берётся из хранилища. */
 function race(store: ReturnType<typeof memoryStore>, seed: number, strong: boolean) {
@@ -19,7 +22,7 @@ function race(store: ReturnType<typeof memoryStore>, seed: number, strong: boole
   const kit = TRACK_KITS.find((k) => k.id === id)!;
   const match = new Match(kit.track, seed, profile.setup, kit.routes);
   const book = new RaceBook();
-  book.open(profile, { mode: "cup", track: id, level: profile.levelFor(true), car: profile.data.car, cup: profile.data.cup?.id ?? "cup-1" });
+  book.open(profile, { mode: "cup", track: id, level: profile.levelFor(true), car: profile.data.car, cup: profile.run?.id ?? "cup-1" });
   drive(match, seed, strong, () => match.player.race.finish !== null);
   const place = match.sim.placeOf(match.player);
   book.watch(match);
@@ -56,7 +59,7 @@ describe.each(CARS.map((c) => [c.name, c] as const))("кубок на машин
     const end = new Profile(store);
     expect(end.data.credits).toBe(done.reduce((sum, d) => sum + REWARDS[d.place - 1], 0));
     expect(end.data.races).toBe(3);
-    expect(end.data.cup).toBeNull();
+    expect(end.data.runs).toEqual({});
     expect(end.module("mine")).toBeDefined();
     const { cup } = done[2].outcome;
     const points = [6, 4, 2, 1];
@@ -98,7 +101,7 @@ describe("ничья", () => {
 
 describe("лучший кубок", () => {
   const make = (id: string, over: Partial<CupRecord>, times: (number | null)[] = [100, 101, 102, 103]): CupRecord => ({
-    id, rules: 4, level: "normal", started: 1, ended: 2, names: {}, order: ["player", "a", "b", "c"], points: [14, 10, 8, 7], prize: null, seen: true, restored: false,
+    id, cup: "port", rules: 4, level: "normal", started: 1, ended: 2, names: {}, order: ["player", "a", "b", "c"], points: [14, 10, 8, 7], prize: null, seen: true, restored: false,
     stages: CUP_TRACKS.map((track) => ({ track, order: ["player", "a", "b", "c"], times, car: null })), ...over,
   });
 
@@ -109,16 +112,16 @@ describe("лучший кубок", () => {
     const dnf = make("dnf", {}, [null, null, null, null]);
     const rich = make("rich", { points: [16, 9, 8, 6] }, [120, 121, 122, 123]);
     expect(totalTime(dnf, "player")).toBe(Infinity);
-    expect(bestCup([second, slow, fast, dnf], "player", "normal")!.id).toBe("fast");
-    expect(bestCup([fast, rich, second], "player", "normal")!.id).toBe("rich");
-    expect(bestCup([dnf, second], "player", "normal")!.id).toBe("dnf");
+    expect(bestCup([second, slow, fast, dnf], "player", "normal", "port")!.id).toBe("fast");
+    expect(bestCup([fast, rich, second], "player", "normal", "port")!.id).toBe("rich");
+    expect(bestCup([dnf, second], "player", "normal", "port")!.id).toBe("dnf");
   });
 
   it("сравнивает только одну сложность и одни правила", () => {
     const easy = make("easy", { level: "easy" });
     const old = make("old", { rules: 3 });
-    expect(bestCup([easy, old], "player", "normal")).toBeNull();
-    expect(bestCup([easy, old], "player", "easy")!.id).toBe("easy");
-    expect(bestCup([old], "player", "normal", 3)!.id).toBe("old");
+    expect(bestCup([easy, old], "player", "normal", "port")).toBeNull();
+    expect(bestCup([easy, old], "player", "easy", "port")!.id).toBe("easy");
+    expect(bestCup([old], "player", "normal", "port", 3)!.id).toBe("old");
   });
 });
